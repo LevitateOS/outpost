@@ -1,5 +1,16 @@
 # Current checkpoint
 
+## Steady-orbit correction in progress
+- Owner approved one revolution plus departure arc, fewer than two total.
+- Head-on Sun, uniform orbit angle and pre-aimed tangent departures implemented.
+- Giant-to-moon transfers shortened to 12 seconds; no stationary departure state.
+- Host release: 57 passed, two manual probes ignored; strict Clippy passes.
+- Active gate: gates-todo/6.59-solar-flight/GATE.md; branch hdae/solar-flight.
+- VM is running the prior RPM e58de85297e7; updated deployment is pending.
+- Next: finish matching native preview and RPM redeploy, verify guest tests/run.
+- Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+
 ## Full-tour run in progress
 Owner authorized fresh VM launch and full simulation. Moon next stop is Mars;
 straight common-tangent regression passed again. RPM build and full native

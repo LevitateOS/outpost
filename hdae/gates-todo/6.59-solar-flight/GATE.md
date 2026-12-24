@@ -249,3 +249,39 @@ Full 2190-second, 30fps native rendering is running into
 `.cache/outpost-rpm/solar-flight-review/full-solar-tour.mp4`.
 Next: verify RPM installation, authenticated session and screensaver-start log;
 then verify completed video duration. No push or gate closure.
+
+## Steady revolutions and head-on Sun (current correction)
+Owner approved one full revolution plus the arc needed to reach the next
+common tangent, strictly less than two revolutions. This supersedes the old
+Sun skim and daylight-weighted orbit timing. Sun uses the ordinary head-on
+framing. Orbit angle advances uniformly; the camera begins its departure turn
+before the tangent and finishes aiming along the next leg before leaving.
+Arrival/departure radius changes remain smooth where different tangent
+clearances require them. Physical speed therefore follows the local radius;
+there is no lighting-driven acceleration or endpoint dwell.
+
+Regression coverage adds revolution bounds and uniform angular progression,
+head-on Sun framing, and nonzero departure motion. Existing dated clearance,
+straight tangents, braking, camera acceleration and foreground-before-warp
+checks remain required. The old 65% daylight dwell expectation is superseded
+by uniform full revolutions; a lit-side coverage check remains. The arbitrary
+2x speed ratio at two transfer samples is replaced by decreasing approach
+speed alongside the existing continuous-braking regression.
+
+Giant-to-moon transfers are now 12 seconds rather than 40/60. Clearance
+waypoint derivatives are explicit, and the fast leg advances earlier before
+continuous braking. Short local transfers capture the destination before
+leaving the parent; they do not wait for the distant-planet capture window.
+A diagnostic requiring all departure speeds to stay within 95% of orbit speed
+was not retained: a very short parent-to-moon leg can already need braking.
+The regression checks nonzero motion, while the unchanged join, braking and
+camera bounds check smoothness. No stationary state is introduced.
+
+Validation in progress. Gate remains open for owner review; no push or closure
+authorized.
+
+Host release verification: 57 passed, two manual probes ignored; strict Clippy,
+formatting and diff checks pass. Logs: /private/tmp/steady-approved-tests.log
+and /private/tmp/steady-approved-clippy.log. Native Sun arrival reviewed; final
+matching preview generation and RPM installation are pending. New loop duration
+is 2174 seconds (36:14). Numerical verification does not replace owner review.

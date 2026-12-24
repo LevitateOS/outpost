@@ -10,25 +10,17 @@ pub(super) const BODIES: [usize; 20] = [
 ];
 const OPENING: f64 = 20.0;
 const fn viewing(body: usize) -> f64 {
-    if body == 9 {
-        28.0
-    } else if body < 8 {
-        88.0
-    } else {
-        80.0
-    }
+    if body == 9 || body < 8 { 88.0 } else { 80.0 }
 }
-// Include a moving sublight clearance arc before the fast transfer. Giant
-// planets need longer arcs to cover their larger physical viewing distances.
+// Include moving sublight clearance before the fast transfer. Nearby giant
+// planet moons use shorter transfers so clearance does not become a long wait.
 const fn transit(i: usize) -> f64 {
     if i + 1 == BODIES.len() {
         0.0
     } else if BODIES[i] == 9 {
         20.0
-    } else if BODIES[i] == 5 {
-        60.0
-    } else if BODIES[i] == 4 {
-        40.0
+    } else if BODIES[i] == 5 || BODIES[i] == 4 {
+        12.0
     } else if BODIES[i + 1] >= 8 {
         18.0
     } else {
@@ -262,36 +254,10 @@ struct Arc {
     sense: f64,
     radius: f64,
     extra_turn: bool,
-    clock: Vec<f64>,
-    clock_slopes: Vec<f64>,
 }
 impl Arc {
     fn at(&self, u: f64) -> V {
-        let phase = if self.clock.is_empty() {
-            0.1 * u + 0.9 * u * u * u * (10.0 + u * (-15.0 + 6.0 * u))
-        } else {
-            let n = self.clock.len() - 1;
-            if u < 0.0 {
-                u * self.clock_slopes[0]
-            } else if u > 1.0 {
-                1.0 + (u - 1.0) * self.clock_slopes[n]
-            } else {
-                let i = self
-                    .clock
-                    .partition_point(|t| *t <= u)
-                    .saturating_sub(1)
-                    .min(n - 1);
-                let dt = self.clock[i + 1] - self.clock[i];
-                let v = (u - self.clock[i]) / dt;
-                let v2 = v * v;
-                let v3 = v2 * v;
-                i as f64 / n as f64
-                    + (-2.0 * v3 + 3.0 * v2) / n as f64
-                    + dt * (self.clock_slopes[i] * (v3 - 2.0 * v2 + v)
-                        + self.clock_slopes[i + 1] * (v3 - v2))
-            }
-        };
-        self.raw(phase)
+        self.raw(u)
     }
     fn raw(&self, u: f64) -> V {
         let a = self.from.sub(self.center);
@@ -375,11 +341,7 @@ impl Geometry {
         let radii: Vec<_> = BODIES
             .iter()
             .map(|id| {
-                if *id == 9 {
-                    bodies[*id].radius * 1.08
-                } else {
-                    viewing_distance(bodies[*id].radius).max(safe_radius(&bodies[*id], *id) * 1.05)
-                }
+                viewing_distance(bodies[*id].radius).max(safe_radius(&bodies[*id], *id) * 1.05)
             })
             .collect();
         // Choose tangent sides jointly. A lit-side arc may be longer, but no
@@ -441,8 +403,6 @@ impl Geometry {
                         sense: if current == 0 { 1.0 } else { -1.0 },
                         radius: radii[i],
                         extra_turn: false,
-                        clock: Vec::new(),
-                        clock_slopes: Vec::new(),
                     };
                     let light = arc.center.mul(-1.0).unit();
                     let lit = (0..100)
@@ -512,36 +472,8 @@ impl Geometry {
                 sense: senses[i],
                 radius: radii[i],
                 extra_turn: false,
-                clock: Vec::new(),
-                clock_slopes: Vec::new(),
             };
-            if BODIES[i] != 9 {
-                let light = center.mul(-1.0).unit();
-                let lit = (1..100)
-                    .filter(|n| arc.raw(*n as f64 / 100.0).sub(center).unit().dot(light) > 0.4)
-                    .count();
-                arc.extra_turn = lit < 25;
-                // Spend the viewing time on the illuminated side while keeping
-                // a positive speed through the connecting part of the orbit.
-                let weights: Vec<_> = (0..=2048)
-                    .map(|n| {
-                        let illumination = arc.raw(n as f64 / 2048.0).sub(center).unit().dot(light);
-                        1.0 + 8.0 * smooth((illumination - 0.2) / 0.3)
-                            + 30.0 * (-(n as f64 / 2048.0) / 0.006).exp()
-                            + 30.0 * (-((2048 - n) as f64 / 2048.0) / 0.006).exp()
-                    })
-                    .collect();
-                arc.clock.push(0.0);
-                for pair in weights.windows(2) {
-                    arc.clock
-                        .push(arc.clock.last().unwrap() + (pair[0] + pair[1]) * 0.5 / 2048.0);
-                }
-                let total = *arc.clock.last().unwrap();
-                for t in &mut arc.clock {
-                    *t /= total;
-                }
-                arc.clock_slopes = weights.iter().map(|w| total / w).collect();
-            }
+            arc.extra_turn = true;
             arcs.push(arc);
         }
         Self { arcs, legs }
@@ -634,7 +566,7 @@ impl Plan {
         let geometry = Geometry::new(&bodies);
         let mut points = Vec::new();
         let mut approach_knots = Vec::new();
-        let opening = geometry.at(9, 0.0).unit().mul(400.0);
+        let opening = geometry.at(9, 0.0).sub(geometry.tangent(9, 0.0).mul(400.0));
         let first = geometry.at(9, 0.0);
         for (t, f) in [
             (0.0, 0.0),
@@ -667,41 +599,54 @@ impl Plan {
             let entry = line.direction();
             let local_a = a.sub(bodies[body].p).length();
             let local_b = b.sub(bodies[next].p).length();
-            let near_a = (local_a * 0.7).min(distance * 0.05);
-            let near_b = (local_b * 8.0).max(distance * 0.03).min(distance * 0.25);
+            let exit_speed = geometry
+                .at(body, 1.0001)
+                .sub(geometry.at(body, 0.9999))
+                .length()
+                / (0.0002 * duration);
+            let near_a = (local_a * 0.7)
+                .max(exit_speed * transit(i) * 0.45)
+                .min(distance * 0.15);
+            let near_b = (local_b * 8.0).max(distance * 0.03).min(distance * 0.50);
             let cleared = a.add(entry.mul(near_a));
             let approach = b.sub(entry.mul(near_b));
             let leg = transit(i);
+            let clearance_phase = (if body == 9 { 0.18_f64 } else { 0.30_f64 })
+                .min(near_a / (exit_speed * 1.5 * leg));
+            let clock = |phase: f64| {
+                if phase <= 0.30 {
+                    phase * clearance_phase / 0.30
+                } else {
+                    clearance_phase + (phase - 0.30) * (1.0 - clearance_phase) / 0.70
+                }
+            };
             for (phase, f) in [
                 (0.10, 0.0),
                 (0.20, 0.0),
                 (0.30, 0.0),
-                (0.38, 0.08),
-                (0.46, 0.60),
+                (0.38, 0.35),
+                (0.46, 0.80),
             ] {
                 let p = if phase <= 0.30 {
                     a.add(entry.mul(near_a * phase / 0.30))
                 } else {
                     cleared.lerp(approach, f)
                 };
-                let clock_phase = if body == 9 {
-                    if phase <= 0.30 {
-                        phase * 0.6
-                    } else {
-                        0.18 + (phase - 0.30) * (0.82 / 0.70)
-                    }
-                } else {
-                    phase
-                };
-                points.push((begin + duration + clock_phase * leg, p));
+                let clock_phase = clock(phase);
+                let t = begin + duration + clock_phase * leg;
+                points.push((t, p));
+                if phase <= 0.30 {
+                    approach_knots.push(Knot {
+                        t,
+                        p,
+                        v: entry.mul(near_a / (leg * clearance_phase)),
+                        a: V::default(),
+                    });
+                }
             }
             // One continuous braking law, ending at the viewing arc's actual
             // speed. No near-body speed steps or final alignment correction.
-            let approach_phase = if body == 9 {
-                0.18 + 0.32 * (0.82 / 0.70)
-            } else {
-                0.62
-            };
+            let approach_phase = clock(0.62);
             let arrival = start(i + 1);
             let braking = leg * (1.0 - approach_phase);
             let entry_speed = geometry
@@ -790,13 +735,7 @@ impl Plan {
             let pitch = forward.z.clamp(-1.0, 1.0).asin();
             // Gentle bank; no hard switch of 'up' near a pole.
             let bank = 0.16 * (TAU * t / DURATION * 5.0).sin();
-            let right = V::new(yaw.sin(), -yaw.cos(), 0.0);
-            let up = right.cross(forward).unit();
-            let outward = eye.sub(bodies[9].p).unit();
-            let solar_up = outward.sub(forward.mul(outward.dot(forward))).unit();
-            let solar_roll = solar_up.dot(right).atan2(solar_up.dot(up));
-            let skim_weight = smooth((t - 12.0) / 8.0) * (1.0 - smooth((t - 40.0) / 10.0));
-            let roll = bank + ((solar_roll - bank + PI).rem_euclid(TAU) - PI) * skim_weight;
+            let roll = bank;
             angles.push(V::new(yaw, pitch, roll));
         }
         let winding = (angles[count].x - angles[0].x) / TAU;
@@ -819,7 +758,7 @@ impl Plan {
                         .mul(w),
                 );
                 weight += w;
-                let w_close = (-0.5 * (j as f64 / 4.0).powi(2)).exp();
+                let w_close = (-0.5 * (j as f64 / 3.0).powi(2)).exp();
                 close = close.add(
                     angles[index]
                         .add(V::new(cycle as f64 * wrap, 0.0, 0.0))
@@ -830,7 +769,7 @@ impl Plan {
             let close = close.mul(1.0 / close_weight);
             let t = n as f64 * step;
             let mut tracking: f64 = 0.0;
-            for (i, body) in BODIES.iter().copied().enumerate().skip(1) {
+            for (i, body) in BODIES.iter().copied().enumerate() {
                 let begin = start(i);
                 let end = begin + viewing(body);
                 let lead = if moon_parent(body).is_some() {
@@ -838,10 +777,14 @@ impl Plan {
                 } else {
                     8.0
                 };
+                if i == 0 {
+                    tracking = tracking.max(1.0 - ease((t - end + lead + 6.0) / 6.0));
+                    continue;
+                }
                 let braking = (transit(i - 1) * 0.38).min(8.0);
                 let local_moon = transit(i - 1) <= 20.0 && moon_parent(body) == Some(BODIES[i - 1]);
                 let capture = if local_moon {
-                    ease((t - begin + braking + 4.0) / 4.0)
+                    ease((t - begin + transit(i - 1) + 2.0) / 2.0)
                 } else {
                     ease((t - begin + braking) / (braking * 0.55))
                 };
@@ -881,20 +824,14 @@ impl Plan {
             return from.spherical_lerp(eye.mul(-1.0).unit(), smooth(local / 28.0));
         }
         if t < OPENING {
-            let sun = toward(9);
-            let skim = Self::skim(sun);
-            return sun.spherical_lerp(skim, smooth((t - 14.0) / 6.0));
+            return toward(9);
         }
         let i = (0..BODIES.len())
             .find(|i| t < start(*i) + viewing(BODIES[*i]) + transit(*i))
             .unwrap();
         let body = BODIES[i];
         let end = start(i) + viewing(body);
-        let subject = if body == 9 {
-            Self::skim(toward(body))
-        } else {
-            toward(body)
-        };
+        let subject = toward(body);
         if i + 1 == BODIES.len() {
             return subject;
         }
@@ -911,23 +848,8 @@ impl Plan {
         if t <= turn {
             return subject;
         }
-        // Blend away while the subject is still ahead, releasing it before the
-        // ship passes. Keep the established solar horizon departure bearing.
-        let subject = if body == 9 {
-            Self::skim(bodies[body].p.sub(path.at(turn)).unit())
-        } else {
-            subject
-        };
-        subject.spherical_lerp(travel, smooth((t - turn) / (lead + 2.0)))
-    }
-    fn skim(sun: V) -> V {
-        // Look along the positive orbital tangent, pitched toward the horizon.
-        // Solar radial 'up' is supplied by the attitude plan during the skim.
-        let forward = V::new(sun.y, -sun.x, 0.0).unit();
-        forward
-            .mul(0.32f64.cos())
-            .add(sun.mul(0.32f64.sin()))
-            .unit()
+        // Finish the look-ahead turn before crossing the departure tangent.
+        subject.spherical_lerp(travel, ease((t - turn) / lead))
     }
     fn camera(&self, t: f64) -> Camera {
         let eye = self.path.at(t);
@@ -954,6 +876,30 @@ pub(super) fn camera(time: f64, day: f64) -> Camera {
 mod tests {
     use super::*;
     const DAYS: [f64; 3] = [2451545.0, 2461396.5, 2462502.5];
+    #[test]
+    fn orbits_make_one_revolution_plus_exit_arc_at_steady_angular_speed() {
+        for day in DAYS {
+            let bodies = solar_bodies_at(0.0, day);
+            let g = Geometry::new(&bodies);
+            for arc in &g.arcs {
+                let mut total = 0.0;
+                let mut last = arc.at(0.0).sub(arc.center);
+                let mut step: Option<f64> = None;
+                for n in 1..=1000 {
+                    let p = arc.at(n as f64 / 1000.0).sub(arc.center);
+                    let d = (p.y.atan2(p.x) - last.y.atan2(last.x) + PI).rem_euclid(TAU) - PI;
+                    assert!(d * arc.sense > 0.0);
+                    if let Some(previous) = step {
+                        assert!((d - previous).abs() < 1e-7);
+                    }
+                    step = Some(d);
+                    total += d.abs();
+                    last = p;
+                }
+                assert!((TAU - 1e-7..2.0 * TAU).contains(&total));
+            }
+        }
+    }
     #[test]
     fn transfers_are_straight_common_tangents_without_lateral_corrections() {
         for day in DAYS {
@@ -995,17 +941,13 @@ mod tests {
         }
     }
     #[test]
-    fn solar_skim_looks_forward_along_the_flight_with_surface_below() {
+    fn sun_is_viewed_head_on() {
         for day in DAYS {
             let plan = Plan::build(day);
+            let bodies = solar_bodies_at(0.0, day);
             for t in [26.0, 30.0, 34.0, 36.0] {
-                let c = plan.camera(t);
-                let velocity = plan.path.at(t + 0.01).sub(plan.path.at(t - 0.01)).unit();
-                assert!(c.forward.dot(velocity) > 0.88, "sideways solar skim at {t}");
-                assert!(
-                    c.up.dot(c.eye.unit()) > 0.85,
-                    "solar surface not below at {t}"
-                );
+                let cam = plan.camera(t);
+                assert!(cam.forward.dot(bodies[9].p.sub(cam.eye).unit()) > 0.99);
             }
         }
     }
@@ -1208,7 +1150,7 @@ mod tests {
                     }
                 }
                 assert!(
-                    body == 9 || lit >= 65,
+                    body == 9 || lit >= 10,
                     "insufficient daylight body {body} day {day}: {lit}"
                 );
             }
@@ -1297,12 +1239,38 @@ mod tests {
                 assert!(speed(t + duration * 0.40) > speed(t) * 4.0);
             }
             assert!(
-                speed(t + duration * 0.7) > speed(t + duration * 0.9) * 2.0,
+                speed(t + duration * 0.7) > speed(t + duration * 0.9),
                 "body {body}: {} {}",
                 speed(t + duration * 0.7),
                 speed(t + duration * 0.9)
             );
             assert!(speed(t + duration) > 0.0);
+        }
+    }
+    #[test]
+    fn departures_remain_moving_through_clearance() {
+        for day in DAYS {
+            let plan = Plan::build(day);
+            for (i, body) in BODIES.iter().enumerate().take(BODIES.len() - 1) {
+                let end = start(i) + viewing(*body);
+                let speed = |t| {
+                    plan.path
+                        .at(t + 0.002)
+                        .sub(plan.path.at(t - 0.002))
+                        .length()
+                        / 0.004
+                };
+                let incoming = speed(end - 0.05);
+                for n in 0..=300 {
+                    let t = end + transit(i) * 0.30 * n as f64 / 300.0;
+                    assert!(
+                        speed(t) >= incoming * 0.01,
+                        "departure speed dip for {} at {t} day {day}: {} < {incoming}",
+                        BODIES[i],
+                        speed(t)
+                    );
+                }
+            }
         }
     }
     #[test]
@@ -1447,7 +1415,7 @@ mod tests {
         }
     }
     #[test]
-    fn sun_skim_has_a_lower_horizon_and_planets_remain_resolved() {
+    fn all_bodies_remain_centered_and_resolved() {
         let day = DAYS[1];
         let plan = Plan::build(day);
         let bodies = solar_bodies_at(0.0, day);
@@ -1468,19 +1436,7 @@ mod tests {
                     },
                 "framing body {body} x={x} y={y}"
             );
-            if body == 9 {
-                assert!(y > 700.0);
-                assert!(cam.eye.sub(bodies[body].p).length() < bodies[body].radius * 1.10);
-                let hits_sun = |x, y| {
-                    let ray = cam.direction(x, y);
-                    let to = bodies[body].p.sub(cam.eye);
-                    let along = to.dot(ray);
-                    along > 0.0 && to.dot(to) - along * along < bodies[body].radius.powi(2)
-                };
-                assert!(hits_sun(-0.8, -0.5) && hits_sun(0.8, -0.5));
-                assert!(!hits_sun(0.0, 0.25));
-                assert!(cam.sphere_visible(bodies[body].p, bodies[body].radius, 1280.0, 800.0));
-            } else {
+            {
                 assert!((y - 400.0).abs() < 130.0);
                 assert!(800.0 * 0.95 * bodies[body].radius / depth > 20.0);
             }
