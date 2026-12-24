@@ -1,16 +1,18 @@
 # Current checkpoint
 
-## Sun projection correction ready for deployment
+## Corrected solar tour running for review
 - Active gate: gates-todo/6.59-solar-flight/GATE.md; branch hdae/solar-flight.
-- Orbit changes committed in b30c23a; that RPM is installed. VM is at greeter.
-- Owner's five-second plunge reproduced at frame 173: off-axis circular sprite
-  expands before switching to viewport rays. Close bodies now use perspective
-  viewport rays throughout the turn, as Earth already did.
-- New pixel regression fails before and passes after. Host: 58 tests pass,
-  two ignored; strict Clippy passes. Warm 1280x800 medians 7.0–11.5ms.
-- Corrected native preview inspected densely at the failure; continuous exit.
-- Next: install corrected RPM, native tests/timing, launch and verify tour.
-- No push or gate closure. Owner visual acceptance remains required.
+- Signed code: b30c23a (steady revolutions/departures), 9994fd6 (projection fix).
+- RPM 9994fd6e6f70 installed and verified in QEMU; authenticated desktop and
+  isolated renderer running. Journal confirms orbit-garden started at
+  2026-12-24 15:12:00 UTC. Evidence: .cache/outpost-rpm/projection-tour-launch.log.
+- Host: 58 tests pass, two ignored. Rocky: 197 pass, four ignored; strict Clippy
+  passes on both. Pixel regression reproduces old Sun expansion and passes fixed.
+- Quiet Rocky warm timings: medians 6.8–12.1ms, p95 7.1–16.7ms across eight
+  1280x800 samples; not a sustained whole-desktop FPS guarantee.
+- Corrected preview: .cache/outpost-rpm/solar-flight-review/
+  sun-departure-projection-fixed.mp4. Dense review covers the five-second defect.
+- Next: owner reviews the corrected full tour. No push or gate closure.
 - Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 
 

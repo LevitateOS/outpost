@@ -326,3 +326,17 @@ sun-departure-projection-fixed.mp4. Dense 4.5–6.5-second samples show continuo
 limb exit. Logs: /private/tmp/projection-all-tests.log, projection-clippy.log,
 projection-timing.log, sun-projection-before-test.log, sun-projection-fixed-test.log.
 Next: rebuild/install corrected RPM and verify native run. Gate remains open.
+
+## Corrected RPM deployment verified
+Signed projection fix 9994fd6; RPM 9994fd6e6f70 installed and verified in QEMU.
+OLM restarted, authentication accepted, compositor PID 84204 and isolated
+renderer PID 84590 running. Guest journal confirms orbit-garden screensaver
+started at 2026-12-24 15:12:00 UTC. Host log:
+.cache/outpost-rpm/projection-tour-launch.log. Full native suite: 197 passed,
+four manual probes ignored; strict Clippy passed. Quiet native timing probe:
+1280x800 medians 6.8–12.1ms, p95 7.1–16.7ms across eight sampled encounters.
+The earlier loaded timing probe overlapped compilation and is not the quiet
+performance baseline. Final logs retained under .cache/outpost-rpm/
+solar-flight-review/projection-native-{tests,clippy,quiet-timing}.log.
+The corrected full tour is running for owner visual review. Gate stays open;
+no push, PR update or closure performed.
