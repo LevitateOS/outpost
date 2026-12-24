@@ -139,3 +139,26 @@ in the top projection. Local output:
 Host suite: 50 passed, two manual probes ignored; strict Clippy passed. Native
 frame confirms forward-facing horizon composition. VM validation/deployment
 still pending the restart question. No push or gate closure.
+
+## Tangent arrivals
+Owner requested approaching the tangent of each viewing arc instead of aiming
+radially inward and correcting at arrival. Transfers now bend toward a tangent
+approach corridor while still distant, then follow that straight corridor into
+the unchanged encounter arc. Final approach direction is derived from the arc,
+not the line between body centers. The same rule covers Earth/Moon and other
+arrivals; physical body positions, sizes, visit order and timing are unchanged.
+
+Validation exposed interpolation overshoot on short segments after a fast bend.
+Component-wise bounded endpoint velocities keep each segment within its waypoint
+bounds while retaining shared velocity/zero acceleration at joins. A periodic
+join uses bounds valid on both sides. Attitude smoothing is slightly shorter to
+keep a resolved target in frame during the tangent approach. The Sun regression
+continues checking forward progress and no re-entry into the viewport; it no
+longer demands increasing angular separation after the Sun is behind the view.
+
+New regressions cover incoming tangent alignment and no waypoint overshoot;
+existing dated collision, smoothness, framing and warp-clearance checks pass.
+Host suite: 52 passed, two manual probes ignored; strict Clippy passed.
+Updated actual-route overview exported. Review clip:
+`.cache/outpost-rpm/solar-flight-review/tangent-moon-arrival.mp4`.
+VM validation/deployment still pending; no push or gate closure.

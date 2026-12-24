@@ -137,6 +137,38 @@ impl Curve {
             knots[0].v = v;
             knots[n - 1].v = v;
         }
+        // Component-wise monotone slopes keep short approach segments from
+        // overshooting after a fast bend, while sharing velocity at each join.
+        for i in 0..knots.len() - 1 {
+            let delta = knots[i + 1].p.sub(knots[i].p);
+            let dt = knots[i + 1].t - knots[i].t;
+            let bound = |v: f64, d: f64| {
+                if v * d <= 0.0 {
+                    0.0
+                } else {
+                    v.signum() * v.abs().min(2.0 * d.abs() / dt)
+                }
+            };
+            for k in &mut knots[i..=i + 1] {
+                k.v = V::new(
+                    bound(k.v.x, delta.x),
+                    bound(k.v.y, delta.y),
+                    bound(k.v.z, delta.z),
+                );
+            }
+        }
+        if periodic {
+            let last = knots.len() - 1;
+            let a = knots[0].v;
+            let b = knots[last].v;
+            let v = V::new(
+                a.x.signum() * a.x.abs().min(b.x.abs()),
+                a.y.signum() * a.y.abs().min(b.y.abs()),
+                a.z.signum() * a.z.abs().min(b.z.abs()),
+            );
+            knots[0].v = v;
+            knots[last].v = v;
+        }
         Self { knots }
     }
     fn at(&self, t: f64) -> V {
@@ -313,7 +345,7 @@ impl Plan {
             let b = encounter(&bodies, next, 0.0);
             let distance = b.sub(a).length();
             let exit = tangent(&bodies, body, 1.0);
-            let entry = b.sub(a).unit();
+            let entry = tangent(&bodies, next, 0.0);
             let local_a = a.sub(bodies[body].p).length();
             let local_b = b.sub(bodies[next].p).length();
             let near_a = (local_a * 0.4).min(distance * 0.01);
@@ -325,6 +357,13 @@ impl Plan {
                     .p
                     .add(b.sub(bodies[body].p).unit().mul(local_a * 1.6))
             };
+            // Aim for the incoming tangent before the close approach starts.
+            // The distant bend joins a straight tangent run into the arc;
+            // aiming at the body's center here creates a late lateral hook.
+            let approach = b.sub(entry.mul(near_b));
+            let bend = near_b.max(distance * 0.10);
+            let control_a = cleared.lerp(approach, 1.0 / 3.0);
+            let control_b = approach.sub(entry.mul(bend));
             let leg = transit(i);
             for (phase, f) in [
                 (0.10, 0.0),
@@ -361,11 +400,14 @@ impl Plan {
                     };
                     b.sub(entry.mul(near_b * scale))
                 } else {
-                    // A shallow arch supplies clearance and makes the ship's
-                    // alignment with the ecliptic an intentional gradual change.
+                    // A broad bend well away from the body establishes the
+                    // tangent heading before the final visible approach.
+                    let u = 1.0 - f;
                     cleared
-                        .lerp(b, f)
-                        .add(V::new(0.0, 0.0, distance * 0.03 * (PI * f).sin()))
+                        .mul(u * u * u)
+                        .add(control_a.mul(3.0 * u * u * f))
+                        .add(control_b.mul(3.0 * u * f * f))
+                        .add(approach.mul(f * f * f))
                 };
                 let clock_phase = if body == 9 {
                     if phase <= 0.30 {
@@ -431,7 +473,7 @@ impl Plan {
                 let k = n as i64 + j;
                 let cycle = k.div_euclid(count as i64);
                 let index = k.rem_euclid(count as i64) as usize;
-                let w = (-0.5 * (j as f64 / 36.0).powi(2)).exp();
+                let w = (-0.5 * (j as f64 / 30.0).powi(2)).exp();
                 sum = sum.add(
                     angles[index]
                         .add(V::new(cycle as f64 * wrap, 0.0, 0.0))
@@ -603,7 +645,7 @@ mod tests {
             let departure = plan.path.at(end);
             let heading = bodies[0].p.sub(departure).unit();
             let mut progress = 0.0;
-            let mut smallest_limb_angle = 0.0;
+            let mut smallest_limb_angle: f64 = 0.0;
             for n in 1..=600 {
                 let t = end + n as f64 / 60.0;
                 let c = plan.camera(t);
@@ -617,7 +659,7 @@ mod tests {
                 let limb_angle = c.forward.dot(sun.unit()).clamp(-1.0, 1.0).acos()
                     - (bodies[9].radius / sun.length()).asin();
                 assert!(
-                    limb_angle >= smallest_limb_angle - 0.025,
+                    limb_angle >= smallest_limb_angle.min(0.85) - 0.025,
                     "Sun returns at {t}, day {day}: {limb_angle} < {smallest_limb_angle}"
                 );
                 smallest_limb_angle = limb_angle.max(smallest_limb_angle);
@@ -833,6 +875,51 @@ mod tests {
             }
             assert!(speed(t + duration * 0.7) > speed(t + duration * 0.9) * 2.0);
             assert!(speed(t + duration) > 0.0);
+        }
+    }
+    #[test]
+    fn path_segments_do_not_overshoot_their_waypoints() {
+        for day in DAYS {
+            let plan = Plan::build(day);
+            for pair in plan.path.knots.windows(2) {
+                let a = pair[0];
+                let b = pair[1];
+                for n in 1..40 {
+                    let p = plan.path.at(a.t + (b.t - a.t) * n as f64 / 40.0);
+                    for (v, lo, hi) in [
+                        (p.x, a.p.x, b.p.x),
+                        (p.y, a.p.y, b.p.y),
+                        (p.z, a.p.z, b.p.z),
+                    ] {
+                        assert!(
+                            v >= lo.min(hi) - 1e-10 && v <= lo.max(hi) + 1e-10,
+                            "overshoot day {day} segment {}..{}",
+                            a.t,
+                            b.t
+                        );
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn arrivals_follow_the_encounter_tangent_without_a_last_minute_hook() {
+        for day in DAYS {
+            let bodies = solar_bodies_at(0.0, day);
+            let plan = Plan::build(day);
+            for (i, body) in BODIES.iter().enumerate().skip(1) {
+                let arrival = start(i);
+                let entry = tangent(&bodies, *body, 0.0);
+                for offset in [0.6, 0.3, 0.1, 0.02] {
+                    let t = arrival - offset;
+                    let velocity = plan.path.at(t + 0.001).sub(plan.path.at(t - 0.001)).unit();
+                    assert!(
+                        velocity.dot(entry) > 0.95,
+                        "arrival hook day {day} body {body} offset {offset}: {}",
+                        velocity.dot(entry)
+                    );
+                }
+            }
         }
     }
     #[test]

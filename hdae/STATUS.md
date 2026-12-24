@@ -23,7 +23,10 @@
 - Solar skim now looks along its orbital tangent with solar radial up.
   Added actual-route export and top-view diagram with local insets.
   50 host tests and strict Clippy pass; native horizon frame inspected.
-- Next: owner reviews the flight overview; resolve VM restart question, rerun
+- Owner requested tangent arrivals. Added distant tangent alignment and bounded
+  interpolation to remove last-minute hooks; 52 host tests and Clippy pass.
+  Latest clip: .cache/outpost-rpm/solar-flight-review/tangent-moon-arrival.mp4.
+- Next: owner reviews tangent arrivals; resolve VM restart question, rerun
   native checks and complete RPM deployment.
   No push authorized. Evidence and clip: .cache/outpost-rpm/solar-flight-review/.
 - Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.
