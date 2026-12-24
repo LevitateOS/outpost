@@ -7,7 +7,8 @@
 - Passed: deterministic scriptlet checks and fresh GDM-to-Outpost installation,
   reinstall, reboot, automatic greeter and authenticated desktop startup from
   `aabbf348a750`. Log: `.cache/outpost-rpm/qemu-scriptlets-test.log`.
-- Next: regenerate final root RPMs, then owner review.
+- Final `make qemu-rpm` passed from `86df321cc877`; updated source and binary
+  RPMs are in the root, ignored. Previous test artifacts removed. Next: owner review.
 - Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
 - No push, PR or gate closure authorized.
 

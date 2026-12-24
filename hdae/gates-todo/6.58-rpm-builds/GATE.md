@@ -91,3 +91,10 @@ installation preserved that state. After reboot OLM reached the greeter without
 manual enable/start, then authentication and live desktop/audio readiness passed.
 Log: `.cache/outpost-rpm/qemu-scriptlets-test.log`. No active GDM session was
 terminated during installation. Final root RPM regeneration follows this evidence.
+
+Final `make qemu-rpm` from `86df321cc877` exited 0, including artifact inspection.
+Root outputs are `outpost-0.1.0-0.1.git86df321cc877.el10.src.rpm` and
+`outpost-0.1.0-0.1.git86df321cc877.el10.aarch64.rpm`; both are ignored.
+Older generated packages and the interrupted test-VM transfer were removed.
+Logs: `.cache/outpost-rpm/qemu-scriptlets-build.log` and `qemu-build.log`.
+Implementation and verification complete; awaiting owner review, no push or PR.
