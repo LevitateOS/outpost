@@ -2,9 +2,10 @@
 
 ## Forward-facing Sun departure preview
 - Active gate 6.59 on hdae/solar-flight; owner approved earlier tangent-facing
-  camera departure. Code and new regression implemented.
+  camera departure. Code and new regression implemented; preview counter-pan
+  corrected with a longer blend and an additional turn-direction assertion.
 - Host suite: 60 passed, two ignored; strict all-target Clippy passes.
-- Next: inspect 30 fps native-renderer preview covering tour seconds 72–120.
+- Next: inspect 30 fps native-renderer preview covering tour seconds 52–120.
 - VM still has RPM 9994fd6e6f70; no new deployment or push.
 - Skill: .agents/skills/hdae-development/SKILL.md; reload after context shift.
 

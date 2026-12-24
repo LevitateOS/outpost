@@ -773,7 +773,7 @@ impl Plan {
                 let begin = start(i);
                 let end = begin + viewing(body);
                 let lead = if body == 9 {
-                    32.0
+                    56.0
                 } else if moon_parent(body).is_some() {
                     6.0
                 } else {
@@ -842,7 +842,7 @@ impl Plan {
             // curved path. Face the actual flight tangent before the straight
             // leg, so the departure reads as forward flight rather than a pan.
             let heading = path.at(t + 0.01).sub(path.at(t - 0.01)).unit();
-            let forward = subject.spherical_lerp(heading, ease((t - end + 32.0) / 24.0));
+            let forward = subject.spherical_lerp(heading, ease((t - end + 56.0) / 48.0));
             // Once on the straight leg, capture Mercury's bearing gently. The
             // tangent already points almost directly at it at this distance.
             return forward.spherical_lerp(toward(BODIES[i + 1]), ease((t - end) / 3.0));
@@ -1173,6 +1173,19 @@ mod tests {
         for day in DAYS {
             let plan = Plan::build(day);
             let end = start(0) + viewing(9);
+            // Turning toward the flight tangent must not briefly counter-pan
+            // against the orbit, which reads as a sideways slide then reversal.
+            for n in 0..(54 * 60) {
+                let t = end - 56.0 + n as f64 / 60.0;
+                let a = plan.camera(t).forward;
+                let b = plan.camera(t + 1.0 / 60.0).forward;
+                let v0 = plan.path.at(t + 0.01).sub(plan.path.at(t - 0.01));
+                let v1 = plan.path.at(t + 0.11).sub(plan.path.at(t + 0.09));
+                assert!(
+                    a.cross(b).z * v0.cross(v1).z >= -1e-20,
+                    "solar camera reverses against orbit at {t}, day {day}"
+                );
+            }
             for n in 0..=480 {
                 let t = end - 6.0 + n as f64 / 60.0;
                 let velocity = plan.path.at(t + 0.001).sub(plan.path.at(t - 0.001)).unit();

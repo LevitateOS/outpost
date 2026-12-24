@@ -352,8 +352,8 @@ no push, PR update or closure performed.
 Owner approved blending the turn into the final solar arc after the departure
 read as sideways sliding. The former camera was 73 degrees off its velocity
 six seconds before departure in the J2000 regression. Begin the solar gaze
-transition 32 seconds before departure, blend onto the actual path tangent over
-24 seconds, then gently capture Mercury's bearing on the straight leg. Other
+transition 56 seconds before departure, blend onto the actual path tangent over
+48 seconds, then gently capture Mercury's bearing on the straight leg. Other
 encounters, route geometry, timing, and starfield effects remain unchanged.
 
 New regression samples the final six orbital seconds and first two transfer
@@ -362,3 +362,9 @@ degrees of velocity. This fails before the change and passes afterward. Full
 host source-import renderer suite: 60 passed, two ignored; strict all-target
 Clippy passes. Logs: /private/tmp/solar-forward-{before,tests,clippy}.log.
 Motion preview remains in progress; no new VM RPM installed or push performed.
+
+The first 24-second gaze blend passed continuity checks but preview review
+revealed a counter-pan before tangent capture. Replaced it with a 48-second
+blend so the gaze adjustment stays slower than the orbital heading change.
+Added a direction regression across the solar departure arc: the camera must
+not reverse against the path's turning sense. All 60 host tests still pass.
