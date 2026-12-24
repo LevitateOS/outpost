@@ -4,7 +4,11 @@
 - Owner approved one complete RPM on `build/rpms`, based on merged PR #22.
 - Active gate: `hdae/gates-todo/6.58-rpm-builds/GATE.md`.
 - Build both artifact types natively and through QEMU; root outputs and build
-  trees ignored. Implementation and real build validation in progress.
+  trees ignored. Real QEMU build (including native `make rpm`) passed from
+  `3bde7fbb4ed5` with Rocky Rust/Cargo 1.97.1; both RPMs are in the root.
+- Source/payload/architecture/helper-mode checks, staging and harness tests pass.
+- Next: owner review. Active skill `.agents/skills/hdae-development/SKILL.md`;
+  reload it and gate evidence after context shifts.
 - No push, publication, installation or gate closure authorized.
 
 ## Solar viewing polish for PR #22

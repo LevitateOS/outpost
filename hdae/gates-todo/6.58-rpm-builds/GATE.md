@@ -19,7 +19,31 @@ release publishing, push or PR submission is authorized by this task.
 - Return to owner with artifacts for review; no automatic closure.
 
 ## Checkpoint
-Implementation in progress. No project-wide license grant exists; spec records
+Implementation and build verification passed; awaiting owner review. No project-wide license grant exists; spec records
 LicenseRef-Unspecified. Current /usr/local runtime paths are preserved rather
 than broadening this task to executable relocation. Active skill:
 .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+## Implementation and verification evidence
+- Signed commits: `20108ae` adds packaging and QEMU orchestration; `c24f575`
+  adds artifact verification and the Rust minimum; `41a1e04` selects the
+  distribution compiler; `3bde7fb` corrects a source-inspection false positive.
+- `make rpm-check`, `tests/check-qemu-harness.sh` and `git diff --check` pass.
+- Initial QEMU build produced both RPM types from `20108ae89667` successfully.
+- Full build from `41a1e047707c` with Rocky Rust/Cargo 1.97.1 passed frozen Cargo
+  compilation and RPM staging checks. Post-build source inspection rejected
+  the legitimate vendored `cc/src/target` module directory. The corrected check
+  excludes vendored sources from the project build-directory rule, while still
+  rejecting Git metadata and RPM files anywhere in the source archive.
+- Final corrected `make qemu-rpm` from `3bde7fbb4ed5` exited 0 on Rocky 10
+  AArch64 with packaged Rust/Cargo 1.97.1. It invokes native `make rpm`, builds
+  all ten manifests with frozen dependencies, passes staging tests, and verifies
+  source contents, binary inventory, architecture and setuid helper permissions.
+- Outputs: `outpost-0.1.0-0.1.git3bde7fbb4ed5.el10.src.rpm` and
+  `outpost-0.1.0-0.1.git3bde7fbb4ed5.el10.aarch64.rpm` in the project root.
+  Both are ignored; no RPMs or generated build trees are tracked. Older test
+  packages were removed. Logs remain under ignored `.cache/outpost-rpm/`.
+- Next action: owner reviews build targets and artifacts. Gate remains open;
+  no push, PR, publication or installation performed.
+- Runtime installation and service behavior have not been exercised; this gate
+  validates package construction and contents only.
