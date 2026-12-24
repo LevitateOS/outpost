@@ -153,7 +153,12 @@ impl Curve {
 fn radial(bodies: &[SolarBody], i: usize) -> V {
     let b = &bodies[i];
     if i == 9 {
-        return V::new(0.25, -0.9, 0.0).unit();
+        // End the positive skim arc with its tangent pointing toward Mercury.
+        // A fixed solar orientation can send the departure away from Mercury,
+        // forcing a hairpin that brings the Sun back into the picture.
+        let heading = bodies[0].p.y.atan2(bodies[0].p.x);
+        let angle = heading - PI * 0.5 - 0.575;
+        return V::new(angle.cos(), angle.sin(), 0.0);
     }
     let sun = b.p.mul(-1.0).unit();
     let parent = moon_parent(i).map_or(V::default(), |p| b.p.sub(bodies[p].p).unit().mul(0.45));
@@ -254,7 +259,7 @@ impl Plan {
     fn build(day: f64) -> Self {
         let bodies = solar_bodies_at(0.0, day);
         let mut points = Vec::new();
-        let opening = V::new(0.25, -0.9, 0.0).unit().mul(400.0);
+        let opening = encounter(&bodies, 9, 0.0).unit().mul(400.0);
         let first = encounter(&bodies, 9, 0.0);
         for (t, f) in [
             (0.0, 0.0),
@@ -458,6 +463,36 @@ mod tests {
     use super::*;
     const DAYS: [f64; 3] = [2451545.0, 2461396.5, 2462502.5];
     #[test]
+    fn solar_departure_does_not_double_back_or_reveal_the_sun_again() {
+        for day in DAYS.into_iter().chain([2461398.5]) {
+            let bodies = solar_bodies_at(0.0, day);
+            let plan = Plan::build(day);
+            let end = OPENING + viewing(9);
+            let departure = plan.path.at(end);
+            let heading = bodies[0].p.sub(departure).unit();
+            let mut progress = 0.0;
+            let mut smallest_limb_angle = 0.0;
+            for n in 1..=600 {
+                let t = end + n as f64 / 60.0;
+                let c = plan.camera(t);
+                let next = c.eye.sub(departure).dot(heading);
+                assert!(
+                    next >= progress - 1e-9,
+                    "departure reverses at {t}, day {day}"
+                );
+                progress = next;
+                let sun = bodies[9].p.sub(c.eye);
+                let limb_angle = c.forward.dot(sun.unit()).clamp(-1.0, 1.0).acos()
+                    - (bodies[9].radius / sun.length()).asin();
+                assert!(
+                    limb_angle >= smallest_limb_angle - 0.025,
+                    "Sun returns at {t}, day {day}: {limb_angle} < {smallest_limb_angle}"
+                );
+                smallest_limb_angle = limb_angle.max(smallest_limb_angle);
+            }
+        }
+    }
+    #[test]
     #[ignore = "manual native flight frames and warm CPU timing"]
     fn flight_review_frames_and_timing() {
         let output = std::env::var("OUTPOST_FLIGHT_FRAMES")
@@ -619,8 +654,8 @@ mod tests {
     #[test]
     fn departure_accelerates_early_and_resolved_approach_is_longer() {
         let plan = Plan::build(DAYS[1]);
-        for i in 0..BODIES.len() - 1 {
-            let t = start(i) + viewing(BODIES[i]);
+        for (i, body) in BODIES.iter().enumerate().take(BODIES.len() - 1) {
+            let t = start(i) + viewing(*body);
             let duration = transit(i);
             let speed = |t| plan.path.at(t + 0.01).sub(plan.path.at(t - 0.01)).length() / 0.02;
             assert!(speed(t + duration * 0.15) > speed(t) * 4.0);

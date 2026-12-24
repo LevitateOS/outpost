@@ -74,3 +74,18 @@ intentional before launching a fresh review VM. Log:
 `.cache/outpost-rpm/solar-flight-deploy.log`. Local review clip and host logs:
 `.cache/outpost-rpm/solar-flight-review/`. Gate remains partial, awaiting
 deployment and owner visual review.
+
+## Sun departure review correction
+Owner observed the Sun leaving and returning to view in the first review clip.
+The fixed solar skim orientation sent its departure tangent away from Mercury;
+the transfer then doubled back. The skim now uses the dated Mercury bearing,
+ending with its tangent toward Mercury. The opening approach follows that same
+orientation. No body placement or renderer changes.
+
+A new four-epoch regression samples departure at 60 Hz, checks monotonically
+forward progress toward Mercury and prevents the solar limb returning toward
+the camera. All 48 host renderer/route tests pass (one manual probe ignored);
+strict host Clippy and formatting pass. Native Rocky rerun remains pending
+because the review VM is unavailable. Inspected frames show the Sun exiting
+left once as Mercury centers. Replacement 26-second, 30fps preview:
+`.cache/outpost-rpm/solar-flight-review/sun-departure-corrected.mp4`.

@@ -11,7 +11,11 @@
   port 2222 now refuses connections and the review QEMU process is absent.
   Cause is unknown; no compiler error was reported. Asked owner whether the VM
   was intentionally closed or a fresh review VM should be launched.
-- Next: resolve that question, complete RPM deployment, then owner visual review.
+- Owner found a reversing Sun departure in the clip. Fixed dated skim alignment
+  toward Mercury; new departure regression, 48 host tests and strict Clippy pass.
+  Corrected preview: .cache/outpost-rpm/solar-flight-review/sun-departure-corrected.mp4.
+- Next: owner reviews corrected departure; resolve VM restart question, rerun
+  native checks and complete RPM deployment.
   No push authorized. Evidence and clip: .cache/outpost-rpm/solar-flight-review/.
 - Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 
