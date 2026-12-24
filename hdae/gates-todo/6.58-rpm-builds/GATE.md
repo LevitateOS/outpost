@@ -47,3 +47,15 @@ than broadening this task to executable relocation. Active skill:
   no push, PR, publication or installation performed.
 - Runtime installation and service behavior have not been exercised; this gate
   validates package construction and contents only.
+
+
+## Approved follow-up: RPM-installed test VMs
+Owner requested switching the VM tests to RPM installation on this branch.
+Replace direct runtime file copying with DNF transactions for review, verification,
+security-test setup and redeploy. Select the RPM for committed HEAD or build it
+through the shared native target; reject mismatched packages. Keep service
+selection and test-only journald configuration in the disposable VM harness.
+Verify payload integrity/ownership and fresh greeter/authenticated desktop startup.
+No changes to security probe behavior; no publication or push. Add a bounded
+`make qemu-rpm-verify` startup test, document the workflow, and commit with sign-off.
+Implementation underway; next action is contract checks then a fresh Rocky run.

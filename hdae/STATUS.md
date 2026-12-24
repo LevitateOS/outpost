@@ -1,5 +1,15 @@
 # Current checkpoint
 
+## RPM-installed QEMU tests
+- Owner requested RPM installation for VM tests on `build/rpms`.
+- Active gate: `hdae/gates-todo/6.58-rpm-builds/GATE.md`.
+- Review, verification and redeploy now install exact-commit RPMs through DNF;
+  shared native build supplies missing artifacts. No direct product-file copying.
+- Contract checks passed; next action: fresh `make qemu-rpm-verify` to exercise
+  installation, package verification, greeter and authenticated desktop startup.
+- Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+- No push, publication or gate closure authorized.
+
 ## RPM build targets
 - Owner approved one complete RPM on `build/rpms`, based on merged PR #22.
 - Active gate: `hdae/gates-todo/6.58-rpm-builds/GATE.md`.

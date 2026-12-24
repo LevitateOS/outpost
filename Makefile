@@ -43,3 +43,7 @@ qemu-rpm:
 
 rpm-check:
 	./tests/check-rpm.sh
+
+.PHONY: qemu-rpm-verify
+qemu-rpm-verify:
+	./tools/qemu/qemu-test.sh rpm-verify

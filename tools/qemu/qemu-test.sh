@@ -1276,12 +1276,19 @@ prepare_base() {
     say 'prepared Rocky desktop base cached'
 }
 
-copy_and_build() {
+copy_and_install_rpm() {
     run_mode=$1
-    say 'copying the current checkout into the ephemeral guest'
+    git -C "$project_root" diff --quiet && git -C "$project_root" diff --cached --quiet ||
+        fail 'commit tracked changes before testing RPMs'
+    rpm_release="0.1.git$(git -C "$project_root" rev-parse --short=12 HEAD)"
+    require_command scp
+    say 'copying test sources and selecting the matching committed RPM'
     ssh_transport="ssh -i $ssh_key -p $ssh_port -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
     rsync -a --delete \
         --exclude .cache \
+        --exclude '*.rpm' \
+        --exclude build \
+        --exclude rpmbuild \
         --exclude target \
         --exclude '*/target' \
         -e "$ssh_transport" \
@@ -1299,25 +1306,28 @@ copy_and_build() {
         fi
     '
 
-    # The guest reuses Cargo target directories across branch redeploys.  Rsync
-    # preserves source mtimes, so a different checkout can otherwise look older
-    # than an incompatible cached artifact and Cargo can leave a stale binary in
-    # place.  Refresh only project-owned inputs; dependency artifacts remain
-    # cached and do not need a full clean rebuild.
-    ssh_guest '
-        find /home/outpost/src/crates \
-             /home/outpost/src/applications \
-             /home/outpost/src/prototypes \
-             -path "*/target" -prune -o -type f -exec touch {} +
-    '
-
-    if [ "$run_mode" = verify ]; then
-        say 'building and verifying Gate 4 inside Rocky Linux'
-        ssh_guest 'sh -s' <"$project_root/tools/qemu/run-gate4-verify.sh"
-    else
-        say 'building the current Outpost desktop inside Rocky Linux'
-        ssh_guest 'sh -s' <"$project_root/tools/qemu/run-gate4.sh"
+    mkdir -p "$project_root/.cache/outpost-rpm"
+    git -C "$project_root" archive --format=tar --prefix=outpost-0.1.0/ HEAD \
+        > "$project_root/.cache/outpost-rpm/test-source.tar"
+    scp -i "$ssh_key" -P "$ssh_port" -o BatchMode=yes -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+        "$project_root/.cache/outpost-rpm/test-source.tar" \
+        "$ssh_user@127.0.0.1:/home/outpost/source.tar"
+    ssh_guest 'rm -f /home/outpost/outpost-test.rpm'
+    host_rpm="$project_root/outpost-0.1.0-$rpm_release.el10.aarch64.rpm"
+    if [ -f "$host_rpm" ]; then
+        scp -i "$ssh_key" -P "$ssh_port" -o BatchMode=yes -o StrictHostKeyChecking=no \
+            -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "$host_rpm" \
+            "$ssh_user@127.0.0.1:/home/outpost/outpost-test.rpm"
     fi
+    if [ "$run_mode" = verify ]; then
+        say 'verifying sources and installing the matching RPM inside Rocky Linux'
+        ssh_guest "OUTPOST_RPM_RELEASE=$rpm_release sh -s" <"$project_root/tools/qemu/run-gate4-verify.sh"
+    else
+        say 'installing the matching Outpost RPM inside Rocky Linux'
+        ssh_guest "OUTPOST_RPM_RELEASE=$rpm_release sh -s" <"$project_root/tools/qemu/run-gate4.sh"
+    fi
+
 }
 
 redeploy_running_vm() {
@@ -1328,11 +1338,11 @@ redeploy_running_vm() {
     ssh_guest true >/dev/null 2>&1 ||
         fail "no running Outpost QEMU VM is reachable on SSH port $ssh_port"
 
-    copy_and_build review
+    copy_and_install_rpm review
     say 'restarting the rebuilt Outpost desktop'
     ssh_guest 'sudo systemctl restart outpost-login-manager.service'
     wait_for_login_manager
-    say 'current checkout rebuilt and deployed to the running QEMU VM'
+    say 'matching RPM installed in the running QEMU VM'
 }
 
 cleanup() {
@@ -1399,13 +1409,13 @@ run_test() {
     make_cloud_init "outpost-test-$(date +%s)" \
         "$run_dir/test-seed" "$run_dir/test-seed.iso"
     qemu_mode=gui
-    if [ "$run_mode" = verify ]; then
+    if [ "$run_mode" = verify ] || [ "$run_mode" = rpm-verify ]; then
         qemu_mode=verify
     fi
     start_qemu "$qemu_mode" "$run_dir/test.qcow2" "$run_dir/test-seed.iso" \
         "$run_dir/serial.log"
     wait_for_ssh
-    copy_and_build "$run_mode"
+    copy_and_install_rpm "$run_mode"
 
     if [ "$run_mode" = verify ]; then
         prepare_verification_workspaces
@@ -1414,7 +1424,7 @@ run_test() {
     ssh_guest 'sudo systemctl start graphical.target'
     ssh_guest 'sudo systemctl restart outpost-login-manager.service'
     wait_for_login_manager
-    if [ "$run_mode" != verify ]; then
+    if [ "$run_mode" = review ]; then
         say 'Outpost Horizon greeter is ready'
         say 'close the QEMU window or press Ctrl-C to discard the VM'
         qemu_exit_status=0
@@ -1429,6 +1439,13 @@ run_test() {
     wait_for_authenticated_outpost
     wait_for_outpost
     verify_guest_audio "$qemu_mode"
+    if [ "$run_mode" = rpm-verify ]; then
+        say 'RPM-installed greeter and authenticated desktop passed startup checks'
+        ssh_guest 'sudo poweroff' >/dev/null 2>&1 || true
+        wait_for_qemu_exit
+        test_passed=true
+        return
+    fi
     if [ "$run_mode" = verify ]; then
         verify_shell_controls
         verify_view_switching
@@ -1521,7 +1538,7 @@ run_security_test() {
     start_qemu verify "$run_dir/test.qcow2" "$run_dir/test-seed.iso" \
         "$run_dir/serial.log"
     wait_for_ssh
-    copy_and_build review
+    copy_and_install_rpm review
     configure_security_profile "$security_profile"
     ssh_guest 'sudo systemctl start graphical.target; sudo systemctl restart outpost-login-manager.service'
     wait_for_login_manager
@@ -1549,6 +1566,7 @@ run_security_test() {
 case "${1:-test}" in
     check) check_host ;;
     rpm) run_rpm ;;
+    rpm-verify) run_test rpm-verify ;;
     redeploy) redeploy_running_vm ;;
     test) run_test review ;;
     verify) run_test verify ;;
@@ -1556,5 +1574,5 @@ case "${1:-test}" in
     security-mls) run_security_test mls ;;
     security-stig) run_security_test stig ;;
     security-stig-gui) run_security_test stig_gui ;;
-    *) fail "usage: $0 [check|rpm|redeploy|test|verify|security-targeted|security-mls|security-stig|security-stig-gui]" ;;
+    *) fail "usage: $0 [check|rpm|rpm-verify|redeploy|test|verify|security-targeted|security-mls|security-stig|security-stig-gui]" ;;
 esac

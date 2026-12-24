@@ -7,9 +7,10 @@
 2. prepares and caches a reusable Rocky base with pristine Rocky/EPEL
    direct-session development packages, GTK 4, and upstream Rust;
 3. creates a new copy-on-write overlay for every run;
-4. copies the current checkout into that disposable guest;
-5. builds and installs the pinned Smithay compositor and native GTK 4 shell in
-   the production release profile;
+4. copies the clean, committed checkout into that disposable guest;
+5. installs the matching Outpost RPM through DNF, building it with `make rpm`
+   inside the guest when no matching root artifact exists, and verifies ownership
+   and integrity of installed files;
 6. starts Outpost on `tty1` as the direct DRM/libseat Wayland session; and
 7. requires the session infrastructure: one compositor, a Wayland socket, at
    least one compositor-owned GTK shell rail, and a live Overview framebuffer
@@ -17,17 +18,23 @@
    deliberately ignores mutable Workspace and client-window counts so using
    the visible VM cannot make a healthy session time out.
 
-After changing the current checkout, use `make qemu-redeploy` to update the
-already-running VM on the configured SSH port. It syncs the complete working
-tree, rebuilds and installs every Outpost component inside Rocky Linux,
-restarts the network broker and desktop session, and returns only after the
-new Overview framebuffer and shell are ready. It does not create another VM.
+After committing changes, use `make qemu-redeploy` to update the already-running
+VM on the configured SSH port. It installs the RPM matching committed HEAD,
+building it in the guest when needed, restarts OLM, and waits for the greeter.
+It does not create another VM. Locally modified administrator configuration is
+preserved by RPM; package payloads are no longer copied into place by the harness.
+
+`make qemu-rpm-verify` runs a bounded headless installation/startup check: DNF
+installation, RPM identity/ownership/integrity, greeter, authentication and live
+desktop readiness, then guest shutdown. `make qemu-test` and the existing full
+`make qemu-verify` use the same RPM installation path. Prebuild with `make qemu-rpm`
+to reuse its exact-commit binary RPM. Stale artifacts are never selected.
 
 It intentionally does not replay prior gate suites or run the performance,
 final-close, and recovery matrix. Use `make qemu-verify` when fresh automated
 Gate 4 evidence is required. That target runs the accepted regressions, current
 runtime checks, shell and live-view probes, active and idle performance soaks,
-final close, and forced recovery before leaving the desktop open for review.
+final close, and forced recovery before shutting down its disposable VM.
 Overview is the startup view. Click either live Workspace card to enter it,
 then use the visible rail buttons (`OV`, `1`, and `2`) or the macOS-safe
 `Control+Shift+Space` shortcut to return to Overview. From Overview,
