@@ -6,7 +6,9 @@
 - Sun now makes exactly one revolution, with no trailing arc; 40-second viewing
   slot and a 26-second departure turn-to-warp sequence.
 - Host suite: 61 passed, two ignored; strict all-target Clippy passes.
-- Next: review native 30 fps preview covering tour seconds 30–80.
+- Reviewed native 30 fps preview covering tour seconds 30–80, including denser
+  alignment/acceleration samples. Next: owner reviews
+  .cache/outpost-rpm/solar-flight-review/prompt-sun-departure.mp4.
 - VM retains RPM 9994fd6e6f70; no new deployment/push.
 - Skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
 

@@ -392,3 +392,9 @@ pass. Sun pixel regression now derives its interval from the route and requires
 a visible Sun at its start, rather than testing stale absolute timestamps.
 Logs: /private/tmp/solar-prompt-{tests,clippy}.log.
 Preview rendering in progress; VM remains on previous RPM. No push/closure.
+
+Prompt-departure preview completed and reviewed: `.cache/outpost-rpm/
+solar-flight-review/prompt-sun-departure.mp4` (50s, 960x600, 30fps, tour 30–80).
+Additional 1Hz samples over clip 27–37 seconds show Mercury alignment settling
+into the straight accelerating leg. Source commit b477cbf. Await owner review;
+VM unchanged and no push performed.
