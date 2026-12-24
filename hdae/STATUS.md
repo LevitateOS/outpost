@@ -26,8 +26,15 @@
 - Owner requested tangent arrivals. Added distant tangent alignment and bounded
   interpolation to remove last-minute hooks; 52 host tests and Clippy pass.
   Latest clip: .cache/outpost-rpm/solar-flight-review/tangent-moon-arrival.mp4.
-- Next: owner reviews tangent arrivals; resolve VM restart question, rerun
-  native checks and complete RPM deployment.
+- Owner rejected the Moon arrival motion. Replaced staged braking and varying
+  orbit speed with a continuous tangent slowdown and steady lit-side arc. Camera
+  tracks the resolved subject instead of lagging then correcting. New framing
+  and speed regressions pass; host suite 54 passed, two ignored; Clippy passes.
+- Inspected new native 30fps Earth/Moon and Sun/Mercury clips. Latest preview:
+  .cache/outpost-rpm/solar-flight-review/planned-earth-moon.mp4. The late cruise
+  correction is removed; speed and camera framing checks cover the approach.
+- Next: owner visual review of the new course. VM restart question, Rocky rerun
+  and native deployment remain pending.
   No push authorized. Evidence and clip: .cache/outpost-rpm/solar-flight-review/.
 - Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 

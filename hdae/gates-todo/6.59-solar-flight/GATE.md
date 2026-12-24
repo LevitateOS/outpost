@@ -162,3 +162,41 @@ Host suite: 52 passed, two manual probes ignored; strict Clippy passed.
 Updated actual-route overview exported. Review clip:
 `.cache/outpost-rpm/solar-flight-review/tangent-moon-arrival.mp4`.
 VM validation/deployment still pending; no push or gate closure.
+
+## Coherent approach and flyby correction
+Owner rejected the tangent-arrival clip as unnatural. Its staged approach speed
+and long gaze filter allowed the Moon to drift across the frame and then correct
+back. Numerical join continuity did not establish a good viewing maneuver.
+
+The course now chooses a steady lit-side arc whose incoming tangent agrees with
+the departure direction. A single exponential braking profile follows that
+straight tangent and reaches the arc at its actual flyby speed. Dense encounter
+sampling removes the visible speed modulation between coarse orbit waypoints.
+Camera attitude blends from the wide transit pan into the actual subject bearing
+before arrival, so it does not lag and hunt around a resolved body. Shared angular
+acceleration smooths the attitude interpolation; moon departures get a longer
+moving turn. Sun clearance still precedes warp. Real positions, body sizes,
+rendering, visit order and total tour duration are unchanged.
+
+The full clip review caught an earlier sideways drift while the Moon first
+resolved. Short parent-to-moon transfers now establish close tracking before
+braking. Removed the late cruise waypoint that overran the useful tangent
+corridor. Braking derivatives are analytic where compatible with adjacent safe
+segments; bounded shared derivatives remain at obstacle detours and cruise joins.
+The camera uses a short local anti-jitter filter rather than the transit filter.
+
+New regressions measure subject position throughout the resolved Moon approach,
+continuous final braking and entry speed agreement. The old axis-aligned waypoint
+box check is replaced by forward progress along each segment: a curved tangent
+join can leave the coordinate box without reversing its course. Dated body/ring
+clearance, lit-side, angular-rate/acceleration, no-Sun-return and foreground-before-
+warp tests retain their bounds. Full host renderer suite: 54 passed, two manual
+probes ignored; strict Clippy passes. Logs:
+`/private/tmp/solar-planned-tests.log`, `/private/tmp/solar-planned-clippy.log`.
+Native 30fps clips inspected across departure, approach and viewing, with denser
+samples around the rejected Moon arrival: the resolved Moon stays near the center
+as it grows, braking continues into the lit pass, and the Sun exits once before
+warp. Owner visual acceptance remains required. Current previews:
+`.cache/outpost-rpm/solar-flight-review/planned-earth-moon.mp4` (44 seconds) and
+`planned-sun-mercury.mp4` (38 seconds). Rocky rerun/deployment remains pending
+the unanswered VM restart question. No gate closure or push authorized.

@@ -87,6 +87,7 @@ struct Knot {
     t: f64,
     p: V,
     v: V,
+    a: V,
 }
 struct Curve {
     knots: Vec<Knot>,
@@ -99,6 +100,7 @@ impl Curve {
                 t,
                 p,
                 v: V::default(),
+                a: V::default(),
             })
             .collect();
         for i in 1..knots.len() - 1 {
@@ -171,6 +173,15 @@ impl Curve {
         }
         Self { knots }
     }
+    fn with_acceleration(mut self) -> Self {
+        for i in 1..self.knots.len() - 1 {
+            self.knots[i].a = self.knots[i + 1]
+                .v
+                .sub(self.knots[i - 1].v)
+                .mul(1.0 / (self.knots[i + 1].t - self.knots[i - 1].t));
+        }
+        self
+    }
     fn at(&self, t: f64) -> V {
         let i = self
             .knots
@@ -188,8 +199,52 @@ impl Curve {
         a.p.add(b.p.sub(a.p).mul(10.0 * u3 - 15.0 * u4 + 6.0 * u5))
             .add(a.v.mul(dt * (u - 6.0 * u3 + 8.0 * u4 - 3.0 * u5)))
             .add(b.v.mul(dt * (-4.0 * u3 + 7.0 * u4 - 3.0 * u5)))
+            .add(a.a.mul(0.5 * dt * dt * (u2 - 3.0 * u3 + 3.0 * u4 - u5)))
+            .add(b.a.mul(0.5 * dt * dt * (u3 - 2.0 * u4 + u5)))
     }
 }
+// Distance remaining on the straight incoming tangent. Its derivative is a
+// positive exponentially decreasing speed, matching the arc at arrival.
+struct Approach {
+    speed: f64,
+    rate: f64,
+}
+impl Approach {
+    fn new(distance: f64, speed: f64, duration: f64) -> Self {
+        let mut lo = -20.0 / duration;
+        let mut hi = 30.0 / duration;
+        for _ in 0..64 {
+            let rate = (lo + hi) * 0.5;
+            let d = if rate.abs() < 1e-10 {
+                speed * duration
+            } else {
+                speed * (rate * duration).exp_m1() / rate
+            };
+            if d < distance {
+                lo = rate;
+            } else {
+                hi = rate;
+            }
+        }
+        Self {
+            speed,
+            rate: (lo + hi) * 0.5,
+        }
+    }
+    fn distance(&self, remaining: f64) -> f64 {
+        if self.rate.abs() < 1e-10 {
+            self.speed * remaining
+        } else {
+            self.speed * (self.rate * remaining).exp_m1() / self.rate
+        }
+    }
+}
+
+fn ease(x: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * x * (10.0 + x * (-15.0 + 6.0 * x))
+}
+
 fn radial(bodies: &[SolarBody], i: usize) -> V {
     let b = &bodies[i];
     if i == 9 {
@@ -206,19 +261,36 @@ fn radial(bodies: &[SolarBody], i: usize) -> V {
 }
 fn encounter(bodies: &[SolarBody], i: usize, u: f64) -> V {
     let b = &bodies[i];
-    let (r, angle) = if i < 8 {
-        let visit = BODIES.iter().position(|v| *v == i).unwrap();
-        let incoming = bodies[BODIES[visit - 1]].p.sub(b.p).unit();
-        let sun = b.p.mul(-1.0).unit();
-        let sweep = (sun.y.atan2(sun.x) - incoming.y.atan2(incoming.x) + PI).rem_euclid(TAU) - PI;
-        let progress = (1.0 - (-3.5 * u).exp()) / (1.0 - (-3.5f64).exp());
-        // Arrive along the actual incoming bearing. Move through an unlit
-        // arrival promptly, then spend the encounter on the illuminated flank.
-        (incoming, sweep * progress + sweep.signum() * 0.35 * u)
-    } else {
-        (radial(bodies, i), (u - 0.5) * 1.15)
-    };
+    let r = radial(bodies, i);
     let side = V::new(-r.y, r.x, 0.0).unit();
+    let (angle_start, sweep) = if i == 9 {
+        (-0.575, 1.15)
+    } else {
+        let visit = BODIES.iter().position(|v| *v == i).unwrap();
+        let incoming = b.p.sub(encounter(bodies, BODIES[visit - 1], 1.0)).unit();
+        let sun = b.p.mul(-1.0).unit();
+        let mut best = (-f64::INFINITY, -0.45, 0.9);
+        for sign in [-1.0, 1.0] {
+            for n in -11..=11 {
+                let angle = n as f64 * 0.1;
+                let sweep = sign * 0.9;
+                let entry = side.mul(sign * angle.cos()).sub(r.mul(sign * angle.sin()));
+                let alignment = entry.dot(incoming);
+                let light = |a: f64| r.mul(a.cos()).add(side.mul(a.sin())).dot(sun);
+                // Keep the full pass on the lit flank and never approach with
+                // an entry tangent pointing back toward the departure body.
+                if alignment < 0.1 || light(angle).min(light(angle + sweep)) < 0.4 {
+                    continue;
+                }
+                let score = alignment + 0.5 * light(angle + sweep * 0.5);
+                if score > best.0 {
+                    best = (score, angle, sweep);
+                }
+            }
+        }
+        (best.1, best.2)
+    };
+    let angle = angle_start + u * sweep;
     let distance = if i == 9 {
         // Horizon skim: about eight percent of the solar radius above its
         // surface, so the foreground is curvature rather than a whole disc.
@@ -315,6 +387,7 @@ impl Plan {
     fn build(day: f64) -> Self {
         let bodies = solar_bodies_at(0.0, day);
         let mut points = Vec::new();
+        let mut approach_knots = Vec::new();
         let opening = encounter(&bodies, 9, 0.0).unit().mul(400.0);
         let first = encounter(&bodies, 9, 0.0);
         for (t, f) in [
@@ -332,7 +405,7 @@ impl Plan {
         for (i, body) in BODIES.iter().copied().enumerate() {
             let begin = start(i);
             let duration = viewing(body);
-            let samples = (duration / 2.0) as usize;
+            let samples = (duration / 0.125) as usize;
             for n in 0..=samples {
                 let u = n as f64 / samples as f64;
                 points.push((begin + duration * u, encounter(&bodies, body, u)));
@@ -349,7 +422,14 @@ impl Plan {
             let local_a = a.sub(bodies[body].p).length();
             let local_b = b.sub(bodies[next].p).length();
             let near_a = (local_a * 0.4).min(distance * 0.01);
-            let near_b = (local_b * 30.0).min(distance * 0.03);
+            let approach_fraction = if moon_parent(next).is_some() {
+                0.05
+            } else {
+                0.15
+            };
+            let near_b = (distance * approach_fraction)
+                .min(local_b * 30.0)
+                .max(local_b * 3.0);
             let cleared = if body == 9 {
                 a.add(exit.mul(near_a))
             } else {
@@ -371,11 +451,6 @@ impl Plan {
                 (0.30, 0.0),
                 (0.38, 0.08),
                 (0.46, 0.60),
-                (0.55, 0.95),
-                (0.62, 1.0),
-                (0.75, 1.0),
-                (0.85, 1.0),
-                (0.93, 1.0),
             ] {
                 let p = if phase <= 0.30 {
                     // Clear the foreground at encounter speed before the long
@@ -391,14 +466,6 @@ impl Plan {
                             .spherical_lerp(outbound, smooth(phase / 0.30));
                         center.add(radial.mul(local_a * (1.0 + 0.6 * phase / 0.30)))
                     }
-                } else if phase >= 0.62 {
-                    let scale = match phase {
-                        0.62 => 1.0,
-                        0.75 => 0.15,
-                        0.85 => 0.025,
-                        _ => 0.003,
-                    };
-                    b.sub(entry.mul(near_b * scale))
                 } else {
                     // A broad bend well away from the body establishes the
                     // tangent heading before the final visible approach.
@@ -411,14 +478,42 @@ impl Plan {
                 };
                 let clock_phase = if body == 9 {
                     if phase <= 0.30 {
-                        phase * 0.5
+                        phase * 0.6
                     } else {
-                        0.15 + (phase - 0.30) * (0.85 / 0.70)
+                        0.18 + (phase - 0.30) * (0.82 / 0.70)
                     }
                 } else {
                     phase
                 };
                 points.push((begin + duration + clock_phase * leg, p));
+            }
+            // One continuous braking law, ending at the viewing arc's actual
+            // speed. No near-body speed steps or final alignment correction.
+            let approach_phase = if body == 9 {
+                0.18 + 0.32 * (0.82 / 0.70)
+            } else {
+                0.62
+            };
+            let arrival = start(i + 1);
+            let braking = leg * (1.0 - approach_phase);
+            let entry_speed = encounter(&bodies, next, 0.001)
+                .sub(encounter(&bodies, next, -0.001))
+                .length()
+                / (0.002 * viewing(next));
+            let approach = Approach::new(near_b, entry_speed, braking);
+            let samples = (braking / 0.125).ceil() as usize;
+            for n in 0..samples {
+                let remaining = braking * (1.0 - n as f64 / samples as f64);
+                let t = arrival - remaining;
+                let p = b.sub(entry.mul(approach.distance(remaining)));
+                let v = entry.mul(entry_speed * (approach.rate * remaining).exp());
+                points.push((t, p));
+                approach_knots.push(Knot {
+                    t,
+                    p,
+                    v,
+                    a: v.mul(-approach.rate),
+                });
             }
         }
         let last = points.last().unwrap().1;
@@ -436,7 +531,32 @@ impl Plan {
         ] {
             points.push((FINALE + dt, p));
         }
-        let path = clear_path(points, &bodies);
+        let mut path = clear_path(points, &bodies);
+        for boundary in approach_knots {
+            let index = path.knots.partition_point(|k| k.t < boundary.t);
+            if index == 0 || index + 1 >= path.knots.len() {
+                continue;
+            }
+            let knot = path.knots[index];
+            let admissible = [
+                (
+                    knot.p.sub(path.knots[index - 1].p),
+                    knot.t - path.knots[index - 1].t,
+                ),
+                (
+                    path.knots[index + 1].p.sub(knot.p),
+                    path.knots[index + 1].t - knot.t,
+                ),
+            ]
+            .iter()
+            .all(|(delta, dt)| {
+                let speed = boundary.v.dot(delta.unit());
+                speed >= 0.0 && speed <= 2.0 * delta.length() / dt
+            });
+            if knot.t == boundary.t && knot.p.sub(boundary.p).length() < 1e-12 && admissible {
+                path.knots[index] = boundary;
+            }
+        }
         let step = 0.125;
         let count = (DURATION / step) as usize;
         let mut angles = Vec::with_capacity(count + 1);
@@ -467,23 +587,64 @@ impl Plan {
         let wrap = winding.round() * TAU;
         let mut filtered = Vec::with_capacity(count + 1);
         for n in 0..=count {
+            let sigma = 18.0;
             let mut sum = V::default();
             let mut weight = 0.0;
+            let mut close = V::default();
+            let mut close_weight = 0.0;
             for j in -72i64..=72 {
                 let k = n as i64 + j;
                 let cycle = k.div_euclid(count as i64);
                 let index = k.rem_euclid(count as i64) as usize;
-                let w = (-0.5 * (j as f64 / 30.0).powi(2)).exp();
+                let w = (-0.5 * (j as f64 / sigma).powi(2)).exp();
                 sum = sum.add(
                     angles[index]
                         .add(V::new(cycle as f64 * wrap, 0.0, 0.0))
                         .mul(w),
                 );
                 weight += w;
+                let w_close = (-0.5 * (j as f64 / 4.0).powi(2)).exp();
+                close = close.add(
+                    angles[index]
+                        .add(V::new(cycle as f64 * wrap, 0.0, 0.0))
+                        .mul(w_close),
+                );
+                close_weight += w_close;
             }
-            filtered.push((n as f64 * step, sum.mul(1.0 / weight)));
+            let close = close.mul(1.0 / close_weight);
+            let t = n as f64 * step;
+            let mut tracking: f64 = 0.0;
+            for (i, body) in BODIES.iter().copied().enumerate().skip(1) {
+                let begin = start(i);
+                let end = begin + viewing(body);
+                let lead = if moon_parent(body).is_some() {
+                    6.0
+                } else {
+                    8.0
+                };
+                let braking = (transit(i - 1) * 0.38).min(8.0);
+                let local_moon = transit(i - 1) <= 20.0 && moon_parent(body) == Some(BODIES[i - 1]);
+                let capture = if local_moon {
+                    ease((t - begin + braking + 4.0) / 4.0)
+                } else {
+                    ease((t - begin + braking) / (braking * 0.55))
+                };
+                tracking = tracking.max(capture * (1.0 - ease((t - end + lead + 2.0) / 2.0)));
+            }
+            // During the resolved approach and pass, follow the subject's
+            // bearing with only a short anti-jitter filter. The wide transit pan
+            // blends into this close tracking before arrival.
+            let broad = sum.mul(1.0 / weight);
+            filtered.push((
+                t,
+                V::new(
+                    broad.x + (close.x - broad.x) * tracking,
+                    broad.y + (close.y - broad.y) * tracking,
+                    broad.z,
+                ),
+            ));
         }
-        let mut attitude = Curve::new(filtered, false);
+        let mut attitude = Curve::new(filtered, false).with_acceleration();
         let n = attitude.knots.len();
         let v = attitude.knots[1]
             .p
@@ -523,7 +684,7 @@ impl Plan {
         let next = BODIES[i + 1];
         let travel = toward(next);
         let lead = if moon_parent(body).is_some() {
-            4.0
+            6.0
         } else {
             8.0
         };
@@ -531,11 +692,14 @@ impl Plan {
         if t <= turn {
             return subject;
         }
-        // Release the old target once we turn away. Tracking its center after
-        // passing it would demand an about-face behind the ship.
-        let from = bodies[body].p.sub(path.at(turn)).unit();
-        let from = if body == 9 { Self::skim(from) } else { from };
-        from.spherical_lerp(travel, smooth((t - turn) / (lead + 2.0)))
+        // Blend away while the subject is still ahead, releasing it before the
+        // ship passes. Keep the established solar horizon departure bearing.
+        let subject = if body == 9 {
+            Self::skim(bodies[body].p.sub(path.at(turn)).unit())
+        } else {
+            subject
+        };
+        subject.spherical_lerp(travel, smooth((t - turn) / (lead + 2.0)))
     }
     fn skim(sun: V) -> V {
         // Look along the positive orbital tangent, pitched toward the horizon.
@@ -873,31 +1037,34 @@ mod tests {
             if BODIES[i + 1] < 8 {
                 assert!(speed(t + duration * 0.40) > speed(t) * 4.0);
             }
-            assert!(speed(t + duration * 0.7) > speed(t + duration * 0.9) * 2.0);
+            assert!(
+                speed(t + duration * 0.7) > speed(t + duration * 0.9) * 2.0,
+                "body {body}: {} {}",
+                speed(t + duration * 0.7),
+                speed(t + duration * 0.9)
+            );
             assert!(speed(t + duration) > 0.0);
         }
     }
     #[test]
-    fn path_segments_do_not_overshoot_their_waypoints() {
+    fn path_segments_do_not_reverse_progress_between_waypoints() {
         for day in DAYS {
             let plan = Plan::build(day);
             for pair in plan.path.knots.windows(2) {
                 let a = pair[0];
                 let b = pair[1];
-                for n in 1..40 {
-                    let p = plan.path.at(a.t + (b.t - a.t) * n as f64 / 40.0);
-                    for (v, lo, hi) in [
-                        (p.x, a.p.x, b.p.x),
-                        (p.y, a.p.y, b.p.y),
-                        (p.z, a.p.z, b.p.z),
-                    ] {
-                        assert!(
-                            v >= lo.min(hi) - 1e-10 && v <= lo.max(hi) + 1e-10,
-                            "overshoot day {day} segment {}..{}",
-                            a.t,
-                            b.t
-                        );
-                    }
+                let direction = b.p.sub(a.p).unit();
+                let mut previous = 0.0;
+                for n in 1..=100 {
+                    let p = plan.path.at(a.t + (b.t - a.t) * n as f64 / 100.0);
+                    let progress = p.sub(a.p).dot(direction);
+                    assert!(
+                        progress >= previous - 1e-10,
+                        "course reverses day {day} segment {}..{} sample {n}",
+                        a.t,
+                        b.t
+                    );
+                    previous = progress;
                 }
             }
         }
@@ -919,6 +1086,64 @@ mod tests {
                         velocity.dot(entry)
                     );
                 }
+            }
+        }
+    }
+    #[test]
+    fn visible_arrivals_are_steadily_framed_without_camera_hunting() {
+        for day in DAYS {
+            let plan = Plan::build(day);
+            let bodies = solar_bodies_at(0.0, day);
+            for (i, body) in BODIES.iter().copied().enumerate().skip(1) {
+                let approach = if moon_parent(body) == Some(BODIES[i - 1]) && transit(i - 1) <= 20.0
+                {
+                    7.0
+                } else {
+                    3.0
+                };
+                for n in 0..=((approach + 3.0) * 50.0) as usize {
+                    let t = start(i) - approach + n as f64 / 50.0;
+                    let cam = plan.camera(t);
+                    if bodies[body].radius / cam.eye.sub(bodies[body].p).length() < 0.006 {
+                        continue;
+                    }
+                    let (x, y, _) = cam
+                        .view(bodies[body].p, 1280.0, 800.0)
+                        .expect("arriving subject");
+                    assert!(
+                        (x - 640.0).abs() < 45.0 && (y - 400.0).abs() < 30.0,
+                        "camera hunts at {t}, body {body}, day {day}: {x},{y}"
+                    );
+                }
+            }
+        }
+    }
+    #[test]
+    fn final_braking_decreases_continuously_and_matches_the_flyby_speed() {
+        for day in DAYS {
+            let plan = Plan::build(day);
+            for (i, body) in BODIES.iter().copied().enumerate().skip(1) {
+                let arrival = start(i);
+                let speed = |t| {
+                    plan.path
+                        .at(t + 0.001)
+                        .sub(plan.path.at(t - 0.001))
+                        .length()
+                        / 0.002
+                };
+                let mut previous = speed(arrival - 3.0);
+                for n in 1..=150 {
+                    let now = speed(arrival - 3.0 + n as f64 / 50.0);
+                    assert!(
+                        now < previous * 1.015,
+                        "speed surge at body {body} day {day}"
+                    );
+                    previous = now;
+                }
+                assert!(
+                    (speed(arrival - 0.02) / speed(arrival + 0.02) - 1.0).abs() < 0.05,
+                    "arrival speed reset at body {body} day {day}"
+                );
             }
         }
     }
