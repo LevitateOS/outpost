@@ -58,4 +58,14 @@ selection and test-only journald configuration in the disposable VM harness.
 Verify payload integrity/ownership and fresh greeter/authenticated desktop startup.
 No changes to security probe behavior; no publication or push. Add a bounded
 `make qemu-rpm-verify` startup test, document the workflow, and commit with sign-off.
-Implementation underway; next action is contract checks then a fresh Rocky run.
+Implemented in signed commit `bd27fca302a8`. `make rpm-check`,
+`tests/check-qemu-harness.sh` and `git diff --check` pass. Fresh
+`make qemu-rpm-verify` exited 0: built source/binary RPMs with frozen dependencies,
+installed `outpost-0.1.0-0.1.gitbd27fca302a8.el10.aarch64` through DNF, verified
+RPM identity, non-config payload integrity, runtime file ownership and helper
+mode, started the packaged systemd unit, reached the greeter, authenticated the
+disposable user and confirmed the live desktop and audio device. Guest shut down
+cleanly. Log: ignored `.cache/outpost-rpm/qemu-install-test.log`.
+The full historical performance/security matrix was not rerun; this verification
+covers the changed package installation and startup path. Next: owner review.
+Gate stays open; no push or PR.

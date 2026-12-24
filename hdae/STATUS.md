@@ -5,8 +5,10 @@
 - Active gate: `hdae/gates-todo/6.58-rpm-builds/GATE.md`.
 - Review, verification and redeploy now install exact-commit RPMs through DNF;
   shared native build supplies missing artifacts. No direct product-file copying.
-- Contract checks passed; next action: fresh `make qemu-rpm-verify` to exercise
-  installation, package verification, greeter and authenticated desktop startup.
+- Contract checks and fresh `make qemu-rpm-verify` passed from `bd27fca302a8`:
+  DNF installation, RPM ownership/integrity, greeter, authenticated desktop and
+  clean shutdown. Evidence: `.cache/outpost-rpm/qemu-install-test.log`.
+- Full historical performance/security matrix not rerun. Next: owner review.
 - Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
 - No push, publication or gate closure authorized.
 
