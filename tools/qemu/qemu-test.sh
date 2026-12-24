@@ -1480,7 +1480,7 @@ run_rpm() {
         sudo dnf -y install rpm-build dnf-plugins-core;
         sudo dnf -y builddep /home/outpost/rpm-source/outpost-0.1.0/packaging/outpost.spec'
     # The native target is the sole packaging implementation; QEMU supplies Linux.
-    ssh_guest "set -e; . /home/outpost/.cargo/env; cd /home/outpost/rpm-source/outpost-0.1.0;
+    ssh_guest "set -e; export PATH=/usr/bin:/bin; cd /home/outpost/rpm-source/outpost-0.1.0;
         OUTPOST_RPM_SOURCE_TAR=/home/outpost/source.tar OUTPOST_RPM_RELEASE=$rpm_release make rpm" \
         > "$project_root/.cache/outpost-rpm/qemu-build.log" 2>&1 || {
             tail -60 "$project_root/.cache/outpost-rpm/qemu-build.log"
