@@ -17,7 +17,10 @@
 - Owner requested clearing the foreground before warp. Added moving sublight
   clearance arcs, preserving the 20-second Sun transfer; 49 host tests pass.
   Latest preview: .cache/outpost-rpm/solar-flight-review/clear-before-warp.mp4.
-- Next: owner reviews clearance timing; resolve VM restart question, rerun
+- Owner requested a closer Sun skim showing curvature only. Changed solar
+  framing to 1.08 radii with a horizon-facing view; host regressions pass.
+  Latest preview: .cache/outpost-rpm/solar-flight-review/closer-solar-horizon.mp4.
+- Next: owner reviews the closer horizon; resolve VM restart question, rerun
   native checks and complete RPM deployment.
   No push authorized. Evidence and clip: .cache/outpost-rpm/solar-flight-review/.
 - Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.

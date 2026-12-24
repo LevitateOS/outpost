@@ -109,3 +109,15 @@ The manual timing probe now selects encounter times from the route instead of
 stale timestamps. Native VM validation/deployment remains pending the existing
 VM restart question. New preview:
 `.cache/outpost-rpm/solar-flight-review/clear-before-warp.mp4`.
+
+## Closer solar horizon
+Owner preferred a closer pass showing only the Sun's curvature. Solar skim
+radius is now 1.08 solar radii (roughly 56,000 km nominal surface altitude),
+with the camera looking along the horizon rather than toward the disc center.
+Solar-specific planning clearance remains above 1.06 radii; all-body sampled
+clearance still requires more than 1.05 radii. Other body framing is unchanged.
+The framing regression verifies solar surface across both lower corners and
+clear sky above, in addition to the existing smoothness and warp-clearance checks.
+Host suite: 49 passed, one manual probe ignored; strict Clippy passes.
+Preview: `.cache/outpost-rpm/solar-flight-review/closer-solar-horizon.mp4`.
+VM validation and deployment remain pending; no push or gate closure.

@@ -188,7 +188,9 @@ fn encounter(bodies: &[SolarBody], i: usize, u: f64) -> V {
     };
     let side = V::new(-r.y, r.x, 0.0).unit();
     let distance = if i == 9 {
-        b.radius * 1.35
+        // Horizon skim: about eight percent of the solar radius above its
+        // surface, so the foreground is curvature rather than a whole disc.
+        b.radius * 1.08
     } else {
         viewing_distance(b.radius)
     };
@@ -213,7 +215,14 @@ fn tangent(bodies: &[SolarBody], i: usize, u: f64) -> V {
 fn clear_path(mut points: Vec<(f64, V)>, bodies: &[SolarBody]) -> Curve {
     for (_, p) in &mut points {
         for (i, b) in bodies.iter().enumerate() {
-            let limit = b.radius * if i == 5 { 2.5 } else { 1.15 };
+            let limit = b.radius
+                * if i == 5 {
+                    2.5
+                } else if i == 9 {
+                    1.06
+                } else {
+                    1.15
+                };
             if p.sub(b.p).length() < limit {
                 *p = b.p.add(p.sub(b.p).unit().mul(limit * 1.6));
             }
@@ -233,7 +242,14 @@ fn clear_path(mut points: Vec<(f64, V)>, bodies: &[SolarBody]) -> Curve {
                 let t = pair[0].t + dt * n as f64 / 40.0;
                 let p = curve.at(t);
                 for (i, body) in bodies.iter().enumerate() {
-                    let limit = body.radius * if i == 5 { 2.5 } else { 1.10 };
+                    let limit = body.radius
+                        * if i == 5 {
+                            2.5
+                        } else if i == 9 {
+                            1.06
+                        } else {
+                            1.10
+                        };
                     let ratio = p.sub(body.p).length() / limit;
                     if ratio < 1.0 && worst.as_ref().is_none_or(|w| ratio < w.0) {
                         worst = Some((ratio, t, i, p));
@@ -474,7 +490,7 @@ impl Plan {
     }
     fn skim(sun: V) -> V {
         let up = V::new(0.0, 0.0, 1.0).sub(sun.mul(sun.z)).unit();
-        sun.mul(0.88f64.cos()).add(up.mul(0.88f64.sin())).unit()
+        sun.mul(1.22f64.cos()).add(up.mul(1.22f64.sin())).unit()
     }
     fn camera(&self, t: f64) -> Camera {
         let eye = self.path.at(t);
@@ -795,7 +811,9 @@ mod tests {
                 .expect("subject visible");
             assert!(
                 (x - 640.0).abs()
-                    < if moon_parent(body).is_some() {
+                    < if body == 9 {
+                        450.0
+                    } else if moon_parent(body).is_some() {
                         320.0
                     } else {
                         200.0
@@ -804,6 +822,15 @@ mod tests {
             );
             if body == 9 {
                 assert!(y > 700.0);
+                assert!(cam.eye.sub(bodies[body].p).length() < bodies[body].radius * 1.10);
+                let hits_sun = |x, y| {
+                    let ray = cam.direction(x, y);
+                    let to = bodies[body].p.sub(cam.eye);
+                    let along = to.dot(ray);
+                    along > 0.0 && to.dot(to) - along * along < bodies[body].radius.powi(2)
+                };
+                assert!(hits_sun(-0.8, -0.5) && hits_sun(0.8, -0.5));
+                assert!(!hits_sun(0.0, 0.25));
                 assert!(cam.sphere_visible(bodies[body].p, bodies[body].radius, 1280.0, 800.0));
             } else {
                 assert!((y - 400.0).abs() < 130.0);
