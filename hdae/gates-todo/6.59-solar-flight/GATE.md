@@ -40,4 +40,28 @@ regressions; verified visual tuning and evidence. Stop for owner visual acceptan
 Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 
 ## Evidence / remaining work
-Implementation and verification pending.
+- Implemented in signed commit `53827c7`: one cached dated flight curve with
+  shared velocities/accelerations, smoothed attitude, bank, collision detours,
+  Sun horizon skim, 20-second planet transfers and moving 12-second moon passes.
+  Loop is 768 seconds. No planet sizes, ephemerides, maps or renderer isolation changed.
+- Route tests cover 15 dated clearance sweeps, boundary continuity, nonzero
+  encounter motion, angular rate/acceleration, early departure acceleration,
+  longer approach, destination framing and arrived-system moon labels.
+- Initial tests caught parent intersections; planned detours now pass. Initial
+  motion clip exposed an off-axis final approach; incoming-bearing arrivals and
+  a new framing regression correct it. Night-side arrivals continue directly
+  toward the lit side; at least 65% of encounter samples are well illuminated.
+- Rocky compositor release suite: 186 passed, 2 manual probes excluded before
+  adding the new review/timing probe. Strict Clippy passed. Logs on guest:
+  `/tmp/solar-flight-final-tests.log`, `/tmp/solar-flight-final-clippy.log`.
+- Host route tests and strict Clippy pass; final full host rerun is in progress.
+- Final 30fps 40-second Sun-to-Mercury review clip:
+  `/private/tmp/solar-flight/final-flight-preview.mp4`. Frame review confirms
+  Mercury stays in view and grows along the approach without late recentering.
+- Next: collect native frame timing, install via RPM in retained VM, verify
+  running package identity, then owner motion review. No push or closure.
+
+Native Rocky timing probe passed: 30 warm frames each at eight route positions,
+1280x800. Medians 5.9-18.0ms, p95 6.2-18.8ms; Sun skim median13.8ms/p95 17.2ms.
+This is sampled rendering cost, not a sustained whole-desktop FPS guarantee.
+Guest evidence: `/tmp/solar-flight-timing.log`, `/tmp/outpost-flight-review/`.

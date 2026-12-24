@@ -116,6 +116,13 @@ frame loop runs. The first wake event is consumed before ordinary hit testing.
 If locking is due, the existing same-user OLM PAM path remains the sole unlock
 authority and failure keeps Workspace content covered.
 
+Solar Journey navigation uses one cached, dated flight plan for camera position,
+attitude, navigation labels and measured speed. Continuous curves join the Sun
+skim, daylight-biased planet encounters, moving moon flybys and final pullback.
+Obstacle detours are planned before rendering rather than applied as per-frame
+camera corrections. The ephemeris remains frozen for each tour and refreshes
+at the next loop.
+
 Solar Journey contains only natural bodies. Archived spacecraft assets are not
 loaded. The same CPU renderer serves full-screen output and settings thumbnails
 in the child process. A bounded shared frame and nonblocking reply transfer only
