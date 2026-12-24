@@ -24,7 +24,10 @@ tar -tzf "$work/outpost-0.1.0.tar.gz" > "$work/sources"
 grep -Fxq 'outpost-0.1.0/.cargo/config.toml' "$work/sources"
 grep -q '^outpost-0.1.0/vendor/' "$work/sources"
 grep -Fxq 'outpost-0.1.0/packaging/outpost.spec' "$work/sources"
-if grep -Eq '(^|/)(target|\.git)/|\.rpm$' "$work/sources"; then
+# Vendored cc has legitimate Rust modules under src/target/. Check project
+# build directories separately from pristine dependency source paths.
+if grep -Eq '(^|/)\.git/|\.rpm$' "$work/sources" ||
+    grep -v '^outpost-0.1.0/vendor/' "$work/sources" | grep -Eq '(^|/)target/'; then
     echo 'source RPM contains build artifacts or Git metadata' >&2; exit 1
 fi
 rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' "$source_rpm" "$binary_rpm"
