@@ -4,8 +4,15 @@
 - PR #23 merge verified at 5dce788. Dedicated branch: hdae/solar-flight.
 - Active gate: gates-todo/6.59-solar-flight/GATE.md. Approved scope is continuous
   Sun skim, daylight planet encounters, moving moon flybys and smooth rolls.
-- Next: implement unified path and deterministic continuity/clearance checks,
-  then native visual validation and owner review. No push authorized.
+- Implemented continuous dated flight, moving moon passes and smooth attitude.
+  Rocky: 186 tests passed and strict Clippy passed. Host: 47 passed, one ignored.
+  Native sampled frame medians: 5.9-18.0 ms at 1280x800.
+- Deployment incomplete: SSH closed during RPM compilation before installation;
+  port 2222 now refuses connections and the review QEMU process is absent.
+  Cause is unknown; no compiler error was reported. Asked owner whether the VM
+  was intentionally closed or a fresh review VM should be launched.
+- Next: resolve that question, complete RPM deployment, then owner visual review.
+  No push authorized. Evidence and clip: .cache/outpost-rpm/solar-flight-review/.
 - Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 
 

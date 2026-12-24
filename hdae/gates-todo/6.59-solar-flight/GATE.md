@@ -54,7 +54,7 @@ Active skill .agents/skills/hdae-development/SKILL.md; reload after context shif
 - Rocky compositor release suite: 186 passed, 2 manual probes excluded before
   adding the new review/timing probe. Strict Clippy passed. Logs on guest:
   `/tmp/solar-flight-final-tests.log`, `/tmp/solar-flight-final-clippy.log`.
-- Host route tests and strict Clippy pass; final full host rerun is in progress.
+- Host final release suite: 47 passed, one manual probe ignored. Strict Clippy passed.
 - Final 30fps 40-second Sun-to-Mercury review clip:
   `/private/tmp/solar-flight/final-flight-preview.mp4`. Frame review confirms
   Mercury stays in view and grows along the approach without late recentering.
@@ -65,3 +65,12 @@ Native Rocky timing probe passed: 30 warm frames each at eight route positions,
 1280x800. Medians 5.9-18.0ms, p95 6.2-18.8ms; Sun skim median13.8ms/p95 17.2ms.
 This is sampled rendering cost, not a sustained whole-desktop FPS guarantee.
 Guest evidence: `/tmp/solar-flight-timing.log`, `/tmp/outpost-flight-review/`.
+
+Deployment attempt from `716f10d`: RPM build lost SSH while compiling
+`outpost-workspace`; no compiler failure was logged. SSH port 2222 subsequently
+refused connections, and the review QEMU process was absent. Installation and
+restart are not complete. Cause unknown; owner asked whether VM closure was
+intentional before launching a fresh review VM. Log:
+`.cache/outpost-rpm/solar-flight-deploy.log`. Local review clip and host logs:
+`.cache/outpost-rpm/solar-flight-review/`. Gate remains partial, awaiting
+deployment and owner visual review.
