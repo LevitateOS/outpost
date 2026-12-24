@@ -3,7 +3,7 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 fail() { printf 'outpost-rpm: %s\n' "$*" >&2; exit 1; }
 [ "$(uname -s)" = Linux ] || fail 'make rpm requires Linux; use make qemu-rpm on macOS'
-for cmd in cargo rustc rpmbuild tar gzip; do
+for cmd in cargo rustc rpmbuild rpm rpm2cpio cpio tar gzip; do
     command -v "$cmd" >/dev/null || fail "missing $cmd (see packaging/README.md)"
 done
 version=0.1.0
@@ -37,6 +37,10 @@ cp packaging/outpost.spec "$work/SPECS/"
 tar -C "$work/stage" -czf "$work/SOURCES/outpost-$version.tar.gz" "outpost-$version"
 cd "$root"
 rpmbuild -ba --define "_topdir $work" --define "outpost_release $release" "$work/SPECS/outpost.spec"
+source_rpm=$(find "$work/SRPMS" -type f -name '*.src.rpm')
+binary_rpm=$(find "$work/RPMS" -type f -name 'outpost-*.rpm')
+test -f "$source_rpm" && test -f "$binary_rpm" || fail 'expected one source and one binary RPM'
+sh tools/rpm/verify.sh "$source_rpm" "$binary_rpm"
 # Copy only this successful invocation's artifacts, never stale RPMs.
 find "$work/RPMS" "$work/SRPMS" -type f -name '*.rpm' -exec cp -f {} "$root/" \;
 printf 'outpost-rpm: source and binary RPMs copied to %s\n' "$root"

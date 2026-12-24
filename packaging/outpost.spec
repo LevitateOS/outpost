@@ -8,7 +8,7 @@ Summary:        Outpost native Wayland desktop and bundled applications
 License:        LicenseRef-Unspecified
 URL:            https://github.com/gmkurtzer/outpost
 Source0:        outpost-%{version}.tar.gz
-BuildRequires:  gcc make cargo >= 1.88 rust >= 1.88
+BuildRequires:  gcc make cargo >= 1.92 rust >= 1.92
 BuildRequires:  pkgconf-pkg-config gtk4-devel libdrm-devel pam-devel
 BuildRequires:  libinput-devel libseat-devel libxkbcommon-devel pixman-devel
 BuildRequires:  systemd-devel wayland-devel

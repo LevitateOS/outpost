@@ -2,7 +2,7 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 cd "$root"
-for script in tools/rpm/build.sh tools/rpm/install.sh tools/qemu/qemu-test.sh; do sh -n "$script"; done
+for script in tools/rpm/build.sh tools/rpm/install.sh tools/rpm/verify.sh tools/qemu/qemu-test.sh; do sh -n "$script"; done
 while IFS= read -r manifest; do
     test -f "$manifest"
     test -f "${manifest%Cargo.toml}Cargo.lock"

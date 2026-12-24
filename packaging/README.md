@@ -22,8 +22,10 @@ make rpm
 ```
 
 Enable Rocky CRB and EPEL as needed for the existing desktop dependencies.
-Cargo and Rust must support the locked dependencies (currently the prepared
-QEMU base uses upstream stable Rust). Source preparation downloads and vendors
+Cargo and Rust must be at least 1.92 to support the locked GTK dependencies (the prepared
+QEMU base uses upstream stable Rust). Successful builds inspect source contents, payload inventory, architecture and
+the privileged helper mode before copying RPMs into the project root.
+Source preparation downloads and vendors
 all locked Cargo dependencies. The SRPM includes those sources and can be rebuilt
 without Cargo network access using `rpmbuild --rebuild outpost-*.src.rpm` after
 installing its build dependencies. Native builds do not run sudo themselves.
