@@ -2,7 +2,7 @@
 set -eux
 
 cd /home/outpost/src
-: "${OUTPOST_RPM_RELEASE:?harness must identify the committed source}"
+: "${OUTPOST_RPM_RELEASE:?harness must identify the source snapshot}"
 package=/home/outpost/outpost-test.rpm
 if [ ! -f "$package" ]; then
     sudo dnf -y install rpm-build dnf-plugins-core
@@ -19,7 +19,7 @@ test "$(rpm -qp --qf '%{NAME}' "$package")" = outpost
 test "$(rpm -qp --qf '%{ARCH}' "$package")" = "$(uname -m)"
 case "$(rpm -qp --qf '%{RELEASE}' "$package")" in
     "$OUTPOST_RPM_RELEASE".el10) ;;
-    *) echo 'RPM does not match the requested source commit' >&2; exit 1 ;;
+    *) echo 'RPM does not match the requested source snapshot' >&2; exit 1 ;;
 esac
 sudo systemctl stop outpost-login-manager.service 2>/dev/null || true
 sudo systemctl disable --now outpost-session.service outpost-network-broker.service 2>/dev/null || true

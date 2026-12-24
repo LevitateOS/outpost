@@ -75,7 +75,7 @@ grep -Fq 'sudo rpm -V --noconfig outpost' tools/qemu/run-gate4.sh ||
     fail 'guest does not verify installed RPM payloads'
 grep -Fq "rpm -qf --qf '%{NAME}'" tools/qemu/run-gate4.sh ||
     fail 'guest does not require RPM ownership of runtime files'
-grep -Fq 'RPM does not match the requested source commit' tools/qemu/run-gate4.sh ||
+grep -Fq 'RPM does not match the requested source snapshot' tools/qemu/run-gate4.sh ||
     fail 'guest accepts stale RPM sources'
 grep -Fq 'OUTPOST_RPM_SOURCE_TAR=/home/outpost/source.tar make rpm' tools/qemu/run-gate4.sh ||
     fail 'guest build does not use the shared RPM build path'

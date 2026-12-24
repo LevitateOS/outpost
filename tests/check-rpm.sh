@@ -32,6 +32,7 @@ if DESTDIR=/ CARGO_TARGET_DIR="$work/target" sh tools/rpm/install.sh 2>/dev/null
     echo 'staging accepted live root' >&2; exit 1
 fi
 if [ "${1:-}" != --source ]; then
+    sh tests/check-rpm-test-source.sh
     for file in outpost-test.src.rpm outpost-test.aarch64.rpm .cache/outpost-rpm/BUILD/a rpmbuild/BUILD/a build/a; do
         git check-ignore -q "$file"
     done

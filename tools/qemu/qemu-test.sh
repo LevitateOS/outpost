@@ -1278,11 +1278,11 @@ prepare_base() {
 
 copy_and_install_rpm() {
     run_mode=$1
-    git -C "$project_root" diff --quiet && git -C "$project_root" diff --cached --quiet ||
-        fail 'commit tracked changes before testing RPMs'
-    rpm_release="0.1.git$(git -C "$project_root" rev-parse --short=12 HEAD)"
+    mkdir -p "$project_root/.cache/outpost-rpm"
+    rpm_release=$(sh "$project_root/tools/rpm/test-source.sh" "$project_root" \
+        "$project_root/.cache/outpost-rpm/test-source.tar")
     require_command scp
-    say 'copying test sources and selecting the matching committed RPM'
+    say "copying test sources and selecting RPM $rpm_release"
     ssh_transport="ssh -i $ssh_key -p $ssh_port -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
     rsync -a --delete \
         --exclude .cache \
@@ -1306,9 +1306,6 @@ copy_and_install_rpm() {
         fi
     '
 
-    mkdir -p "$project_root/.cache/outpost-rpm"
-    git -C "$project_root" archive --format=tar --prefix=outpost-0.1.0/ HEAD \
-        > "$project_root/.cache/outpost-rpm/test-source.tar"
     scp -i "$ssh_key" -P "$ssh_port" -o BatchMode=yes -o StrictHostKeyChecking=no \
         -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
         "$project_root/.cache/outpost-rpm/test-source.tar" \

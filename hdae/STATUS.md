@@ -1,5 +1,14 @@
 # Current checkpoint
 
+## Working-tree RPM test inputs
+- Fixed owner-reported `qemu-test` refusal with uncommitted edits.
+- Test/redeploy snapshots working-tree contents through a temporary index and
+  uses a content-qualified RPM release; release RPM targets remain commit-only.
+- Snapshot regression tests, package checks and harness checks pass. Existing
+  RPM installation/startup path is unchanged. Next: owner retries `make qemu-test`.
+- Active gate/skill remain 6.58 and `.agents/skills/hdae-development/SKILL.md`.
+- No push or gate closure.
+
 ## Package-owned Outpost login selection
 - Owner approved enabling OLM/disabling GDM in RPM scriptlets and runtime dependency audit.
 - Active gate remains `6.58-rpm-builds` on `build/rpms`; previous scope is extended.

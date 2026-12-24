@@ -7,7 +7,8 @@
 2. prepares and caches a reusable Rocky base with pristine Rocky/EPEL
    direct-session development packages, GTK 4, and upstream Rust;
 3. creates a new copy-on-write overlay for every run;
-4. copies the clean, committed checkout into that disposable guest;
+4. snapshots the current working tree, including uncommitted edits and new
+   non-ignored source files, without modifying the Git index;
 5. installs the matching Outpost RPM through DNF, building it with `make rpm`
    inside the guest when no matching root artifact exists, and verifies ownership
    and integrity of installed files;
@@ -18,8 +19,8 @@
    deliberately ignores mutable Workspace and client-window counts so using
    the visible VM cannot make a healthy session time out.
 
-After committing changes, use `make qemu-redeploy` to update the already-running
-VM on the configured SSH port. It installs the RPM matching committed HEAD,
+After editing, use `make qemu-redeploy` to update the already-running
+VM on the configured SSH port. It installs the RPM matching the source snapshot,
 building it in the guest when needed, restarts OLM, and waits for the greeter.
 It does not create another VM. Locally modified administrator configuration is
 preserved by RPM; package payloads are no longer copied into place by the harness.
@@ -30,7 +31,10 @@ repeat installation, automatic Outpost startup after reboot, greeter,
 authentication and live desktop readiness, then guest shutdown. Display-manager
 selection is performed by the RPM scriptlets and only asserted by the harness. `make qemu-test` and the existing full
 `make qemu-verify` use the same RPM installation path. Prebuild with `make qemu-rpm`
-to reuse its exact-commit binary RPM. Stale artifacts are never selected.
+to reuse its exact-commit binary RPM when the working tree is clean. Modified
+trees use a `.worktree.<content-hash>` release and cannot reuse a clean-commit
+RPM. Ignored files and Finder metadata are excluded. Release builds through
+`make rpm` and `make qemu-rpm` still require committed source.
 
 It intentionally does not replay prior gate suites or run the performance,
 final-close, and recovery matrix. Use `make qemu-verify` when fresh automated

@@ -98,3 +98,16 @@ Root outputs are `outpost-0.1.0-0.1.git86df321cc877.el10.src.rpm` and
 Older generated packages and the interrupted test-VM transfer were removed.
 Logs: `.cache/outpost-rpm/qemu-scriptlets-build.log` and `qemu-build.log`.
 Implementation and verification complete; awaiting owner review, no push or PR.
+
+
+## Working-tree test regression
+Owner reported `make qemu-test` rejecting tracked edits. Remove the committed-only
+restriction from test/redeploy inputs, retaining it for release RPM targets.
+A temporary Git index captures current tracked and non-ignored new files without
+altering the user's staging area. Deleted files and ignored build artifacts are
+excluded; modified content receives `.worktree.<tree-hash>` to prevent stale RPM
+reuse. Regression fixtures cover clean/modified/staged/deleted/new sources,
+ignored artifacts, stable identity, changed identity and index preservation.
+`make rpm-check`, harness checks and `git diff --check` pass. The RPM installation
+path is unchanged; no full VM rebuild was needed for this source-selection fix.
+Same branch and open review boundary; no push or PR.
