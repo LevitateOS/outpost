@@ -14,16 +14,24 @@ BuildRequires:  libinput-devel libseat-devel libxkbcommon-devel pixman-devel
 BuildRequires:  systemd-devel wayland-devel
 Requires:       systemd shadow-utils pam selinux-policy-devel policycoreutils-python-utils
 Requires:       NetworkManager nftables wireplumber xdg-desktop-portal xdg-desktop-portal-gtk
-Requires:       ptyxis firefox nautilus hicolor-icon-theme
-Requires(pre):  shadow-utils
-Requires(post): systemd policycoreutils-python-utils selinux-policy-devel make
+Requires:       ptyxis firefox nautilus gnome-software hicolor-icon-theme
+# Commands and dynamically loaded services are not inferred from ELF linkage.
+Requires:       /usr/bin/gtk-launch /usr/bin/gio /usr/bin/gsettings
+Requires:       /usr/bin/xdg-dbus-proxy /usr/sbin/ip /usr/bin/nmcli /usr/bin/wpctl
+Requires:       gsettings-desktop-schemas systemd-pam systemd-udev sssd-client
+Requires:       dbus-broker pipewire pipewire-alsa pipewire-pulseaudio NetworkManager-wifi
+Requires:       mesa-libEGL mesa-libGLES mesa-dri-drivers dejavu-sans-fonts
+Requires:       /etc/pam.d/system-auth /etc/pam.d/postlogin
+Requires(pre):  shadow-utils /usr/bin/getent
+Requires(post): systemd policycoreutils-python-utils selinux-policy-devel make desktop-file-utils
 Requires(preun): systemd
-Requires(postun): systemd
+Requires(postun): systemd desktop-file-utils
 
 %description
 The complete Outpost session: login manager, compositor, workspace isolation,
-native shell, editor, minesweeper, pinball and solitaire. Services are installed
-but not automatically enabled or selected as the machine's display manager.
+native shell, editor, minesweeper, pinball and solitaire. Installation selects
+Outpost Login Manager for graphical boot and disables GDM. Running graphical
+sessions are not interrupted; the selection takes effect on the next boot.
 
 %prep
 %setup -q
@@ -48,8 +56,17 @@ getent group outpost-greeter >/dev/null || groupadd -r outpost-greeter
 getent passwd outpost-greeter >/dev/null || useradd -r -g outpost-greeter -G video,render,input -d /var/lib/outpost-greeter -s /usr/sbin/nologin outpost-greeter
 
 %post
-systemctl daemon-reload >/dev/null 2>&1 || :
+set -e
 sh /usr/share/outpost/selinux/install-contexts.sh
+update-desktop-database /usr/share/applications
+# Change boot selection, not the active session. Never stop GDM or restart OLM
+# from a package transaction that may itself be running inside that desktop.
+systemctl daemon-reload >/dev/null 2>&1 || :
+if systemctl cat gdm.service >/dev/null 2>&1; then
+    systemctl disable gdm.service
+fi
+systemctl enable --force outpost-login-manager.service
+systemctl set-default graphical.target
 
 %preun
 if [ "$1" -eq 0 ]; then
@@ -57,6 +74,7 @@ if [ "$1" -eq 0 ]; then
 fi
 
 %postun
+update-desktop-database /usr/share/applications >/dev/null 2>&1 || :
 systemctl daemon-reload >/dev/null 2>&1 || :
 # Keep administrator configuration, account and SELinux policy on removal;
 # removing a policy while a session still owns labeled resources is unsafe.

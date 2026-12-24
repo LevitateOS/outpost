@@ -1415,7 +1415,24 @@ run_test() {
     start_qemu "$qemu_mode" "$run_dir/test.qcow2" "$run_dir/test-seed.iso" \
         "$run_dir/serial.log"
     wait_for_ssh
+    if [ "$run_mode" = rpm-verify ]; then
+        say 'preparing an enabled GDM fixture before the Outpost RPM transaction'
+        ssh_guest 'sudo dnf -y install gdm; sudo systemctl enable --force gdm.service; systemctl is-enabled --quiet gdm.service'
+    fi
     copy_and_install_rpm "$run_mode"
+    if [ "$run_mode" = rpm-verify ]; then
+        say 'checking repeated RPM installation and boot-time display-manager selection'
+        ssh_guest 'set -e; sudo dnf -y reinstall /home/outpost/outpost-test.rpm;
+            sudo rpm -V --noconfig outpost;
+            systemctl is-enabled --quiet outpost-login-manager.service;
+            test "$(systemctl is-enabled gdm.service || true)" = disabled;
+            test "$(readlink -f /etc/systemd/system/display-manager.service)" = /usr/lib/systemd/system/outpost-login-manager.service'
+        previous_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id')
+        ssh_guest 'sudo reboot' >/dev/null 2>&1 || true
+        wait_for_guest_reboot "$previous_boot_id"
+        wait_for_login_manager
+        say 'packaged Outpost Login Manager started automatically after reboot'
+    fi
 
     if [ "$run_mode" = verify ]; then
         prepare_verification_workspaces

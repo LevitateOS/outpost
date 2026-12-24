@@ -1,5 +1,13 @@
 # Current checkpoint
 
+## Package-owned Outpost login selection
+- Owner approved enabling OLM/disabling GDM in RPM scriptlets and runtime dependency audit.
+- Active gate remains `6.58-rpm-builds` on `build/rpms`; previous scope is extended.
+- Selection applies at graphical boot; running sessions are not stopped by installation.
+- Next: deterministic scriptlet checks and real GDM-to-Outpost installation/reboot test.
+- Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+- No push, PR or gate closure authorized.
+
 ## RPM-installed QEMU tests
 - Owner requested RPM installation for VM tests on `build/rpms`.
 - Active gate: `hdae/gates-todo/6.58-rpm-builds/GATE.md`.

@@ -25,8 +25,10 @@ It does not create another VM. Locally modified administrator configuration is
 preserved by RPM; package payloads are no longer copied into place by the harness.
 
 `make qemu-rpm-verify` runs a bounded headless installation/startup check: DNF
-installation, RPM identity/ownership/integrity, greeter, authentication and live
-desktop readiness, then guest shutdown. `make qemu-test` and the existing full
+installation over an enabled GDM fixture, RPM identity/ownership/integrity,
+repeat installation, automatic Outpost startup after reboot, greeter,
+authentication and live desktop readiness, then guest shutdown. Display-manager
+selection is performed by the RPM scriptlets and only asserted by the harness. `make qemu-test` and the existing full
 `make qemu-verify` use the same RPM installation path. Prebuild with `make qemu-rpm`
 to reuse its exact-commit binary RPM. Stale artifacts are never selected.
 

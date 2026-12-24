@@ -134,7 +134,7 @@ grep -Fq 'rm -f /etc/systemd/system/outpost-session.service' tools/qemu/run-gate
     fail 'guest does not remove the obsolete direct-session service'
 grep -Fq '/usr/local/bin/outpost-editor' tools/rpm/verify.sh ||
     fail 'RPM payload verification does not require the editor'
-grep -Fq 'update-desktop-database /usr/share/applications' tools/qemu/run-gate4.sh ||
+grep -Fq 'update-desktop-database /usr/share/applications' packaging/outpost.spec ||
     fail 'direct session does not refresh MIME application associations'
 grep -Fq 'verify_shell_controls' tools/qemu/qemu-test.sh ||
     fail 'Gate 4 does not exercise trusted compositor input'
@@ -249,7 +249,7 @@ done
 grep -Fq 'systemctl set-default multi-user.target' \
     tools/qemu/provision-base.sh ||
     fail 'prepared base would enter the desktop before the Linux build'
-grep -Fq 'systemctl set-default graphical.target' tools/qemu/run-gate4.sh ||
+grep -Fq 'systemctl set-default graphical.target' packaging/outpost.spec ||
     fail 'installed Outpost does not boot into OLM'
 grep -Fq 'systemctl start graphical.target' tools/qemu/qemu-test.sh ||
     fail 'test does not start Outpost after the Linux build'

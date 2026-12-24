@@ -69,3 +69,15 @@ cleanly. Log: ignored `.cache/outpost-rpm/qemu-install-test.log`.
 The full historical performance/security matrix was not rerun; this verification
 covers the changed package installation and startup path. Next: owner review.
 Gate stays open; no push or PR.
+
+
+## Approved follow-up: package-owned login manager selection
+Owner requests RPM scriptlets that enable OLM, disable GDM and require the full
+runtime dependencies. Implement selection at graphical boot without stopping an
+active graphical session during installation/upgrade. Add the standard
+`display-manager.service` alias, explicit external-command/service dependencies,
+and desktop-cache maintenance. Harness must assert package-owned selection,
+not perform it. Verify mock scriptlet install/upgrade/absent-GDM/failure behavior,
+then real DNF install over enabled GDM, repeat install, reboot, greeter and desktop.
+Same branch and review boundary; no push or publication. Next: run checks and
+fresh `make qemu-rpm-verify` with signed implementation snapshot.

@@ -1,0 +1,55 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+cd "$root"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' 0 HUP INT TERM
+awk '/^%post$/{copy=1;next} /^%preun$/{copy=0} copy' packaging/outpost.spec > "$work/post"
+mkdir "$work/bin"
+cat > "$work/bin/systemctl" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "systemctl $*" >> "$CALLS"
+if [ "$1" = cat ]; then test "$GDM_PRESENT" = yes; fi
+MOCK
+cat > "$work/bin/sh" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "sh $*" >> "$CALLS"
+test "${POLICY_FAIL:-no}" != yes
+MOCK
+cat > "$work/bin/update-desktop-database" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "update-desktop-database $*" >> "$CALLS"
+MOCK
+chmod +x "$work/bin/"*
+export CALLS="$work/calls" GDM_PRESENT=yes
+PATH="$work/bin:$PATH"
+export PATH
+for transaction in 1 2; do
+    : > "$CALLS"
+    /bin/sh "$work/post" "$transaction"
+    grep -Fxq 'sh /usr/share/outpost/selinux/install-contexts.sh' "$CALLS"
+    grep -Fxq 'systemctl disable gdm.service' "$CALLS"
+    grep -Fxq 'systemctl enable --force outpost-login-manager.service' "$CALLS"
+    grep -Fxq 'systemctl set-default graphical.target' "$CALLS"
+    if grep -Eq 'systemctl .*--now|systemctl (stop|restart|start)' "$CALLS"; then
+        echo 'package transaction interrupts an active desktop' >&2; exit 1
+    fi
+done
+GDM_PRESENT=no
+export GDM_PRESENT
+: > "$CALLS"
+/bin/sh "$work/post" 1
+! grep -Fxq 'systemctl disable gdm.service' "$CALLS"
+grep -Fxq 'systemctl enable --force outpost-login-manager.service' "$CALLS"
+: > "$CALLS"
+if POLICY_FAIL=yes /bin/sh "$work/post" 1; then
+    echo 'failed SELinux setup did not fail the scriptlet' >&2; exit 1
+fi
+! grep -q 'systemctl enable' "$CALLS"
+grep -Fxq 'Alias=display-manager.service' platform/login-manager/outpost-login-manager.service
+for dependency in /usr/bin/gtk-launch /usr/bin/gio /usr/bin/gsettings \
+    /usr/bin/xdg-dbus-proxy /usr/sbin/ip /usr/bin/nmcli /usr/bin/wpctl \
+    systemd-pam sssd-client gsettings-desktop-schemas pipewire-alsa mesa-libEGL; do
+    grep '^Requires:' packaging/outpost.spec | grep -Fq "$dependency"
+done
+printf '%s\n' 'RPM display-manager scriptlets and runtime dependency checks passed'

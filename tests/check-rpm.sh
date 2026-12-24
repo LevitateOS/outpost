@@ -39,4 +39,5 @@ if [ "${1:-}" != --source ]; then
     make -n rpm | grep -q tools/rpm/build.sh
     make -n qemu-rpm | grep -q 'qemu-test.sh rpm'
 fi
+sh tests/check-rpm-scriptlets.sh
 printf '%s\n' 'RPM staging, input and artifact checks passed'
