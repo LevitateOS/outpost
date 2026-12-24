@@ -1,17 +1,16 @@
 # Current checkpoint
 
-## Camera-plunge report awaiting localization
+## Sun projection correction ready for deployment
 - Active gate: gates-todo/6.59-solar-flight/GATE.md; branch hdae/solar-flight.
-- Implemented one revolution plus exit arc, steady orbit angle, head-on Sun,
-  pre-aimed moving departure; signed code commit b30c23a.
-- Host: 57 tests pass, two ignored. Rocky: 196 pass, four ignored. Strict Clippy
-  passes on both. RPM b30c23a4ebe5 installed and verified in the running VM.
-- Owner reports a Sun plunge/jump at the start of the departure preview.
-  Sampled exact linked 35-second clip has not reproduced that description.
-  Asked for timestamp; do not dismiss the report or claim visual acceptance.
-- Automatic tour launch paused; VM returned to greeter by restarting OLM.
-- Next: identify the reported frame/clip with owner, reproduce the camera defect,
-  fix and validate before launching the tour again. No push or gate closure.
+- Orbit changes committed in b30c23a; that RPM is installed. VM is at greeter.
+- Owner's five-second plunge reproduced at frame 173: off-axis circular sprite
+  expands before switching to viewport rays. Close bodies now use perspective
+  viewport rays throughout the turn, as Earth already did.
+- New pixel regression fails before and passes after. Host: 58 tests pass,
+  two ignored; strict Clippy passes. Warm 1280x800 medians 7.0–11.5ms.
+- Corrected native preview inspected densely at the failure; continuous exit.
+- Next: install corrected RPM, native tests/timing, launch and verify tour.
+- No push or gate closure. Owner visual acceptance remains required.
 - Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 
 

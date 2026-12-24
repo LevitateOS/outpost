@@ -1456,10 +1456,10 @@ fn viewport_rays(sw: usize, sh: usize, aspect: f64, zoom: f64) -> std::rc::Rc<Ve
 }
 fn uses_viewport_projection(body: &SolarBody, cam: Camera) -> bool {
     let delta = body.p.sub(cam.eye);
-    // Earth stays on perspective viewport rays throughout Earth
-    // close passes; no circular-sprite handoff near the horizon.
-    delta.length() < body.radius * if body.map == 0 { 64.0 } else { 2.0 }
-        || delta.dot(cam.forward) <= body.radius * 1.1
+    // Keep every resolved close body on true perspective rays while turning.
+    // Circular sprites use forward depth for their radius and can balloon as
+    // a large disc moves off-axis, before the old near-plane handoff triggers.
+    delta.length() < body.radius * 64.0 || delta.dot(cam.forward) <= body.radius * 1.1
 }
 // The same surface shader on viewport rays handles near/off-axis horizons.
 // A projected circular sprite cannot represent a limb crossing the camera plane.
@@ -2228,6 +2228,42 @@ mod tests {
         assert_eq!(a, render(289.0));
         assert_ne!(a, render(290.0));
         assert!(a.as_chunks::<4>().0.iter().filter(|p| p[3] != 0).count() > 400_000);
+    }
+    #[test]
+    fn sun_departure_has_no_single_frame_disc_expansion() {
+        let image = ImageSurface::create(Format::ARgb32, 240, 150).unwrap();
+        let c = Context::new(&image).unwrap();
+        let mut previous: Option<f64> = None;
+        for frame in 0..=270 {
+            let t = 100.0 + frame as f64 / 30.0;
+            draw_solar(&c, 240.0, 150.0, t).unwrap();
+            let mut area = 0.0;
+            image
+                .with_data(|bytes| {
+                    area = bytes
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .filter(|p| {
+                            let pixel = u32::from_ne_bytes(**p);
+                            let r = (pixel >> 16) & 255;
+                            let g = (pixel >> 8) & 255;
+                            let b = pixel & 255;
+                            r > 140 && g > 95 && r * 10 > b * 14
+                        })
+                        .count() as f64
+                        / (240.0 * 150.0);
+                })
+                .unwrap();
+            if let Some(last) = previous {
+                assert!(
+                    (area - last).abs() < 0.04,
+                    "solar disc jumps at {t}: {last} -> {area}"
+                );
+            }
+            previous = Some(area);
+        }
+        assert!(previous.unwrap() < 0.01);
     }
     #[test]
     fn sphere_silhouettes_have_subpixel_coverage_without_growing() {

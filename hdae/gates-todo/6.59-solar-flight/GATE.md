@@ -307,3 +307,22 @@ one leftward Sun exit, not a surface crossing. Timestamp clarification is
 pending. This does not invalidate the user's observation or establish visual
 acceptance. Next: locate and reproduce the exact reported transition before
 further route edits/relaunch. Numerical passes alone do not resolve this report.
+
+## Sun projection defect reproduced and corrected
+Owner confirmed approximately five seconds into the preview. Scanning every
+frame found the Sun filling 61% of the image at frame 173 (5.77 seconds),
+between the sparse review samples. Dense inspection confirmed the report.
+The path did not cross the Sun: the circular sprite radius used forward depth,
+ballooned off-axis, and then snapped to the correct viewport-ray projection.
+All close bodies now stay on the existing perspective renderer within 64 radii,
+matching Earth's established close-body handling. No new renderer or path.
+
+Added a 30fps pixel-area regression across the full departure. It fails on the
+old selector at tour 105.7 seconds and passes with the correction. All 58 host
+renderer tests and strict Clippy pass. Eight 1280x800 warm timing samples have
+medians 7.0–11.5ms and p95 7.1–12.5ms (host CPU, not a VM FPS guarantee).
+Corrected nine-second 30fps preview: .cache/outpost-rpm/solar-flight-review/
+sun-departure-projection-fixed.mp4. Dense 4.5–6.5-second samples show continuous
+limb exit. Logs: /private/tmp/projection-all-tests.log, projection-clippy.log,
+projection-timing.log, sun-projection-before-test.log, sun-projection-fixed-test.log.
+Next: rebuild/install corrected RPM and verify native run. Gate remains open.
