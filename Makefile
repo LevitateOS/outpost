@@ -33,3 +33,21 @@ qemu-redeploy:
 
 qemu-verify:
 	./tools/qemu/qemu-test.sh verify
+
+.PHONY: rpm qemu-rpm rpm-check
+rpm:
+	./tools/rpm/build.sh
+
+qemu-rpm:
+	./tools/qemu/qemu-test.sh rpm
+
+rpm-check:
+	./tests/check-rpm.sh
+
+.PHONY: qemu-rpm-verify
+qemu-rpm-verify:
+	./tools/qemu/qemu-test.sh rpm-verify
+
+.PHONY: qemu-rpm-test
+qemu-rpm-test:
+	./tools/qemu/qemu-test.sh rpm-test

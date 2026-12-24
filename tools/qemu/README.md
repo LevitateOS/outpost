@@ -1,5 +1,30 @@
 # Rocky Linux QEMU test laboratory
 
+## Clean RPM installation
+
+`make qemu-rpm-test` always builds source and binary RPMs from the current
+working-tree snapshot in a disposable build VM, then discards that VM. It boots
+a separate new overlay of the original, checksum-verified Rocky cloud image,
+enables the package repositories, installs QEMU kernel drivers, and installs the
+new binary RPM using DNF. No prepared desktop image, compiler, source checkout,
+or preinstalled desktop dependency set is used in the installation VM.
+
+The RPMs remain in the project root and are ignored. The installation VM reboots
+to verify the package-selected Outpost Login Manager, then remains open for review
+(login `outpost` / `outpost`). Closing QEMU discards the install overlay. Every
+invocation rebuilds both RPMs and starts from the clean cloud image again.
+
+For automated startup verification and shutdown:
+
+```sh
+OUTPOST_QEMU_RPM_TEST_HEADLESS=1 make qemu-rpm-test
+```
+
+This additionally authenticates and checks the live desktop before shutting down.
+The existing `qemu-test`/`qemu-rpm-verify` development workflows remain available.
+
+## Development VM
+
 `make qemu-test` is the current Gate 4 visual-review entry point. It:
 
 1. downloads and verifies the pinned Rocky Linux 10.3 AArch64 GenericCloud
@@ -7,9 +32,11 @@
 2. prepares and caches a reusable Rocky base with pristine Rocky/EPEL
    direct-session development packages, GTK 4, and upstream Rust;
 3. creates a new copy-on-write overlay for every run;
-4. copies the current checkout into that disposable guest;
-5. builds and installs the pinned Smithay compositor and native GTK 4 shell in
-   the production release profile;
+4. snapshots the current working tree, including uncommitted edits and new
+   non-ignored source files, without modifying the Git index;
+5. installs the matching Outpost RPM through DNF, building it with `make rpm`
+   inside the guest when no matching root artifact exists, and verifies ownership
+   and integrity of installed files;
 6. starts Outpost on `tty1` as the direct DRM/libseat Wayland session; and
 7. requires the session infrastructure: one compositor, a Wayland socket, at
    least one compositor-owned GTK shell rail, and a live Overview framebuffer
@@ -17,24 +44,36 @@
    deliberately ignores mutable Workspace and client-window counts so using
    the visible VM cannot make a healthy session time out.
 
-After changing the current checkout, use `make qemu-redeploy` to update the
-already-running VM on the configured SSH port. It syncs the complete working
-tree, rebuilds and installs every Outpost component inside Rocky Linux,
-restarts the network broker and desktop session, and returns only after the
-new Overview framebuffer and shell are ready. It does not create another VM.
+After editing, use `make qemu-redeploy` to update the already-running
+VM on the configured SSH port. It installs the RPM matching the source snapshot,
+building it in the guest when needed, restarts OLM, and waits for the greeter.
+It does not create another VM. Locally modified administrator configuration is
+preserved by RPM; package payloads are no longer copied into place by the harness.
+
+`make qemu-rpm-verify` runs a bounded headless installation/startup check: DNF
+installation over an enabled GDM fixture, RPM identity/ownership/integrity,
+repeat installation, automatic Outpost startup after reboot, greeter,
+authentication and live desktop readiness, then guest shutdown. Display-manager
+selection is performed by the RPM scriptlets and only asserted by the harness. `make qemu-test` and the existing full
+`make qemu-verify` use the same RPM installation path. Prebuild with `make qemu-rpm`
+to reuse its exact-commit binary RPM when the working tree is clean. Modified
+trees use a `.worktree.<content-hash>` release and cannot reuse a clean-commit
+RPM. Ignored files and Finder metadata are excluded. Release builds through
+`make rpm` and `make qemu-rpm` still require committed source.
 
 It intentionally does not replay prior gate suites or run the performance,
 final-close, and recovery matrix. Use `make qemu-verify` when fresh automated
 Gate 4 evidence is required. That target runs the accepted regressions, current
 runtime checks, shell and live-view probes, active and idle performance soaks,
-final close, and forced recovery before leaving the desktop open for review.
+final close, and forced recovery before shutting down its disposable VM.
 Overview is the startup view. Click either live Workspace card to enter it,
 then use the visible rail buttons (`OV`, `1`, and `2`) or the macOS-safe
 `Control+Shift+Space` shortcut to return to Overview. From Overview,
 `Control+1` through `Control+9` then `Control+Q` through `Control+P` select
 Workspaces 1 through 19 when present.
 
-GNOME/Mutter is not started or present in the runtime chain. The visible
+GNOME/Mutter is not started in the Outpost runtime chain. The RPM startup test
+installs GDM only as a fixture to verify replacement of its boot selection. The visible
 milestone is two real XDG clients rendered into independent authoritative
 Workspace framebuffers and sampled side by side in Overview, with libinput
 routed through the same card geometry and inverse transform used for rendering.

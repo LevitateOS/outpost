@@ -1,5 +1,82 @@
 # Current checkpoint
 
+## RPM PR submitted
+- Owner authorized submitting `build/rpms`; PR #23 targets `main`:
+  https://github.com/gmkurtzer/outpost/pull/23
+- RPM staging, snapshot, scriptlet/dependency and QEMU harness checks passed again
+  before submission. Prior real Rocky build/install evidence remains below.
+- Gate 6.58 remains open pending owner review/merge. No merge performed.
+- Solar flight-path redesign is deferred until the owner merges this PR.
+  No flight-path changes were made.
+
+
+## Screensaver preview click dismissal
+- Owner requested click-to-exit preview instead of pointer movement.
+- Preview consumes a complete click; motion, wheel and keyboard input leave it
+  visible. The launch click release cannot close it; exit click cannot click through.
+- Focused preview regression and normal screensaver wake/lock tests pass in Rocky;
+  formatting/diff checks pass. No changes to normal idle screensaver behavior.
+- Source change only; existing running VM has not been restarted or redeployed.
+  Included by the next RPM/VM build. Bounded maintenance; no new gate or push.
+
+
+## Clean RPM installation target
+- Owner requested `make qemu-rpm-test`, always rebuilding then installing into clean OS.
+- Builder uses disposable development VM; install uses a separate raw cloud-image
+  overlay, with only repository configuration and QEMU drivers before DNF install.
+- Shared installer retains package identity/ownership/scriptlet checks. GUI stays
+  open for review; headless override authenticates, verifies and shuts down.
+- Contract checks and real headless clean-install run pass from `42ed314e9b81`.
+  Used port 2224 to preserve an existing VM. Built both RPMs, installed in raw
+  Rocky, verified package integrity, rebooted to OLM and authenticated successfully.
+- Evidence: `.cache/outpost-rpm/qemu-clean-test.log`; next: owner review.
+- Active gate 6.58; skill `.agents/skills/hdae-development/SKILL.md`, reload after shifts.
+- No push, PR or gate closure authorized.
+
+## Working-tree RPM test inputs
+- Fixed owner-reported `qemu-test` refusal with uncommitted edits.
+- Test/redeploy snapshots working-tree contents through a temporary index and
+  uses a content-qualified RPM release; release RPM targets remain commit-only.
+- Snapshot regression tests, package checks and harness checks pass. Existing
+  RPM installation/startup path is unchanged. Next: owner retries `make qemu-test`.
+- Active gate/skill remain 6.58 and `.agents/skills/hdae-development/SKILL.md`.
+- No push or gate closure.
+
+## Package-owned Outpost login selection
+- Owner approved enabling OLM/disabling GDM in RPM scriptlets and runtime dependency audit.
+- Active gate remains `6.58-rpm-builds` on `build/rpms`; previous scope is extended.
+- Selection applies at graphical boot; running sessions are not stopped by installation.
+- Passed: deterministic scriptlet checks and fresh GDM-to-Outpost installation,
+  reinstall, reboot, automatic greeter and authenticated desktop startup from
+  `aabbf348a750`. Log: `.cache/outpost-rpm/qemu-scriptlets-test.log`.
+- Final `make qemu-rpm` passed from `86df321cc877`; updated source and binary
+  RPMs are in the root, ignored. Previous test artifacts removed. Next: owner review.
+- Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+- No push, PR or gate closure authorized.
+
+## RPM-installed QEMU tests
+- Owner requested RPM installation for VM tests on `build/rpms`.
+- Active gate: `hdae/gates-todo/6.58-rpm-builds/GATE.md`.
+- Review, verification and redeploy now install exact-commit RPMs through DNF;
+  shared native build supplies missing artifacts. No direct product-file copying.
+- Contract checks and fresh `make qemu-rpm-verify` passed from `bd27fca302a8`:
+  DNF installation, RPM ownership/integrity, greeter, authenticated desktop and
+  clean shutdown. Evidence: `.cache/outpost-rpm/qemu-install-test.log`.
+- Full historical performance/security matrix not rerun. Next: owner review.
+- Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
+- No push, publication or gate closure authorized.
+
+## RPM build targets
+- Owner approved one complete RPM on `build/rpms`, based on merged PR #22.
+- Active gate: `hdae/gates-todo/6.58-rpm-builds/GATE.md`.
+- Build both artifact types natively and through QEMU; root outputs and build
+  trees ignored. Real QEMU build (including native `make rpm`) passed from
+  `3bde7fbb4ed5` with Rocky Rust/Cargo 1.97.1; both RPMs are in the root.
+- Source/payload/architecture/helper-mode checks, staging and harness tests pass.
+- Next: owner review. Active skill `.agents/skills/hdae-development/SKILL.md`;
+  reload it and gate evidence after context shifts.
+- No push, publication, installation or gate closure authorized.
+
 ## Solar viewing polish for PR #22
 - Owner authorized shadow antialiasing, same-direction departure turns and
   daylight preference, followed by push to the open PR.

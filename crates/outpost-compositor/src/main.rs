@@ -3767,16 +3767,18 @@ struct SessionLock {
 struct ScreensaverPreview {
     kind: ScreensaverKind,
     started_at: Instant,
-    ignore_button_release: bool,
+    exit_button_pressed: bool,
 }
 
 impl ScreensaverPreview {
-    fn dismisses_on_input(&mut self, button_release: bool) -> bool {
-        if self.ignore_button_release && button_release {
-            self.ignore_button_release = false;
-            false
-        } else {
-            true
+    fn dismisses_on_input(&mut self, button_state: Option<ButtonState>) -> bool {
+        match button_state {
+            Some(ButtonState::Pressed) => {
+                self.exit_button_pressed = true;
+                false
+            }
+            Some(ButtonState::Released) => std::mem::take(&mut self.exit_button_pressed),
+            None => false,
         }
     }
 }
@@ -7806,7 +7808,7 @@ impl State {
                 self.screensaver_preview = Some(ScreensaverPreview {
                     kind: settings.kind,
                     started_at: now,
-                    ignore_button_release: true,
+                    exit_button_pressed: false,
                 });
                 Ok(())
             }
@@ -8420,14 +8422,14 @@ impl State {
         ) {
             let now = Instant::now();
             let settings = self.effective_screensaver_settings();
-            let button_release = matches!(
-                &event,
-                InputEvent::PointerButton { event } if event.state() == ButtonState::Released
-            );
+            let button_state = match &event {
+                InputEvent::PointerButton { event } => Some(event.state()),
+                _ => None,
+            };
             let dismiss_preview = self
                 .screensaver_preview
                 .as_mut()
-                .is_some_and(|preview| preview.dismisses_on_input(button_release));
+                .is_some_and(|preview| preview.dismisses_on_input(button_state));
             if self.screensaver_preview.is_some() && !dismiss_preview {
                 return;
             }
@@ -17687,14 +17689,22 @@ mod tests {
     }
 
     #[test]
-    fn screensaver_preview_ignores_its_launch_release_then_consumes_exit_input() {
+    fn screensaver_preview_ignores_movement_and_consumes_a_complete_exit_click() {
         let mut preview = ScreensaverPreview {
             kind: ScreensaverKind::EmberField,
             started_at: Instant::now(),
-            ignore_button_release: true,
+            exit_button_pressed: false,
         };
-        assert!(!preview.dismisses_on_input(true));
-        assert!(preview.dismisses_on_input(false));
+        // Motion, scrolling and keyboard input cannot dismiss a preview.
+        assert!(!preview.dismisses_on_input(None));
+        // Releasing the click that opened the preview does not close it.
+        assert!(!preview.dismisses_on_input(Some(ButtonState::Released)));
+        assert!(!preview.dismisses_on_input(None));
+        assert!(!preview.dismisses_on_input(Some(ButtonState::Pressed)));
+        assert!(!preview.dismisses_on_input(None));
+        // Consume both halves of the exit click before restoring Settings.
+        assert!(preview.dismisses_on_input(Some(ButtonState::Released)));
+        assert!(!preview.dismisses_on_input(Some(ButtonState::Released)));
     }
 
     #[test]

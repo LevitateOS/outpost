@@ -31,3 +31,4 @@ CapabilityBoundingSet=CAP_AUDIT_CONTROL CAP_AUDIT_WRITE CAP_CHOWN CAP_DAC_OVERRI
 
 [Install]
 WantedBy=graphical.target
+Alias=display-manager.service

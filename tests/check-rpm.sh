@@ -1,0 +1,44 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+cd "$root"
+for script in tools/rpm/build.sh tools/rpm/install.sh tools/rpm/verify.sh tools/qemu/qemu-test.sh; do sh -n "$script"; done
+while IFS= read -r manifest; do
+    test -f "$manifest"
+    test -f "${manifest%Cargo.toml}Cargo.lock"
+done < tools/rpm/manifests
+# Exercise real staging with stand-in executables: inventory, modes and config
+# must not depend on installing into the machine's live filesystem.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' 0 HUP INT TERM
+mkdir -p "$work/target/release"
+for binary in outpost-compositor outpost-shell outpost-greeter outpost-extensionctl \
+    outpost-workspace-supervisor outpost-workspace-launcher outpost-editor \
+    outpost-minesweeper outpost-pinball outpost-solitaire outpost-login-manager \
+    outpost-network-broker outpost-example-extension outpost-ptyxis-scope; do
+    printf '#!/bin/sh\nexit 0\n' > "$work/target/release/$binary"
+done
+DESTDIR="$work/root" CARGO_TARGET_DIR="$work/target" sh tools/rpm/install.sh
+case "$(uname -s)" in
+    Linux) test -u "$work/root/usr/local/bin/outpost-workspace-launcher" ;;
+    *) test -x "$work/root/usr/local/bin/outpost-workspace-launcher" ;;
+esac
+test -x "$work/root/usr/local/sbin/outpost-login-manager"
+test -f "$work/root/usr/lib/systemd/system/outpost-login-manager.service"
+test -f "$work/root/etc/pam.d/outpost"
+test -f "$work/root/usr/share/outpost/backgrounds/frontier-signal.png"
+test -f "$work/root/usr/share/applications/org.resf.Outpost.Editor.desktop"
+if DESTDIR=/ CARGO_TARGET_DIR="$work/target" sh tools/rpm/install.sh 2>/dev/null; then
+    echo 'staging accepted live root' >&2; exit 1
+fi
+if [ "${1:-}" != --source ]; then
+    sh tests/check-rpm-test-source.sh
+    for file in outpost-test.src.rpm outpost-test.aarch64.rpm .cache/outpost-rpm/BUILD/a rpmbuild/BUILD/a build/a; do
+        git check-ignore -q "$file"
+    done
+    test -z "$(git ls-files '*.rpm')"
+    make -n rpm | grep -q tools/rpm/build.sh
+    make -n qemu-rpm | grep -q 'qemu-test.sh rpm'
+fi
+sh tests/check-rpm-scriptlets.sh
+printf '%s\n' 'RPM staging, input and artifact checks passed'

@@ -328,8 +328,8 @@ grep -Fq 'Command::new("outpost-editor")' \
     crates/outpost-workspace/src/bin/outpost-workspace-supervisor.rs
 grep -Fq 'command.current_dir(home)' \
     crates/outpost-workspace/src/bin/outpost-workspace-supervisor.rs
-grep -Fq 'applications/editor/target/release/outpost-editor' tools/qemu/run-gate4.sh
-grep -Fq '/usr/share/icons/hicolor/scalable/apps/outpost-editor.svg' tools/qemu/run-gate4.sh
+grep -Fq 'outpost-editor' tools/rpm/install.sh
+grep -Fq '/usr/share/icons/hicolor/scalable/apps' tools/rpm/install.sh
 
 cargo test --manifest-path "$manifest" --locked --offline
 cargo clippy --manifest-path "$manifest" --locked --offline \

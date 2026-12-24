@@ -10,7 +10,7 @@ fail() {
 }
 
 for script in tools/qemu/qemu-test.sh tools/qemu/provision-base.sh \
-    tools/qemu/run-gate2.sh tools/qemu/run-gate4.sh \
+    tools/qemu/run-gate2.sh tools/qemu/run-gate4.sh tools/qemu/install-test-rpm.sh \
     tools/qemu/run-gate4-verify.sh tests/workspace-network-probe.sh \
     tests/workspace-share-probe.sh; do
     test -x "$script" || fail "$script is not executable"
@@ -55,11 +55,6 @@ grep -Fq 'rsync -a --delete' tools/qemu/qemu-test.sh ||
 grep -Fq 'git rev-parse --show-toplevel' tools/qemu/qemu-test.sh &&
     grep -Fq 'git init -q' tools/qemu/qemu-test.sh ||
     fail 'linked worktree copies do not receive usable guest Git metadata'
-grep -Fq '/home/outpost/src/crates' tools/qemu/qemu-test.sh &&
-    grep -Fq '/home/outpost/src/applications' tools/qemu/qemu-test.sh &&
-    grep -Fq '/home/outpost/src/prototypes' tools/qemu/qemu-test.sh &&
-    grep -Fq -- '-exec touch {} +' tools/qemu/qemu-test.sh ||
-    fail 'copied project inputs are not refreshed before reusing guest Cargo artifacts'
 grep -Fq 'redeploy_running_vm' tools/qemu/qemu-test.sh ||
     fail 'QEMU harness lacks the running VM deployment path'
 grep -Fq 'restart outpost-login-manager.service' tools/qemu/qemu-test.sh ||
@@ -74,39 +69,20 @@ grep -Fq './tests/check-architecture.sh' tools/qemu/run-gate4-verify.sh ||
     fail 'qemu-verify does not run the accepted architecture checks'
 grep -Fq './tests/check-runtime.sh' tools/qemu/run-gate4-verify.sh ||
     fail 'qemu-verify does not run the current runtime checks'
-grep -Fq 'crates/outpost-compositor/Cargo.toml' tools/qemu/run-gate4.sh ||
-    fail 'guest does not build the direct Smithay session'
-grep -Fq 'crates/outpost-shell/Cargo.toml' tools/qemu/run-gate4.sh ||
-    fail 'guest does not build the native GTK shell'
-grep -Fq 'crates/outpost-workspace/Cargo.toml' tools/qemu/run-gate4.sh ||
-    fail 'guest does not build the Workspace launcher and supervisor'
-grep -Fq 'crates/outpost-login-manager/Cargo.toml' tools/qemu/run-gate4.sh ||
-    fail 'guest does not build OLM'
-grep -Fq 'crates/outpost-greeter/Cargo.toml' tools/qemu/run-gate4.sh ||
-    fail 'guest does not build the native greeter'
-grep -Fq 'design/backgrounds/summary-wallpaper.png' tools/qemu/run-gate4.sh ||
-    fail 'guest does not install the approved Horizon wallpaper'
-grep -Fq '/usr/share/outpost/summary-wallpaper.png' tools/qemu/run-gate4.sh ||
-    fail 'greeter wallpaper is not installed at its runtime path'
-grep -Fq 'applications/editor/Cargo.toml' tools/qemu/run-gate4.sh ||
-    fail 'guest does not build the native editor'
-grep -Fq 'cargo build --release --manifest-path crates/outpost-compositor/Cargo.toml --locked' \
-    tools/qemu/run-gate4.sh || fail 'performance-tested compositor is not a locked release build'
-grep -Fq 'target/release/outpost-compositor' tools/qemu/run-gate4.sh ||
-    fail 'direct session does not install the release compositor'
-grep -Fq 'target/release/outpost-shell' tools/qemu/run-gate4.sh ||
-    fail 'direct session does not install the release shell'
-grep -Fq 'target/release/outpost-workspace-launcher' tools/qemu/run-gate4.sh ||
-    fail 'direct session does not install the Workspace launcher'
-grep -Fq 'install -o root -g root -m 4755' tools/qemu/run-gate4.sh ||
-    fail 'isolated Workspace setup does not use the authenticated privileged launcher'
-grep -Fq 'target/release/outpost-workspace-supervisor' tools/qemu/run-gate4.sh ||
-    fail 'direct session does not install the Workspace supervisor'
-grep -Fq 'target/release/outpost-ptyxis-scope' tools/qemu/run-gate4.sh ||
-    fail 'direct session does not install the sandbox terminal scope adapter'
-grep -Fq 'target/release/outpost-network-broker' tools/qemu/run-gate4.sh ||
-    fail 'direct session does not install the Workspace network broker'
-grep -Fq 'outpost-login-manager.service' tools/qemu/run-gate4.sh ||
+grep -Fq 'sudo dnf -y install "$package"' tools/qemu/install-test-rpm.sh ||
+    fail 'guest does not install Outpost through DNF'
+grep -Fq 'sudo rpm -V --noconfig outpost' tools/qemu/install-test-rpm.sh ||
+    fail 'guest does not verify installed RPM payloads'
+grep -Fq "rpm -qf --qf '%{NAME}'" tools/qemu/install-test-rpm.sh ||
+    fail 'guest does not require RPM ownership of runtime files'
+grep -Fq 'RPM does not match the requested source snapshot' tools/qemu/install-test-rpm.sh ||
+    fail 'guest accepts stale RPM sources'
+grep -Fq 'OUTPOST_RPM_SOURCE_TAR=/home/outpost/source.tar make rpm' tools/qemu/run-gate4.sh ||
+    fail 'guest build does not use the shared RPM build path'
+if grep -Eq 'sudo install.*(target/release|outpost-compositor)|cargo build' tools/qemu/run-gate4.sh; then
+    fail 'guest still installs an unpackaged build'
+fi
+grep -Fq 'outpost-login-manager.service' tools/qemu/install-test-rpm.sh ||
     fail 'guest does not install the sole Outpost service'
 grep -Fq 'RuntimeDirectoryPreserve=restart' \
     platform/login-manager/outpost-login-manager.service ||
@@ -123,7 +99,7 @@ test "$(grep -n 'pam_selinux.so close' platform/login-manager/outpost.service | 
 test "$(grep -n 'pam_selinux.so open env_params' platform/login-manager/outpost.service | cut -d: -f1)" -gt \
     "$(grep -n 'pam_systemd.so' platform/login-manager/outpost.service | cut -d: -f1)" ||
     fail 'PAM SELinux transition is not the final session action'
-grep -Fq 'platform/login-manager/selinux/install-contexts.sh' tools/qemu/run-gate4.sh ||
+grep -Fq 'sh /usr/share/outpost/selinux/install-contexts.sh' packaging/outpost.spec ||
     fail 'guest deployment does not install SELinux display-manager contexts'
 grep -Fq 'xdm_exec_t' platform/login-manager/selinux/outpost-login-manager.fc ||
     fail 'OLM executable is not assigned the standard display-manager type'
@@ -154,11 +130,11 @@ grep -Fq 'if [ -e /run/outpost ]' \
 grep -Fq 'session    required     pam_systemd.so' \
     platform/login-manager/outpost.service ||
     fail 'OLM authenticated sessions are not registered with logind'
-grep -Fq 'rm -f /etc/systemd/system/outpost-session.service' tools/qemu/run-gate4.sh ||
+grep -Fq 'rm -f /etc/systemd/system/outpost-session.service' tools/qemu/install-test-rpm.sh ||
     fail 'guest does not remove the obsolete direct-session service'
-grep -Fq 'target/release/outpost-editor' tools/qemu/run-gate4.sh ||
-    fail 'direct session does not install the release editor'
-grep -Fq 'update-desktop-database /usr/share/applications' tools/qemu/run-gate4.sh ||
+grep -Fq '/usr/local/bin/outpost-editor' tools/rpm/verify.sh ||
+    fail 'RPM payload verification does not require the editor'
+grep -Fq 'update-desktop-database /usr/share/applications' packaging/outpost.spec ||
     fail 'direct session does not refresh MIME application associations'
 grep -Fq 'verify_shell_controls' tools/qemu/qemu-test.sh ||
     fail 'Gate 4 does not exercise trusted compositor input'
@@ -273,7 +249,7 @@ done
 grep -Fq 'systemctl set-default multi-user.target' \
     tools/qemu/provision-base.sh ||
     fail 'prepared base would enter the desktop before the Linux build'
-grep -Fq 'systemctl set-default graphical.target' tools/qemu/run-gate4.sh ||
+grep -Fq 'systemctl set-default graphical.target' packaging/outpost.spec ||
     fail 'installed Outpost does not boot into OLM'
 grep -Fq 'systemctl start graphical.target' tools/qemu/qemu-test.sh ||
     fail 'test does not start Outpost after the Linux build'
@@ -327,3 +303,11 @@ grep -Fq '.cache/outpost-qemu/' .gitignore ||
     fail 'generated QEMU data is not ignored'
 
 printf '%s\n' 'Outpost QEMU harness contract passed'
+
+grep -Fq './tools/qemu/qemu-test.sh rpm-test' Makefile || fail 'missing clean RPM test target'
+clean_path=$(sed -n '/^run_clean_rpm_test()/,/^}/p' tools/qemu/qemu-test.sh)
+printf '%s\n' "$clean_path" | grep -Fq '(run_rpm "$snapshot" "$snapshot_release")' || fail 'clean RPM test does not force a fresh build'
+printf '%s\n' "$clean_path" | grep -Fq -- '-b "$cloud_image"' || fail 'RPM install VM does not use the raw cloud image'
+if printf '%s\n' "$clean_path" | grep -Eq 'prepare_base|copy_and_install_rpm|builddep'; then
+    fail 'RPM install VM inherits development dependencies or builds from source'
+fi
