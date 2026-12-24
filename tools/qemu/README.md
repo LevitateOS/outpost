@@ -43,7 +43,8 @@ then use the visible rail buttons (`OV`, `1`, and `2`) or the macOS-safe
 `Control+1` through `Control+9` then `Control+Q` through `Control+P` select
 Workspaces 1 through 19 when present.
 
-GNOME/Mutter is not started or present in the runtime chain. The visible
+GNOME/Mutter is not started in the Outpost runtime chain. The RPM startup test
+installs GDM only as a fixture to verify replacement of its boot selection. The visible
 milestone is two real XDG clients rendered into independent authoritative
 Workspace framebuffers and sampled side by side in Overview, with libinput
 routed through the same card geometry and inverse transform used for rendering.

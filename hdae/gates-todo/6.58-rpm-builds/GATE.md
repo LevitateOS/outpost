@@ -81,3 +81,13 @@ not perform it. Verify mock scriptlet install/upgrade/absent-GDM/failure behavio
 then real DNF install over enabled GDM, repeat install, reboot, greeter and desktop.
 Same branch and review boundary; no push or publication. Next: run checks and
 fresh `make qemu-rpm-verify` with signed implementation snapshot.
+
+
+Scriptlet evidence: signed implementation `aabbf348a750`; `make rpm-check` and
+harness checks pass. Fresh `make qemu-rpm-verify` exited 0 with actual GDM
+installed/enabled first. DNF resolved runtime requirements, `%post` disabled GDM,
+selected the OLM display-manager alias and graphical boot, and repeated DNF
+installation preserved that state. After reboot OLM reached the greeter without
+manual enable/start, then authentication and live desktop/audio readiness passed.
+Log: `.cache/outpost-rpm/qemu-scriptlets-test.log`. No active GDM session was
+terminated during installation. Final root RPM regeneration follows this evidence.

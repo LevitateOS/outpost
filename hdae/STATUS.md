@@ -4,7 +4,10 @@
 - Owner approved enabling OLM/disabling GDM in RPM scriptlets and runtime dependency audit.
 - Active gate remains `6.58-rpm-builds` on `build/rpms`; previous scope is extended.
 - Selection applies at graphical boot; running sessions are not stopped by installation.
-- Next: deterministic scriptlet checks and real GDM-to-Outpost installation/reboot test.
+- Passed: deterministic scriptlet checks and fresh GDM-to-Outpost installation,
+  reinstall, reboot, automatic greeter and authenticated desktop startup from
+  `aabbf348a750`. Log: `.cache/outpost-rpm/qemu-scriptlets-test.log`.
+- Next: regenerate final root RPMs, then owner review.
 - Active skill `.agents/skills/hdae-development/SKILL.md`; reload after shifts.
 - No push, PR or gate closure authorized.
 
