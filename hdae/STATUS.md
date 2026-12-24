@@ -1,5 +1,15 @@
 # Current checkpoint
 
+## Screensaver preview click dismissal
+- Owner requested click-to-exit preview instead of pointer movement.
+- Preview consumes a complete click; motion, wheel and keyboard input leave it
+  visible. The launch click release cannot close it; exit click cannot click through.
+- Focused preview regression and normal screensaver wake/lock tests pass in Rocky;
+  formatting/diff checks pass. No changes to normal idle screensaver behavior.
+- Source change only; existing running VM has not been restarted or redeployed.
+  Included by the next RPM/VM build. Bounded maintenance; no new gate or push.
+
+
 ## Clean RPM installation target
 - Owner requested `make qemu-rpm-test`, always rebuilding then installing into clean OS.
 - Builder uses disposable development VM; install uses a separate raw cloud-image
