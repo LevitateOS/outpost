@@ -5,9 +5,10 @@ Run from a clean committed checkout:
 ```
 make rpm       # native Linux build (Rocky Linux 10)
 make qemu-rpm  # isolated Rocky Linux 10 AArch64 guest, including on Apple Silicon
+make qemu-rpm-test # rebuild, then install in a separate clean Rocky VM
 ```
 
-Both targets create `outpost-*.src.rpm` and `outpost-*.ARCH.rpm` in the project
+`rpm` and `qemu-rpm` create `outpost-*.src.rpm` and `outpost-*.ARCH.rpm` in the project
 root. The single binary package includes the desktop, OLM, isolation helpers,
 wallpapers and bundled apps. RPMs and build directories are ignored by Git.
 Do not force-add them. Sources come from the committed Git tree; untracked or
@@ -58,3 +59,9 @@ credits and vendored dependency licenses remain in the source archive. Resolve
 project licensing before distributing a release.
 
 Run `make rpm-check` for staging, source inventory, mode and ignore-rule checks.
+
+`make qemu-rpm-test` accepts uncommitted edits, always rebuilds the source and
+binary RPMs, and installs in a separate raw-cloud-image VM. It does not reuse the
+build VM or the prepared desktop base for installation. See
+[QEMU laboratory](../tools/qemu/README.md#clean-rpm-installation) for review and
+headless startup verification.

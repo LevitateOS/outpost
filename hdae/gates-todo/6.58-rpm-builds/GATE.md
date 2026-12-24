@@ -111,3 +111,15 @@ ignored artifacts, stable identity, changed identity and index preservation.
 `make rpm-check`, harness checks and `git diff --check` pass. The RPM installation
 path is unchanged; no full VM rebuild was needed for this source-selection fix.
 Same branch and open review boundary; no push or PR.
+
+
+## Approved follow-up: always-clean RPM test target
+Owner requests `make qemu-rpm-test`: always build both RPMs, then install into a
+clean OS. Build the working-tree snapshot in a disposable builder, discard it,
+and boot a separate overlay directly on the verified original Rocky cloud image.
+Configure repositories and QEMU drivers only; let the RPM resolve all desktop
+runtime dependencies. Reuse one shared guest RPM installer, assert no developer
+base/source/compiler, reboot to the packaged greeter, and leave the GUI for review.
+A headless override authenticates/checks desktop readiness and shuts down.
+Contract/source/package checks pass; next: fresh end-to-end clean install run.
+Same branch and owner review boundary; no push or PR authorized.

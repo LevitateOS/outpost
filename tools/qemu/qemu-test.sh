@@ -1485,9 +1485,15 @@ run_rpm() {
     check_host
     require_command scp
     cd "$project_root"
-    git diff --quiet && git diff --cached --quiet ||
-        fail 'commit tracked changes before building RPM sources'
-    rpm_release="0.1.git$(git rev-parse --short=12 HEAD)"
+    if [ "$#" -eq 2 ]; then
+        source_snapshot=$1
+        rpm_release=$2
+    else
+        git diff --quiet && git diff --cached --quiet ||
+            fail 'commit tracked changes before building RPM sources'
+        source_snapshot=
+        rpm_release="0.1.git$(git rev-parse --short=12 HEAD)"
+    fi
     mkdir -p "$cache_dir" "$project_root/.cache/outpost-rpm"
     if nc -z 127.0.0.1 "$ssh_port" >/dev/null 2>&1; then
         fail "SSH port $ssh_port is already in use; choose OUTPOST_QEMU_SSH_PORT"
@@ -1503,7 +1509,11 @@ run_rpm() {
     make_cloud_init "outpost-rpm-$(date +%s)" "$run_dir/test-seed" "$run_dir/test-seed.iso"
     start_qemu headless "$run_dir/test.qcow2" "$run_dir/test-seed.iso" "$run_dir/serial.log"
     wait_for_ssh
-    git archive --format=tar --prefix=outpost-0.1.0/ HEAD > "$run_dir/source.tar"
+    if [ -n "$source_snapshot" ]; then
+        cp "$source_snapshot" "$run_dir/source.tar"
+    else
+        git archive --format=tar --prefix=outpost-0.1.0/ HEAD > "$run_dir/source.tar"
+    fi
     scp -i "$ssh_key" -P "$ssh_port" -o BatchMode=yes -o StrictHostKeyChecking=no \
         -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "$run_dir/source.tar" \
         "$ssh_user@127.0.0.1:/home/outpost/source.tar"
@@ -1524,6 +1534,73 @@ run_rpm() {
     wait_for_qemu_exit
     test_passed=true
     say 'source and binary RPMs are in the project root (not installed)'
+}
+
+run_clean_rpm_test() {
+    check_host
+    require_command scp
+    mkdir -p "$cache_dir" "$project_root/.cache/outpost-rpm"
+    snapshot="$project_root/.cache/outpost-rpm/clean-test-source.tar"
+    snapshot_release=$(sh "$project_root/tools/rpm/test-source.sh" "$project_root" "$snapshot")
+    say 'building fresh source and binary RPMs in the separate build VM'
+    # Subshell cleanup discards the builder before the clean install VM starts.
+    (run_rpm "$snapshot" "$snapshot_release")
+    rpm_release=$snapshot_release
+    binary_rpm="$project_root/outpost-0.1.0-$rpm_release.el10.aarch64.rpm"
+    test -f "$binary_rpm"
+    test -f "$project_root/outpost-0.1.0-$rpm_release.el10.src.rpm"
+    run_dir=$(mktemp -d "${TMPDIR:-/tmp}/outpost-qemu.XXXXXX")
+    trap cleanup 0
+    trap handle_interrupt HUP INT TERM
+    ensure_ssh_key
+    say 'creating clean install VM directly from the original Rocky cloud image'
+    qemu-img create -q -f qcow2 -F qcow2 -b "$cloud_image" "$run_dir/test.qcow2"
+    qemu-img resize -q "$run_dir/test.qcow2" "$guest_disk_size"
+    make_cloud_init "outpost-clean-rpm-$(date +%s)" "$run_dir/test-seed" "$run_dir/test-seed.iso"
+    qemu_mode=gui
+    if [ "${OUTPOST_QEMU_RPM_TEST_HEADLESS:-0}" = 1 ]; then qemu_mode=verify; fi
+    start_qemu "$qemu_mode" "$run_dir/test.qcow2" "$run_dir/test-seed.iso" "$run_dir/serial.log"
+    wait_for_ssh
+    # Repository configuration and QEMU kernel drivers only; DNF must resolve
+    # every desktop/runtime dependency from the RPM, not the development base.
+    ssh_guest 'set -e;
+        test ! -e /etc/outpost-qemu-base;
+        test ! -d /home/outpost/src;
+        for package in outpost cargo rust gcc; do
+            if rpm -q "$package" >/dev/null 2>&1; then exit 1; fi;
+        done;
+        sudo dnf -y install epel-release;
+        sudo crb enable;
+        sudo dnf -y install "kernel-modules-$(uname -r)";
+        printf "%s:%s\n" outpost outpost | sudo chpasswd'
+    scp -i "$ssh_key" -P "$ssh_port" -o BatchMode=yes -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "$binary_rpm" \
+        "$ssh_user@127.0.0.1:/home/outpost/outpost-test.rpm"
+    scp -i "$ssh_key" -P "$ssh_port" -o BatchMode=yes -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+        "$project_root/tools/qemu/install-test-rpm.sh" \
+        "$ssh_user@127.0.0.1:/home/outpost/install-test-rpm.sh"
+    ssh_guest "OUTPOST_RPM_RELEASE=$rpm_release sh /home/outpost/install-test-rpm.sh"
+    previous_boot_id=$(ssh_guest 'cat /proc/sys/kernel/random/boot_id')
+    ssh_guest 'sudo reboot' >/dev/null 2>&1 || true
+    wait_for_guest_reboot "$previous_boot_id"
+    wait_for_login_manager
+    say 'RPM installed in clean Rocky; Outpost greeter started automatically after reboot'
+    if [ "$qemu_mode" = verify ]; then
+        authenticate_test_user
+        wait_for_authenticated_outpost
+        wait_for_outpost
+        say 'clean RPM installation and authenticated desktop startup passed'
+        ssh_guest 'sudo poweroff' >/dev/null 2>&1 || true
+        wait_for_qemu_exit
+    else
+        say 'login: outpost / outpost; close the QEMU window to discard this clean VM'
+        qemu_exit_status=0
+        wait "$qemu_pid" || qemu_exit_status=$?
+        qemu_pid=
+        test "$qemu_exit_status" -eq 0 || fail "QEMU exited with status $qemu_exit_status"
+    fi
+    test_passed=true
 }
 
 run_security_test() {
@@ -1580,6 +1657,7 @@ run_security_test() {
 case "${1:-test}" in
     check) check_host ;;
     rpm) run_rpm ;;
+    rpm-test) run_clean_rpm_test ;;
     rpm-verify) run_test rpm-verify ;;
     redeploy) redeploy_running_vm ;;
     test) run_test review ;;
@@ -1588,5 +1666,5 @@ case "${1:-test}" in
     security-mls) run_security_test mls ;;
     security-stig) run_security_test stig ;;
     security-stig-gui) run_security_test stig_gui ;;
-    *) fail "usage: $0 [check|rpm|rpm-verify|redeploy|test|verify|security-targeted|security-mls|security-stig|security-stig-gui]" ;;
+    *) fail "usage: $0 [check|rpm|rpm-test|rpm-verify|redeploy|test|verify|security-targeted|security-mls|security-stig|security-stig-gui]" ;;
 esac

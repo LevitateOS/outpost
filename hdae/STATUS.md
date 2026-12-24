@@ -1,5 +1,15 @@
 # Current checkpoint
 
+## Clean RPM installation target
+- Owner requested `make qemu-rpm-test`, always rebuilding then installing into clean OS.
+- Builder uses disposable development VM; install uses a separate raw cloud-image
+  overlay, with only repository configuration and QEMU drivers before DNF install.
+- Shared installer retains package identity/ownership/scriptlet checks. GUI stays
+  open for review; headless override authenticates, verifies and shuts down.
+- Contract checks pass. Next: `OUTPOST_QEMU_RPM_TEST_HEADLESS=1 make qemu-rpm-test`.
+- Active gate 6.58; skill `.agents/skills/hdae-development/SKILL.md`, reload after shifts.
+- No push, PR or gate closure authorized.
+
 ## Working-tree RPM test inputs
 - Fixed owner-reported `qemu-test` refusal with uncommitted edits.
 - Test/redeploy snapshots working-tree contents through a temporary index and

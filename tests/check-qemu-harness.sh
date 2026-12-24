@@ -10,7 +10,7 @@ fail() {
 }
 
 for script in tools/qemu/qemu-test.sh tools/qemu/provision-base.sh \
-    tools/qemu/run-gate2.sh tools/qemu/run-gate4.sh \
+    tools/qemu/run-gate2.sh tools/qemu/run-gate4.sh tools/qemu/install-test-rpm.sh \
     tools/qemu/run-gate4-verify.sh tests/workspace-network-probe.sh \
     tests/workspace-share-probe.sh; do
     test -x "$script" || fail "$script is not executable"
@@ -69,20 +69,20 @@ grep -Fq './tests/check-architecture.sh' tools/qemu/run-gate4-verify.sh ||
     fail 'qemu-verify does not run the accepted architecture checks'
 grep -Fq './tests/check-runtime.sh' tools/qemu/run-gate4-verify.sh ||
     fail 'qemu-verify does not run the current runtime checks'
-grep -Fq 'sudo dnf -y install "$package"' tools/qemu/run-gate4.sh ||
+grep -Fq 'sudo dnf -y install "$package"' tools/qemu/install-test-rpm.sh ||
     fail 'guest does not install Outpost through DNF'
-grep -Fq 'sudo rpm -V --noconfig outpost' tools/qemu/run-gate4.sh ||
+grep -Fq 'sudo rpm -V --noconfig outpost' tools/qemu/install-test-rpm.sh ||
     fail 'guest does not verify installed RPM payloads'
-grep -Fq "rpm -qf --qf '%{NAME}'" tools/qemu/run-gate4.sh ||
+grep -Fq "rpm -qf --qf '%{NAME}'" tools/qemu/install-test-rpm.sh ||
     fail 'guest does not require RPM ownership of runtime files'
-grep -Fq 'RPM does not match the requested source snapshot' tools/qemu/run-gate4.sh ||
+grep -Fq 'RPM does not match the requested source snapshot' tools/qemu/install-test-rpm.sh ||
     fail 'guest accepts stale RPM sources'
 grep -Fq 'OUTPOST_RPM_SOURCE_TAR=/home/outpost/source.tar make rpm' tools/qemu/run-gate4.sh ||
     fail 'guest build does not use the shared RPM build path'
 if grep -Eq 'sudo install.*(target/release|outpost-compositor)|cargo build' tools/qemu/run-gate4.sh; then
     fail 'guest still installs an unpackaged build'
 fi
-grep -Fq 'outpost-login-manager.service' tools/qemu/run-gate4.sh ||
+grep -Fq 'outpost-login-manager.service' tools/qemu/install-test-rpm.sh ||
     fail 'guest does not install the sole Outpost service'
 grep -Fq 'RuntimeDirectoryPreserve=restart' \
     platform/login-manager/outpost-login-manager.service ||
@@ -130,7 +130,7 @@ grep -Fq 'if [ -e /run/outpost ]' \
 grep -Fq 'session    required     pam_systemd.so' \
     platform/login-manager/outpost.service ||
     fail 'OLM authenticated sessions are not registered with logind'
-grep -Fq 'rm -f /etc/systemd/system/outpost-session.service' tools/qemu/run-gate4.sh ||
+grep -Fq 'rm -f /etc/systemd/system/outpost-session.service' tools/qemu/install-test-rpm.sh ||
     fail 'guest does not remove the obsolete direct-session service'
 grep -Fq '/usr/local/bin/outpost-editor' tools/rpm/verify.sh ||
     fail 'RPM payload verification does not require the editor'
@@ -303,3 +303,11 @@ grep -Fq '.cache/outpost-qemu/' .gitignore ||
     fail 'generated QEMU data is not ignored'
 
 printf '%s\n' 'Outpost QEMU harness contract passed'
+
+grep -Fq './tools/qemu/qemu-test.sh rpm-test' Makefile || fail 'missing clean RPM test target'
+clean_path=$(sed -n '/^run_clean_rpm_test()/,/^}/p' tools/qemu/qemu-test.sh)
+printf '%s\n' "$clean_path" | grep -Fq '(run_rpm "$snapshot" "$snapshot_release")' || fail 'clean RPM test does not force a fresh build'
+printf '%s\n' "$clean_path" | grep -Fq -- '-b "$cloud_image"' || fail 'RPM install VM does not use the raw cloud image'
+if printf '%s\n' "$clean_path" | grep -Eq 'prepare_base|copy_and_install_rpm|builddep'; then
+    fail 'RPM install VM inherits development dependencies or builds from source'
+fi

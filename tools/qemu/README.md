@@ -1,5 +1,30 @@
 # Rocky Linux QEMU test laboratory
 
+## Clean RPM installation
+
+`make qemu-rpm-test` always builds source and binary RPMs from the current
+working-tree snapshot in a disposable build VM, then discards that VM. It boots
+a separate new overlay of the original, checksum-verified Rocky cloud image,
+enables the package repositories, installs QEMU kernel drivers, and installs the
+new binary RPM using DNF. No prepared desktop image, compiler, source checkout,
+or preinstalled desktop dependency set is used in the installation VM.
+
+The RPMs remain in the project root and are ignored. The installation VM reboots
+to verify the package-selected Outpost Login Manager, then remains open for review
+(login `outpost` / `outpost`). Closing QEMU discards the install overlay. Every
+invocation rebuilds both RPMs and starts from the clean cloud image again.
+
+For automated startup verification and shutdown:
+
+```sh
+OUTPOST_QEMU_RPM_TEST_HEADLESS=1 make qemu-rpm-test
+```
+
+This additionally authenticates and checks the live desktop before shutting down.
+The existing `qemu-test`/`qemu-rpm-verify` development workflows remain available.
+
+## Development VM
+
 `make qemu-test` is the current Gate 4 visual-review entry point. It:
 
 1. downloads and verifies the pinned Rocky Linux 10.3 AArch64 GenericCloud
