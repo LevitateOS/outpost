@@ -20,13 +20,21 @@ const fn viewing(body: usize) -> f64 {
         12.0
     }
 }
+// Include a moving sublight clearance arc before the fast transfer. Giant
+// planets need longer arcs to cover their larger physical viewing distances.
 const fn transit(i: usize) -> f64 {
     if i + 1 == BODIES.len() {
         0.0
-    } else if BODIES[i + 1] >= 8 {
-        10.0
-    } else {
+    } else if BODIES[i] == 9 {
         20.0
+    } else if BODIES[i] == 5 {
+        60.0
+    } else if BODIES[i] == 4 {
+        40.0
+    } else if BODIES[i + 1] >= 8 {
+        18.0
+    } else {
+        28.0
     }
 }
 const fn finale() -> f64 {
@@ -292,36 +300,67 @@ impl Plan {
             let entry = b.sub(a).unit();
             let local_a = a.sub(bodies[body].p).length();
             let local_b = b.sub(bodies[next].p).length();
-            let near_a = (local_a * 3.0).min(distance * 0.03);
+            let near_a = (local_a * 0.4).min(distance * 0.01);
             let near_b = (local_b * 30.0).min(distance * 0.03);
+            let cleared = if body == 9 {
+                a.add(exit.mul(near_a))
+            } else {
+                bodies[body]
+                    .p
+                    .add(b.sub(bodies[body].p).unit().mul(local_a * 1.6))
+            };
             let leg = transit(i);
             for (phase, f) in [
-                (0.05, 0.0),
-                (0.10, 0.08),
-                (0.20, 0.60),
-                (0.30, 0.95),
-                (0.40, 1.0),
-                (0.55, 1.0),
-                (0.70, 1.0),
+                (0.10, 0.0),
+                (0.20, 0.0),
+                (0.30, 0.0),
+                (0.38, 0.08),
+                (0.46, 0.60),
+                (0.55, 0.95),
+                (0.62, 1.0),
+                (0.75, 1.0),
                 (0.85, 1.0),
+                (0.93, 1.0),
             ] {
-                let p = if phase == 0.05 {
-                    a.add(exit.mul(near_a))
-                } else if phase >= 0.4 {
+                let p = if phase <= 0.30 {
+                    // Clear the foreground at encounter speed before the long
+                    // interplanetary acceleration can shrink it out of view.
+                    if body == 9 {
+                        a.add(exit.mul(near_a * phase / 0.30))
+                    } else {
+                        let center = bodies[body].p;
+                        let outbound = b.sub(center).unit();
+                        let radial = a
+                            .sub(center)
+                            .unit()
+                            .spherical_lerp(outbound, smooth(phase / 0.30));
+                        center.add(radial.mul(local_a * (1.0 + 0.6 * phase / 0.30)))
+                    }
+                } else if phase >= 0.62 {
                     let scale = match phase {
-                        0.4 => 1.0,
-                        0.55 => 0.15,
-                        0.7 => 0.025,
+                        0.62 => 1.0,
+                        0.75 => 0.15,
+                        0.85 => 0.025,
                         _ => 0.003,
                     };
                     b.sub(entry.mul(near_b * scale))
                 } else {
                     // A shallow arch supplies clearance and makes the ship's
                     // alignment with the ecliptic an intentional gradual change.
-                    a.lerp(b, f)
+                    cleared
+                        .lerp(b, f)
                         .add(V::new(0.0, 0.0, distance * 0.03 * (PI * f).sin()))
                 };
-                points.push((begin + duration + phase * leg, p));
+                let clock_phase = if body == 9 {
+                    if phase <= 0.30 {
+                        phase * 0.5
+                    } else {
+                        0.15 + (phase - 0.30) * (0.85 / 0.70)
+                    }
+                } else {
+                    phase
+                };
+                points.push((begin + duration + clock_phase * leg, p));
             }
         }
         let last = points.last().unwrap().1;
@@ -369,7 +408,7 @@ impl Plan {
                 let k = n as i64 + j;
                 let cycle = k.div_euclid(count as i64);
                 let index = k.rem_euclid(count as i64) as usize;
-                let w = (-0.5 * (j as f64 / 30.0).powi(2)).exp();
+                let w = (-0.5 * (j as f64 / 36.0).powi(2)).exp();
                 sum = sum.add(
                     angles[index]
                         .add(V::new(cycle as f64 * wrap, 0.0, 0.0))
@@ -500,7 +539,11 @@ mod tests {
         std::fs::create_dir_all(&output).unwrap();
         let image = cairo::ImageSurface::create(cairo::Format::ARgb32, 1280, 800).unwrap();
         let context = cairo::Context::new(&image).unwrap();
-        for t in [34.0, 82.0, 185.0, 222.0, 310.0, 446.0, 682.0, FINALE + 40.0] {
+        for t in [9, 0, 2, 8, 4, 5, 25]
+            .map(encounter_time)
+            .into_iter()
+            .chain([FINALE + 40.0])
+        {
             super::super::draw_solar(&context, 1280.0, 800.0, t).unwrap();
             let mut samples = Vec::new();
             for n in 0..30 {
@@ -652,14 +695,50 @@ mod tests {
         }
     }
     #[test]
-    fn departure_accelerates_early_and_resolved_approach_is_longer() {
+    fn warp_departures_wait_until_the_old_body_is_out_of_view() {
+        for day in DAYS
+            .into_iter()
+            .chain([2461398.5])
+            .chain((0..12).map(|n| 2461396.5 + n as f64 * 30.0))
+        {
+            let plan = Plan::build(day);
+            let bodies = solar_bodies_at(0.0, day);
+            for (i, body) in BODIES.iter().enumerate().take(BODIES.len() - 1) {
+                let end = start(i) + viewing(*body);
+                for n in 1..(transit(i) * 60.0) as usize {
+                    let t = end + n as f64 / 60.0;
+                    let speed = plan
+                        .path
+                        .at(t + 0.001)
+                        .sub(plan.path.at(t - 0.001))
+                        .length()
+                        / 0.002;
+                    let c = plan.camera(t);
+                    let to = bodies[*body].p.sub(c.eye);
+                    let limb = (bodies[*body].radius / to.length()).asin();
+                    let angle = c.forward.dot(to.unit()).clamp(-1.0, 1.0).acos();
+                    if angle - limb > 0.85 {
+                        break;
+                    }
+                    assert!(
+                        speed < super::super::LIGHT_KM_PER_SECOND / super::super::AU_KM,
+                        "warp with {body} visible at {t} end {end}, day {day}: angle {angle} limb {limb}, speed {speed}"
+                    );
+                }
+            }
+        }
+    }
+    #[test]
+    fn departure_clears_locally_then_accelerates_and_slows_on_approach() {
         let plan = Plan::build(DAYS[1]);
         for (i, body) in BODIES.iter().enumerate().take(BODIES.len() - 1) {
             let t = start(i) + viewing(*body);
             let duration = transit(i);
             let speed = |t| plan.path.at(t + 0.01).sub(plan.path.at(t - 0.01)).length() / 0.02;
-            assert!(speed(t + duration * 0.15) > speed(t) * 4.0);
-            assert!(speed(t + duration * 0.6) > speed(t + duration * 0.9) * 2.0);
+            if BODIES[i + 1] < 8 {
+                assert!(speed(t + duration * 0.40) > speed(t) * 4.0);
+            }
+            assert!(speed(t + duration * 0.7) > speed(t + duration * 0.9) * 2.0);
             assert!(speed(t + duration) > 0.0);
         }
     }
@@ -674,7 +753,7 @@ mod tests {
                     continue;
                 }
                 let departure = start(i) + viewing(BODIES[i]);
-                for n in 50..=100 {
+                for n in 65..=100 {
                     let t = departure + transit(i) * n as f64 / 100.0;
                     let cam = plan.camera(t);
                     let (x, y, _) = cam

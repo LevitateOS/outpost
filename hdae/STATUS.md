@@ -14,7 +14,10 @@
 - Owner found a reversing Sun departure in the clip. Fixed dated skim alignment
   toward Mercury; new departure regression, 48 host tests and strict Clippy pass.
   Corrected preview: .cache/outpost-rpm/solar-flight-review/sun-departure-corrected.mp4.
-- Next: owner reviews corrected departure; resolve VM restart question, rerun
+- Owner requested clearing the foreground before warp. Added moving sublight
+  clearance arcs, preserving the 20-second Sun transfer; 49 host tests pass.
+  Latest preview: .cache/outpost-rpm/solar-flight-review/clear-before-warp.mp4.
+- Next: owner reviews clearance timing; resolve VM restart question, rerun
   native checks and complete RPM deployment.
   No push authorized. Evidence and clip: .cache/outpost-rpm/solar-flight-review/.
 - Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.

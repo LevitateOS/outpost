@@ -89,3 +89,23 @@ strict host Clippy and formatting pass. Native Rocky rerun remains pending
 because the review VM is unavailable. Inspected frames show the Sun exiting
 left once as Mercury centers. Replacement 26-second, 30fps preview:
 `.cache/outpost-rpm/solar-flight-review/sun-departure-corrected.mp4`.
+
+## Clear the foreground before warp
+Owner requested sublight departure until the foreground body has passed out of
+view, so acceleration cannot make a visible planet abruptly disappear. The
+transfer now includes a moving local clearance arc before the fast leg; cruise
+starts from the end of that arc rather than cutting back toward its start.
+Sun departure retains its 20-second transfer with a short tangent clearance.
+Other transfers allow 28 seconds for planets, 18 for moons, 40 when departing
+Jupiter and 60 when departing Saturn, including the larger clearance arcs. The
+loop is now 976 seconds. This supersedes immediate-warp departure timing;
+encounters remain moving and do not gain stationary pauses.
+
+The new regression checks sublight speed until the old body's limb clears a
+conservative viewport cone, at 60 Hz across 16 epoch samples. Continuity,
+clearance, smooth attitude, Sun no-return, and arrival-framing tests pass.
+Host renderer suite: 49 passed, one manual probe ignored; strict Clippy passes.
+The manual timing probe now selects encounter times from the route instead of
+stale timestamps. Native VM validation/deployment remains pending the existing
+VM restart question. New preview:
+`.cache/outpost-rpm/solar-flight-review/clear-before-warp.mp4`.
