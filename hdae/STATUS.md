@@ -20,7 +20,10 @@
 - Owner requested a closer Sun skim showing curvature only. Changed solar
   framing to 1.08 radii with a horizon-facing view; host regressions pass.
   Latest preview: .cache/outpost-rpm/solar-flight-review/closer-solar-horizon.mp4.
-- Next: owner reviews the closer horizon; resolve VM restart question, rerun
+- Solar skim now looks along its orbital tangent with solar radial up.
+  Added actual-route export and top-view diagram with local insets.
+  50 host tests and strict Clippy pass; native horizon frame inspected.
+- Next: owner reviews the flight overview; resolve VM restart question, rerun
   native checks and complete RPM deployment.
   No push authorized. Evidence and clip: .cache/outpost-rpm/solar-flight-review/.
 - Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.

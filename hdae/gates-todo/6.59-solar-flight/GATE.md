@@ -121,3 +121,21 @@ clear sky above, in addition to the existing smoothness and warp-clearance check
 Host suite: 49 passed, one manual probe ignored; strict Clippy passes.
 Preview: `.cache/outpost-rpm/solar-flight-review/closer-solar-horizon.mp4`.
 VM validation and deployment remain pending; no push or gate closure.
+
+## Forward solar skim and path overview
+Owner confirmed forward travel over the solar horizon and requested a top view
+of the complete route. The solar gaze now follows its orbital tangent with a
+small downward pitch; radial solar up keeps the surface below the camera.
+The attitude smoothly blends into/out of this view. A regression verifies
+forward/velocity alignment and radial up across the skim on three epochs.
+
+Added an ignored coordinate-export probe using the actual dated Plan and camera
+samples. Run with OUTPOST_FLIGHT_OVERVIEW pointing to an output directory and
+filter export_flight_overview with --ignored. Exports path, camera directions,
+bodies, visit times and epoch. The diagram includes full-system, inner-system,
+Sun and Earth/Moon panels; vertical pullback motion is explicitly not visible
+in the top projection. Local output:
+`.cache/outpost-rpm/solar-flight-review/flight-path-overview.png` (also SVG).
+Host suite: 50 passed, two manual probes ignored; strict Clippy passed. Native
+frame confirms forward-facing horizon composition. VM validation/deployment
+still pending the restart question. No push or gate closure.

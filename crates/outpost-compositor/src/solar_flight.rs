@@ -411,7 +411,14 @@ impl Plan {
             }
             let pitch = forward.z.clamp(-1.0, 1.0).asin();
             // Gentle bank; no hard switch of 'up' near a pole.
-            let roll = 0.16 * (TAU * t / DURATION * 5.0).sin();
+            let bank = 0.16 * (TAU * t / DURATION * 5.0).sin();
+            let right = V::new(yaw.sin(), -yaw.cos(), 0.0);
+            let up = right.cross(forward).unit();
+            let outward = eye.sub(bodies[9].p).unit();
+            let solar_up = outward.sub(forward.mul(outward.dot(forward))).unit();
+            let solar_roll = solar_up.dot(right).atan2(solar_up.dot(up));
+            let skim_weight = smooth((t - 12.0) / 8.0) * (1.0 - smooth((t - 40.0) / 10.0));
+            let roll = bank + ((solar_roll - bank + PI).rem_euclid(TAU) - PI) * skim_weight;
             angles.push(V::new(yaw, pitch, roll));
         }
         let winding = (angles[count].x - angles[0].x) / TAU;
@@ -489,8 +496,13 @@ impl Plan {
         from.spherical_lerp(travel, smooth((t - turn) / (lead + 2.0)))
     }
     fn skim(sun: V) -> V {
-        let up = V::new(0.0, 0.0, 1.0).sub(sun.mul(sun.z)).unit();
-        sun.mul(1.22f64.cos()).add(up.mul(1.22f64.sin())).unit()
+        // Look along the positive orbital tangent, pitched toward the horizon.
+        // Solar radial 'up' is supplied by the attitude plan during the skim.
+        let forward = V::new(sun.y, -sun.x, 0.0).unit();
+        forward
+            .mul(0.32f64.cos())
+            .add(sun.mul(0.32f64.sin()))
+            .unit()
     }
     fn camera(&self, t: f64) -> Camera {
         let eye = self.path.at(t);
@@ -517,6 +529,71 @@ pub(super) fn camera(time: f64, day: f64) -> Camera {
 mod tests {
     use super::*;
     const DAYS: [f64; 3] = [2451545.0, 2461396.5, 2462502.5];
+    #[test]
+    fn solar_skim_looks_forward_along_the_flight_with_surface_below() {
+        for day in DAYS {
+            let plan = Plan::build(day);
+            for t in [26.0, 30.0, 34.0, 36.0] {
+                let c = plan.camera(t);
+                let velocity = plan.path.at(t + 0.01).sub(plan.path.at(t - 0.01)).unit();
+                assert!(c.forward.dot(velocity) > 0.88, "sideways solar skim at {t}");
+                assert!(
+                    c.up.dot(c.eye.unit()) > 0.85,
+                    "solar surface not below at {t}"
+                );
+            }
+        }
+    }
+    #[test]
+    #[ignore = "export dated route coordinates for flight-plan review"]
+    fn export_flight_overview() {
+        use std::io::Write;
+        let output = std::env::var("OUTPOST_FLIGHT_OVERVIEW").expect("output directory");
+        std::fs::create_dir_all(&output).unwrap();
+        let unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64();
+        let day = 2440587.5 + unix / 86400.0;
+        let bodies = solar_bodies_at(0.0, day);
+        let plan = Plan::build(day);
+        let mut route = std::fs::File::create(format!("{output}/route.csv")).unwrap();
+        writeln!(route, "t,x,y,z,forward_x,forward_y,forward_z").unwrap();
+        for n in 0..=(DURATION * 20.0) as usize {
+            let t = n as f64 / 20.0;
+            let c = plan.camera(t);
+            writeln!(
+                route,
+                "{t},{},{},{},{},{},{}",
+                c.eye.x, c.eye.y, c.eye.z, c.forward.x, c.forward.y, c.forward.z
+            )
+            .unwrap();
+        }
+        let mut catalog = std::fs::File::create(format!("{output}/bodies.csv")).unwrap();
+        writeln!(catalog, "id,name,x,y,z,radius").unwrap();
+        for (i, b) in bodies.iter().enumerate() {
+            writeln!(
+                catalog,
+                "{i},{},{},{},{},{}",
+                super::super::BODY_NAMES[i],
+                b.p.x,
+                b.p.y,
+                b.p.z,
+                b.radius
+            )
+            .unwrap();
+        }
+        let mut visits = std::fs::File::create(format!("{output}/visits.csv")).unwrap();
+        writeln!(visits, "id,start,end").unwrap();
+        for (i, b) in BODIES.iter().enumerate() {
+            writeln!(visits, "{b},{},{}", start(i), start(i) + viewing(*b)).unwrap();
+        }
+        std::fs::write(
+            format!("{output}/epoch.txt"),
+            format!("{unix}\n{FINALE}\n{DURATION}\n"),
+        )
+        .unwrap();
+    }
     #[test]
     fn solar_departure_does_not_double_back_or_reveal_the_sun_again() {
         for day in DAYS.into_iter().chain([2461398.5]) {
