@@ -347,3 +347,18 @@ no push, PR update or closure performed.
   rotating the camera changes the sky. Targeted host release test passes.
 - No runtime change or redeployment. Warp bending/peripheral flow still produce
   artistic motion; clarify which motion the owner observes before changing them.
+
+## Forward-facing Sun departure
+Owner approved blending the turn into the final solar arc after the departure
+read as sideways sliding. The former camera was 73 degrees off its velocity
+six seconds before departure in the J2000 regression. Begin the solar gaze
+transition 32 seconds before departure, blend onto the actual path tangent over
+24 seconds, then gently capture Mercury's bearing on the straight leg. Other
+encounters, route geometry, timing, and starfield effects remain unchanged.
+
+New regression samples the final six orbital seconds and first two transfer
+seconds at 60 Hz across three dates: forward direction stays within eight
+degrees of velocity. This fails before the change and passes afterward. Full
+host source-import renderer suite: 60 passed, two ignored; strict all-target
+Clippy passes. Logs: /private/tmp/solar-forward-{before,tests,clippy}.log.
+Motion preview remains in progress; no new VM RPM installed or push performed.

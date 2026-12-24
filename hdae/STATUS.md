@@ -1,12 +1,12 @@
 # Current checkpoint
 
-## Starfield translation check
-- Pixel regression confirms camera translation alone leaves the distant sky
-  identical, with and without a fixed warp bend; rotation changes it as expected.
-- No runtime change. Existing speed-dependent warp bending and peripheral flow
-  remain. Await clarification whether the observed motion is at warp edges or
-  during orbital camera turning before altering the approved effects.
-- Targeted host release test passes; active gate and VM build remain below.
+## Forward-facing Sun departure preview
+- Active gate 6.59 on hdae/solar-flight; owner approved earlier tangent-facing
+  camera departure. Code and new regression implemented.
+- Host suite: 60 passed, two ignored; strict all-target Clippy passes.
+- Next: inspect 30 fps native-renderer preview covering tour seconds 72–120.
+- VM still has RPM 9994fd6e6f70; no new deployment or push.
+- Skill: .agents/skills/hdae-development/SKILL.md; reload after context shift.
 
 ## Corrected solar tour running for review
 - Active gate: gates-todo/6.59-solar-flight/GATE.md; branch hdae/solar-flight.
