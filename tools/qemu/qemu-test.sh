@@ -1450,6 +1450,51 @@ run_test() {
     qemu_pid=
 }
 
+run_rpm() {
+    check_host
+    require_command scp
+    cd "$project_root"
+    git diff --quiet && git diff --cached --quiet ||
+        fail 'commit tracked changes before building RPM sources'
+    rpm_release="0.1.git$(git rev-parse --short=12 HEAD)"
+    mkdir -p "$cache_dir" "$project_root/.cache/outpost-rpm"
+    if nc -z 127.0.0.1 "$ssh_port" >/dev/null 2>&1; then
+        fail "SSH port $ssh_port is already in use; choose OUTPOST_QEMU_SSH_PORT"
+    fi
+    run_dir=$(mktemp -d "${TMPDIR:-/tmp}/outpost-qemu.XXXXXX")
+    trap cleanup 0
+    trap handle_interrupt HUP INT TERM
+    ensure_ssh_key
+    download_cloud_image
+    prepare_base
+    qemu-img create -q -f qcow2 -F qcow2 -b "$prepared_image" "$run_dir/test.qcow2"
+    qemu-img resize -q "$run_dir/test.qcow2" "$guest_disk_size"
+    make_cloud_init "outpost-rpm-$(date +%s)" "$run_dir/test-seed" "$run_dir/test-seed.iso"
+    start_qemu headless "$run_dir/test.qcow2" "$run_dir/test-seed.iso" "$run_dir/serial.log"
+    wait_for_ssh
+    git archive --format=tar --prefix=outpost-0.1.0/ HEAD > "$run_dir/source.tar"
+    scp -i "$ssh_key" -P "$ssh_port" -o BatchMode=yes -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "$run_dir/source.tar" \
+        "$ssh_user@127.0.0.1:/home/outpost/source.tar"
+    ssh_guest 'set -e; mkdir -p /home/outpost/rpm-source; tar -xf /home/outpost/source.tar -C /home/outpost/rpm-source;
+        sudo dnf -y install rpm-build dnf-plugins-core;
+        sudo dnf -y builddep /home/outpost/rpm-source/outpost-0.1.0/packaging/outpost.spec'
+    # The native target is the sole packaging implementation; QEMU supplies Linux.
+    ssh_guest "set -e; . /home/outpost/.cargo/env; cd /home/outpost/rpm-source/outpost-0.1.0;
+        OUTPOST_RPM_SOURCE_TAR=/home/outpost/source.tar OUTPOST_RPM_RELEASE=$rpm_release make rpm" \
+        > "$project_root/.cache/outpost-rpm/qemu-build.log" 2>&1 || {
+            tail -60 "$project_root/.cache/outpost-rpm/qemu-build.log"
+            fail 'RPM build failed; see .cache/outpost-rpm/qemu-build.log'
+        }
+    scp -i "$ssh_key" -P "$ssh_port" -o BatchMode=yes -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+        "$ssh_user@127.0.0.1:/home/outpost/rpm-source/outpost-0.1.0/*.rpm" "$project_root/"
+    ssh_guest 'sudo poweroff' >/dev/null 2>&1 || true
+    wait_for_qemu_exit
+    test_passed=true
+    say 'source and binary RPMs are in the project root (not installed)'
+}
+
 run_security_test() {
     security_profile=$1
     ssh_key="$cache_dir/outpost-qemu-rsa"
@@ -1503,6 +1548,7 @@ run_security_test() {
 
 case "${1:-test}" in
     check) check_host ;;
+    rpm) run_rpm ;;
     redeploy) redeploy_running_vm ;;
     test) run_test review ;;
     verify) run_test verify ;;
@@ -1510,5 +1556,5 @@ case "${1:-test}" in
     security-mls) run_security_test mls ;;
     security-stig) run_security_test stig ;;
     security-stig-gui) run_security_test stig_gui ;;
-    *) fail "usage: $0 [check|redeploy|test|verify|security-targeted|security-mls|security-stig|security-stig-gui]" ;;
+    *) fail "usage: $0 [check|rpm|redeploy|test|verify|security-targeted|security-mls|security-stig|security-stig-gui]" ;;
 esac

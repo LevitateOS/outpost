@@ -33,9 +33,11 @@ make -s -C "$module_build_dir" -f /usr/share/selinux/devel/Makefile \
     outpost_login_manager.pp
 semodule -i "$module_build_dir/outpost_login_manager.pp"
 install -d -m 0755 /usr/share/outpost/selinux
-install -m 0644 "$source_dir/outpost_login_manager.te" \
-    "$source_dir/outpost_login_manager.if" \
-    "$module_build_dir/outpost_login_manager.pp" /usr/share/outpost/selinux/
+if [ "$source_dir" != /usr/share/outpost/selinux ]; then
+    install -m 0644 "$source_dir/outpost_login_manager.te" \
+        "$source_dir/outpost_login_manager.if" /usr/share/outpost/selinux/
+fi
+install -m 0644 "$module_build_dir/outpost_login_manager.pp" /usr/share/outpost/selinux/
 
 apply_context() {
     type=$1

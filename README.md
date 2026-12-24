@@ -73,3 +73,10 @@ configuration.
 
 Implementation may begin only after the relevant gate is approved. A gate that
 passes automated checks remains open until its recorded review boundary is met.
+
+## RPM builds
+
+Use `make rpm` on Rocky Linux or `make qemu-rpm` for an isolated Rocky QEMU
+build. Both write source and binary RPMs to the project root; generated RPMs
+and build directories are ignored. See [packaging/README.md](packaging/README.md)
+for prerequisites, source snapshots and rebuild instructions.

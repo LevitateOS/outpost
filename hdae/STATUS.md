@@ -1,5 +1,12 @@
 # Current checkpoint
 
+## RPM build targets
+- Owner approved one complete RPM on `build/rpms`, based on merged PR #22.
+- Active gate: `hdae/gates-todo/6.58-rpm-builds/GATE.md`.
+- Build both artifact types natively and through QEMU; root outputs and build
+  trees ignored. Implementation and real build validation in progress.
+- No push, publication, installation or gate closure authorized.
+
 ## Solar viewing polish for PR #22
 - Owner authorized shadow antialiasing, same-direction departure turns and
   daylight preference, followed by push to the open PR.

@@ -1,0 +1,43 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+fail() { printf 'outpost-rpm: %s\n' "$*" >&2; exit 1; }
+[ "$(uname -s)" = Linux ] || fail 'make rpm requires Linux; use make qemu-rpm on macOS'
+for cmd in cargo rustc rpmbuild tar gzip; do
+    command -v "$cmd" >/dev/null || fail "missing $cmd (see packaging/README.md)"
+done
+version=0.1.0
+if [ -z "${OUTPOST_RPM_SOURCE_TAR:-}" ]; then
+    cd "$root"
+    git diff --quiet && git diff --cached --quiet || fail 'commit tracked changes before building RPM sources'
+    release="0.1.git$(git rev-parse --short=12 HEAD)"
+else
+    release=${OUTPOST_RPM_RELEASE:?source archive requires OUTPOST_RPM_RELEASE}
+fi
+case "$release" in *[!a-zA-Z0-9._]*|'') fail 'invalid RPM release' ;; esac
+mkdir -p "$root/.cache/outpost-rpm"
+work=$(mktemp -d "$root/.cache/outpost-rpm/build.XXXXXX")
+mkdir -p "$work/SOURCES" "$work/SPECS" "$work/stage"
+if [ -n "${OUTPOST_RPM_SOURCE_TAR:-}" ]; then
+    tar -xf "$OUTPOST_RPM_SOURCE_TAR" -C "$work/stage"
+else
+    git archive --format=tar --prefix="outpost-$version/" HEAD > "$work/source.tar"
+    tar -xf "$work/source.tar" -C "$work/stage"
+fi
+cd "$work/stage/outpost-$version"
+# Vendor all independently locked products into one source RPM. No dependency
+# resolution or network is needed when rebuilding that SRPM.
+set --
+while IFS= read -r manifest; do
+    set -- "$@" --sync "$manifest"
+done < tools/rpm/manifests
+mkdir -p .cargo
+cargo vendor --locked --versioned-dirs --manifest-path crates/outpost-compositor/Cargo.toml "$@" vendor > .cargo/config.toml
+cp packaging/outpost.spec "$work/SPECS/"
+tar -C "$work/stage" -czf "$work/SOURCES/outpost-$version.tar.gz" "outpost-$version"
+cd "$root"
+rpmbuild -ba --define "_topdir $work" --define "outpost_release $release" "$work/SPECS/outpost.spec"
+# Copy only this successful invocation's artifacts, never stale RPMs.
+find "$work/RPMS" "$work/SRPMS" -type f -name '*.rpm' -exec cp -f {} "$root/" \;
+printf 'outpost-rpm: source and binary RPMs copied to %s\n' "$root"
+printf 'outpost-rpm: retained build directory %s\n' "$work"

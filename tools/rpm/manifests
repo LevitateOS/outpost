@@ -1,0 +1,10 @@
+crates/outpost-compositor/Cargo.toml
+crates/outpost-shell/Cargo.toml
+crates/outpost-platform/Cargo.toml
+crates/outpost-workspace/Cargo.toml
+crates/outpost-login-manager/Cargo.toml
+crates/outpost-greeter/Cargo.toml
+applications/editor/Cargo.toml
+applications/minesweeper/Cargo.toml
+applications/pinball/Cargo.toml
+applications/solitaire/Cargo.toml

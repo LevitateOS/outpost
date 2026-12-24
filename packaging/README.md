@@ -1,0 +1,54 @@
+# Building Outpost RPMs
+
+Run from a clean committed checkout:
+
+```
+make rpm       # native Linux build (Rocky Linux 10)
+make qemu-rpm  # isolated Rocky Linux 10 AArch64 guest, including on Apple Silicon
+```
+
+Both targets create `outpost-*.src.rpm` and `outpost-*.ARCH.rpm` in the project
+root. The single binary package includes the desktop, OLM, isolation helpers,
+wallpapers and bundled apps. RPMs and build directories are ignored by Git.
+Do not force-add them. Sources come from the committed Git tree; untracked or
+uncommitted work is not silently packaged. The release includes the commit ID.
+
+Native prerequisites:
+
+```
+sudo dnf install rpm-build dnf-plugins-core
+sudo dnf builddep packaging/outpost.spec
+make rpm
+```
+
+Enable Rocky CRB and EPEL as needed for the existing desktop dependencies.
+Cargo and Rust must support the locked dependencies (currently the prepared
+QEMU base uses upstream stable Rust). Source preparation downloads and vendors
+all locked Cargo dependencies. The SRPM includes those sources and can be rebuilt
+without Cargo network access using `rpmbuild --rebuild outpost-*.src.rpm` after
+installing its build dependencies. Native builds do not run sudo themselves.
+
+`make qemu-rpm` uses the existing verified Rocky image/prepared-base cache and
+an ephemeral headless overlay. It installs RPM build prerequisites only in the
+guest, invokes the same `make rpm`, retrieves both RPMs, and discards the overlay.
+It does not install Outpost or start a desktop. Host prerequisites and overrides
+are described in `tools/qemu/README.md`. A running review VM is not reused;
+choose another `OUTPOST_QEMU_SSH_PORT` if needed. The build log remains at
+`.cache/outpost-rpm/qemu-build.log`. Native staging remains under
+`.cache/outpost-rpm/build.*`; remove those directories manually when no build
+is running. Nothing under the live system root is touched during staging.
+
+The package retains the current `/usr/local/bin` and `/usr/local/sbin` runtime
+contracts; moving those paths is separate work. The systemd unit is installed
+under `/usr/lib/systemd/system`. Administrator configuration is marked
+`%config(noreplace)`. Installation creates the greeter account and applies the
+existing SELinux policy, but does not enable the service, disable another display
+manager, or change the default boot target. RPMs are unsigned local development
+artifacts, not a release or repository publication.
+
+There is no project-wide LICENSE file yet. The spec uses
+`LicenseRef-Unspecified` rather than inventing a license grant. Bundled imagery
+credits and vendored dependency licenses remain in the source archive. Resolve
+project licensing before distributing a release.
+
+Run `make rpm-check` for staging, source inventory, mode and ignore-rule checks.

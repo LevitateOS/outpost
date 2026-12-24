@@ -1,3 +1,9 @@
 /target/
 **/target/
 /.cache/outpost-qemu/
+
+# RPM artifacts and staging trees are local-only.
+*.rpm
+/.cache/outpost-rpm/
+/rpmbuild/
+/build/
