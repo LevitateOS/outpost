@@ -1,5 +1,14 @@
 # Current checkpoint
 
+## Continuous solar flight
+- PR #23 merge verified at 5dce788. Dedicated branch: hdae/solar-flight.
+- Active gate: gates-todo/6.59-solar-flight/GATE.md. Approved scope is continuous
+  Sun skim, daylight planet encounters, moving moon flybys and smooth rolls.
+- Next: implement unified path and deterministic continuity/clearance checks,
+  then native visual validation and owner review. No push authorized.
+- Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+
 ## RPM PR submitted
 - Owner authorized submitting `build/rpms`; PR #23 targets `main`:
   https://github.com/gmkurtzer/outpost/pull/23
