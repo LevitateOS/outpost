@@ -1,5 +1,15 @@
 # Current checkpoint
 
+## Shared tangent course update
+- Active gate: gates-todo/6.59-solar-flight/GATE.md; branch hdae/solar-flight.
+- Latest owner direction: choose arrival/departure tangent sides together to
+  favor the lit face, allowing longer viewing arcs, with straight transfers.
+- Implemented coupled route selection and exact common-tangent connections.
+  Host release suite: 55 passed, two ignored; strict Clippy passes. Native
+  approach frames and actual-route diagram inspected. Current longer viewing slots make a provisional 36:30 loop.
+- Next: owner review of selected-tangents-earth-moon preview and timing. Rocky deployment remains pending; no push.
+- Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 ## Continuous solar flight
 - PR #23 merge verified at 5dce788. Dedicated branch: hdae/solar-flight.
 - Active gate: gates-todo/6.59-solar-flight/GATE.md. Approved scope is continuous

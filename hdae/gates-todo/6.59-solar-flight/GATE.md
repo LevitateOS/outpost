@@ -200,3 +200,37 @@ warp. Owner visual acceptance remains required. Current previews:
 `.cache/outpost-rpm/solar-flight-review/planned-earth-moon.mp4` (44 seconds) and
 `planned-sun-mercury.mp4` (38 seconds). Rocky rerun/deployment remains pending
 the unanswered VM restart question. No gate closure or push authorized.
+
+## Shared tangent course correction
+Owner rejected the S-shaped connecting flight and requested literal common
+tangents. Owner then approved longer lit-side viewing arcs and explicitly
+requested choosing tangent sides jointly to favor the illuminated face and the
+next departure. The planner now evaluates both tangent sides across the route,
+chooses the coupled arrival/departure arcs, and moves only along the straight
+common tangent between bodies. Acceleration changes distance along that line.
+Obstacle clearance moves tangent corridors outward instead of bending transfers.
+
+Added a 60 Hz regression verifying exact straightness, tangent orthogonality,
+and monotone progress on every transfer at three epochs. Retained daylight,
+clearance, braking, framing, and smooth-camera bounds. Longer viewing slots
+(88 seconds per planet, 80 per moon) replace the earlier 12-second moon budget
+under the owner's longer-orbit decision. These remain moving passes, not stops.
+The total loop is currently 2190 seconds (36:30); timing remains provisional
+for visual review. The final pullback retains its departure heading rather than
+rapidly tracking Triton as it recedes.
+
+Host release suite: 55 passed, two manual probes ignored; log
+`/private/tmp/common-complete-tests.log`. Native review clip being generated:
+`.cache/outpost-rpm/solar-flight-review/selected-tangents-earth-moon.mp4`.
+Actual route exported to the existing flight-path-overview PNG/SVG.
+VM installation and Rocky rerun remain unperformed pending the earlier restart
+question. No push or gate closure authorized. Next: inspect rendered motion,
+finish lint verification, commit signed correction, and obtain owner review.
+
+Final local verification: strict host Clippy and formatting pass. Rendered and
+encoded the 34-second native Earth/Moon approach (tour seconds 380–414);
+inspected sampled departure/arrival frames and the actual top-view route. The
+transfer is straight and the Moon remains framed at arrival. This short clip
+does not cover the entire longer lunar orbit; full motion acceptance remains
+with the owner. No VM installation is claimed. Next: owner review of geometry
+and provisional timing, then Rocky validation when the VM is available.
