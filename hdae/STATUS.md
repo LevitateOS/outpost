@@ -1,5 +1,12 @@
 # Current checkpoint
 
+## PR delivery
+- Owner authorizes committing all work, pushing fix/login-settings-polish and
+  opening a PR against main. Merge is not authorized.
+- Runtime changes are committed and installed in the review VM; latest RPM
+  6ca1076bb543 verified clean. PR submission is the next action.
+- Gate 6.591 remains open for review. Finder metadata is ignored.
+
 ## Files theme polish
 - Owner requests Workspace-matched Files colors on the existing branch/gate.
 - Inner GTK listview, fields and Places selection now use shared palette tokens.

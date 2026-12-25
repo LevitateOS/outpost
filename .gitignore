@@ -7,3 +7,6 @@
 /.cache/outpost-rpm/
 /rpmbuild/
 /build/
+
+# macOS Finder metadata.
+.DS_Store
