@@ -2017,7 +2017,7 @@ fn window_border_elements(
                 &buffer,
                 physical.loc,
                 1.0,
-                scale as f32,
+                1.0,
                 Kind::Unspecified,
             )
         })
@@ -2039,7 +2039,7 @@ fn snap_preview_border_elements(
                 &buffer,
                 physical.loc,
                 1.0,
-                scale as f32,
+                1.0,
                 Kind::Unspecified,
             )
         })
@@ -2057,7 +2057,7 @@ fn solid_color_rect_element(
         &buffer,
         physical.loc,
         1.0,
-        scale as f32,
+        1.0,
         Kind::Unspecified,
     )
 }
