@@ -1,5 +1,96 @@
 # Current checkpoint
 
+## PR delivery
+- Owner authorizes committing all work, pushing fix/login-settings-polish and
+  opening a PR against main. Merge is not authorized.
+- Runtime changes are committed and installed in the review VM; latest RPM
+  6ca1076bb543 verified clean. PR #25 is open:
+  https://github.com/gmkurtzer/outpost/pull/25
+- Gate 6.591 remains open for review. Finder metadata is ignored.
+
+## Files theme polish
+- Owner requests Workspace-matched Files colors on the existing branch/gate.
+- Inner GTK listview, fields and Places selection now use shared palette tokens.
+- Tokens 30 pass; Shell 50 pass/1 ignored; token strict Clippy passes.
+- RPM 6ca1076bb543 installed and verified; rpm -V clean, login manager active.
+- Next: owner visual review. No push/merge.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload required.
+
+## Sidebar and title editor repair
+- Owner reports missing sidebar and unusable name selection. Same gate 6.591
+  and fix/login-settings-polish branch.
+- Live logs show new shell activated an older session GTK instance and exited;
+  compositor had no shell recovery. NON_UNIQUE shells/settings and bounded
+  shell restart added. Title caret/selection added in existing rendering path.
+- Commit 9c92ef7 deployed as matching RPM; rpm -V clean. Rocky compositor
+  208 passed/4 ignored; Shell 50 passed/1 ignored; strict lint passes.
+- Live recovery verified: terminating shell 450820 caused automatic replacement
+  450933 and mapped rail/empty surfaces within 0.4 s of detection. Compositor
+  450760 and authenticated session remained running.
+- Next: owner reviews title selection and sidebar interaction. No Git push/merge.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload required.
+
+## Random screensaver settings
+- Owner requested Random with per-scene checkboxes; confirmed one choice per
+  idle activation. Same gate 6.591 and fix/login-settings-polish branch.
+- Random mode/pool persist, manual mode retained, preview samples pool, active
+  run retains its chosen scene. Administrator allowlists remain enforced.
+- Host Shell 50 passed/1 ignored; strict Clippy passes. Rocky screensaver
+  suite and strict all-target compositor Clippy pass.
+- Owner requested deployment. RPM 3e5162a93b85 installed and verified; rpm -V
+  clean, login manager restarted and active, greeter running. Includes Random
+  and lock-screen Settings removal. Next: owner native review. No Git push/merge.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload required.
+
+## Lock-screen Settings repair
+- Active gate 6.591, branch fix/login-settings-polish. Owner authorizes repair
+  and restart of the frozen review session.
+- Modal popup placement was missing; repair uses existing scene/input path.
+- Core 20 tests, Rocky compositor 203 tests (4 ignored), strict Clippy pass.
+- Fix 57ad674 installed as RPM 57ad674a1609; rpm -V clean. Login manager
+  restarted and active. This deployment includes the settings ownership audit.
+- Follow-up: owner requests no Settings on lock screen. Removed in source;
+  login settings retained. Strict greeter Clippy passes; known catalog-index
+  test still fails (3 others pass). Removal not yet installed. No push/merge.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload required.
+
+## Settings ownership audit checkpoint
+- Owner requested a full Workspace/global settings audit and explicitly chose
+  independent Workspace theme and application appearance.
+- Active gate remains 6.591 on fix/login-settings-polish; no push or merge.
+- Ownership matrix: docs/SETTINGS-SCOPE.md. Global pages moved out of Workspace
+  navigation; search routes to Overview. Scoped appearance persistence, launch
+  values, shell refresh and private GTK stylesheets implemented.
+- Host Shell: 50 passed, 1 native-display test ignored; strict Clippy passes.
+  Tokens: 29 passed. Workspace supervisor is Linux-only; validate in Rocky.
+- Rocky: compositor 203 passed/4 ignored; Shell 50 passed/1 ignored; Workspace
+  33 library, 17 supervisor and 1 compatibility tests passed. Strict all-target
+  Clippy passed for all three. Logs /tmp/scope-outpost-*.log. Formatting passed.
+- Audit changes are now installed with lock-popup fix 57ad674.
+- Next: review audit findings and perform native interaction review.
+  No biometric feature added; no publication authorized.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
+
+## Overview control fixes
+- Active gate: gates-todo/6.591-overview-controls/GATE.md (partial; native VM
+  interaction and owner visual review pending).
+- Branch fix/login-settings-polish. Native GTK replacement committed in 92dbe2d;
+  final focus guards preserve lock-screen focus during Settings lifecycle events.
+- Overview Settings reuses Workspace navigation, widgets, theme and background
+  helpers in a centered native GTK dialog. Image-heavy pages load lazily and
+  scene thumbnails render outside the compositor. Old Cairo settings removed.
+- Host Shell: 49 passed, 1 ignored; Rocky compositor: 202 passed, 4 ignored.
+  Strict all-target Clippy and formatting passed. Native widget screenshot test
+  could not run from SSH (correct client attribution rejection) or macOS test
+  worker (GTK main-thread requirement). QEMU is unavailable to the CUA tool.
+- Final RPM 6ad8fa452627 installed and verified successfully; login manager
+  restarted to greeter. Log: .cache/outpost-rpm/overview-review/native-final-redeploy.log.
+  All six isolated scene thumbnails generated successfully at320x180.
+- Next: owner signs in and reviews shared native
+  controls, dropdowns, dismissal and responsiveness. No push, PR or merge.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload skill, required
+  references and checkpoint after context shifts.
+
 ## Solar flight accepted
 - Owner accepted final visual review and authorized PR submission and merge.
 - Gate: gates-done/6.59-solar-flight/GATE.md. Branch: hdae/solar-flight.

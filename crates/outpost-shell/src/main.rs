@@ -28,6 +28,7 @@ use outpost_tokens::{Appearance, RAIL_WIDTH};
 use system_status::{BatteryState, parse_audio_state, parse_network_state, read_battery_state};
 
 mod file_client;
+mod system_settings;
 mod system_status;
 mod ui;
 mod workflows;
@@ -62,30 +63,9 @@ const MAX_BACKGROUND_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_BACKGROUND_PIXELS: i64 = 40_000_000;
 const MAX_BACKGROUND_WIDTH: i32 = 3840;
 const MAX_BACKGROUND_HEIGHT: i32 = 2160;
-const SETTINGS_NAVIGATION: [(&str, &str, &str); 12] = [
-    ("outpost-about-symbolic", "About", "about"),
+const SETTINGS_NAVIGATION: [(&str, &str, &str); 3] = [
     ("outpost-display-symbolic", "Appearance", "appearance"),
-    ("outpost-audio-symbolic", "Audio", "audio"),
-    ("outpost-network-symbolic", "Network", "network"),
-    ("outpost-time-symbolic", "Date & Time", "date-time"),
-    ("outpost-keyboard-symbolic", "Keyboard & Input", "input"),
-    ("outpost-battery-symbolic", "Power", "power"),
     ("outpost-workspace-symbolic", "Workspace", "workspace"),
-    (
-        "outpost-notifications-symbolic",
-        "Notifications",
-        "notifications",
-    ),
-    (
-        "outpost-accessibility-symbolic",
-        "Accessibility",
-        "accessibility",
-    ),
-    (
-        "outpost-applications-symbolic",
-        "Applications",
-        "applications",
-    ),
     ("outpost-privacy-symbolic", "Privacy", "privacy"),
 ];
 type SettingsSelector = Rc<dyn Fn(&str)>;
@@ -283,9 +263,22 @@ fn main() -> glib::ExitCode {
     if argument.as_deref() == Some("--background-import=overview") {
         return run_overview_background_importer();
     }
+    if argument.as_deref() == Some("--system-settings") {
+        let app = Application::builder()
+            .application_id("org.resf.outpost.SystemSettings")
+            .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.connect_activate(|app| build_ui(app, 0));
+        return app.run_with_args(&["outpost-shell"]);
+    }
     let workspace = workspace_argument(argument.as_deref());
     let app_id = format!("org.resf.outpost.Shell.Workspace{workspace}");
-    let application = Application::builder().application_id(app_id).build();
+    // These surfaces belong to the spawning compositor, never another
+    // session's D-Bus application with the same Workspace number.
+    let application = Application::builder()
+        .application_id(app_id)
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
     application.connect_activate(move |application| build_ui(application, workspace));
     let _notification_owner = (workspace == 1).then(own_notification_service);
     application.run_with_args(&["outpost-shell"])
@@ -525,7 +518,11 @@ fn build_ui(application: &Application, workspace: usize) {
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
-    watch_shell_appearance(&settings, &provider, Rc::clone(&workspace_tint));
+    watch_shell_appearance(workspace, &settings, &provider, Rc::clone(&workspace_tint));
+    if workspace == 0 {
+        system_settings::present(application);
+        return;
+    }
     watch_workspace_tint(workspace, &settings, &provider, workspace_tint);
 
     let window = ApplicationWindow::builder()
@@ -895,85 +892,104 @@ fn apply_shell_appearance(
     ));
 }
 
-fn selected_customization(
-    desktop: &gtk::gio::Settings,
-) -> (outpost_tokens::Theme, outpost_tokens::Accent) {
-    outpost_tokens::parse_gtk_theme_name(desktop.string("gtk-theme").as_str())
-        .map(|(_, theme, accent)| (theme, accent))
-        .unwrap_or_default()
+fn scoped_preference(contents: &str, workspace: usize, field: &str) -> Option<String> {
+    let key = format!("workspace.{workspace}.{field}");
+    let value = |key: &str| {
+        contents
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .filter(|(name, _)| name.trim() == key)
+            .map(|(_, value)| value.trim().to_owned())
+            .next_back()
+    };
+    if workspace > 0 {
+        value(&key).or_else(|| value(field))
+    } else {
+        value(field)
+    }
+}
+
+fn shell_customization(
+    workspace: usize,
+) -> (Appearance, outpost_tokens::Theme, outpost_tokens::Accent) {
+    let contents = fs::read_to_string(preferences_path()).unwrap_or_default();
+    let value = |field: &str, variable: &str| {
+        scoped_preference(&contents, workspace, field)
+            .or_else(|| env::var(variable).ok())
+            .unwrap_or_default()
+    };
+    (
+        appearance_from_label(&value("appearance", "OUTPOST_APPEARANCE")),
+        outpost_tokens::Theme::parse(&value("theme", "OUTPOST_THEME")).unwrap_or_default(),
+        outpost_tokens::Accent::parse(&value("accent", "OUTPOST_ACCENT")).unwrap_or_default(),
+    )
+}
+
+fn scoped_palette_tint(
+    workspace: usize,
+    tint: Option<outpost_tokens::WorkspaceTint>,
+) -> Option<outpost_tokens::WorkspaceTint> {
+    let contents = fs::read_to_string(preferences_path()).unwrap_or_default();
+    let prefix = format!("workspace.{workspace}.");
+    if workspace > 0
+        && contents
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .any(|(key, _)| key == format!("{prefix}theme") || key == format!("{prefix}accent"))
+    {
+        None
+    } else {
+        tint
+    }
 }
 
 fn watch_shell_appearance(
+    workspace: usize,
     settings: &gtk::Settings,
     provider: &gtk::CssProvider,
     tint: Rc<Cell<Option<outpost_tokens::WorkspaceTint>>>,
 ) {
-    let desktop = gtk::gio::Settings::new("org.gnome.desktop.interface");
-    let accessibility = gtk::gio::Settings::new("org.gnome.desktop.a11y.interface");
-    let keep_alive = desktop.clone();
-    let accessibility_for_color = accessibility.clone();
-    let settings_for_color = settings.clone();
-    let provider_for_color = provider.clone();
-    let tint_for_color = Rc::clone(&tint);
-    desktop.connect_changed(Some("color-scheme"), move |desktop, _| {
-        let _ = &keep_alive;
-        let (theme, accent) = selected_customization(desktop);
+    let settings = settings.clone();
+    let provider = provider.clone();
+    let update: Rc<dyn Fn()> = Rc::new(move || {
+        let (appearance, theme, accent) = shell_customization(workspace);
+        let accessibility = gtk::gio::Settings::new("org.gnome.desktop.a11y.interface");
         apply_shell_appearance(
-            &settings_for_color,
-            &provider_for_color,
-            appearance_from_label(desktop.string("color-scheme").as_str()),
-            accessibility_for_color.boolean("high-contrast"),
-            theme,
-            accent,
-            tint_for_color.get(),
-        );
-    });
-
-    let accessibility_for_theme = accessibility.clone();
-    let settings_for_theme = settings.clone();
-    let provider_for_theme = provider.clone();
-    let keep_theme = desktop.clone();
-    let tint_for_theme = Rc::clone(&tint);
-    desktop.connect_changed(Some("gtk-theme"), move |desktop, _| {
-        let _ = &keep_theme;
-        let (theme, accent) = selected_customization(desktop);
-        apply_shell_appearance(
-            &settings_for_theme,
-            &provider_for_theme,
-            appearance_from_label(desktop.string("color-scheme").as_str()),
-            accessibility_for_theme.boolean("high-contrast"),
-            theme,
-            accent,
-            tint_for_theme.get(),
-        );
-    });
-
-    let desktop_for_contrast = gtk::gio::Settings::new("org.gnome.desktop.interface");
-    let settings_for_contrast = gtk::Settings::default().expect("GTK settings");
-    let provider_for_contrast = provider.clone();
-    let keep_accessibility = accessibility.clone();
-    let tint_for_contrast = Rc::clone(&tint);
-    accessibility.connect_changed(Some("high-contrast"), move |accessibility, _| {
-        let _ = &keep_accessibility;
-        let (theme, accent) = selected_customization(&desktop_for_contrast);
-        apply_shell_appearance(
-            &settings_for_contrast,
-            &provider_for_contrast,
-            appearance_from_label(desktop_for_contrast.string("color-scheme").as_str()),
+            &settings,
+            &provider,
+            appearance,
             accessibility.boolean("high-contrast"),
             theme,
             accent,
-            tint_for_contrast.get(),
+            scoped_palette_tint(workspace, tint.get()),
         );
+        let desktop = gtk::gio::Settings::new("org.gnome.desktop.interface");
+        settings.set_gtk_enable_animations(desktop.boolean("enable-animations"));
     });
-
-    let settings_for_motion = gtk::Settings::default().expect("GTK settings");
-    let animation_settings = gtk::gio::Settings::new("org.gnome.desktop.interface");
-    let keep_animation_settings = animation_settings.clone();
-    animation_settings.connect_changed(Some("enable-animations"), move |desktop, _| {
-        let _ = &keep_animation_settings;
-        settings_for_motion.set_gtk_enable_animations(desktop.boolean("enable-animations"));
-    });
+    let file = gtk::gio::File::for_path(preferences_path());
+    if let Ok(monitor) = file.monitor_file(
+        gtk::gio::FileMonitorFlags::NONE,
+        None::<&gtk::gio::Cancellable>,
+    ) {
+        let keep = monitor.clone();
+        let update = Rc::clone(&update);
+        monitor.connect_changed(move |_, _, _, _| {
+            let _ = &keep;
+            update();
+        });
+    }
+    for schema in [
+        "org.gnome.desktop.a11y.interface",
+        "org.gnome.desktop.interface",
+    ] {
+        let source = gtk::gio::Settings::new(schema);
+        let keep = source.clone();
+        let update = Rc::clone(&update);
+        source.connect_changed(None, move |_, _| {
+            let _ = &keep;
+            update();
+        });
+    }
 }
 
 fn watch_workspace_tint(
@@ -1005,17 +1021,16 @@ fn watch_workspace_tint(
             return;
         };
         tint.set(Some(value));
-        let desktop = gtk::gio::Settings::new("org.gnome.desktop.interface");
         let accessibility = gtk::gio::Settings::new("org.gnome.desktop.a11y.interface");
-        let (theme, accent) = selected_customization(&desktop);
+        let (appearance, theme, accent) = shell_customization(workspace);
         apply_shell_appearance(
             &settings,
             &provider,
-            appearance_from_label(desktop.string("color-scheme").as_str()),
+            appearance,
             accessibility.boolean("high-contrast"),
             theme,
             accent,
-            tint.get(),
+            scoped_palette_tint(workspace, tint.get()),
         );
     });
 }
@@ -3022,9 +3037,13 @@ fn search_panel(
         let select_setting = Rc::clone(&select_setting);
         row.connect_clicked(move |row| {
             let workflows::SearchAction::OpenSetting(page) = result.action;
-            select_setting(page);
             ui::dismiss_containing_panel(row);
-            settings_button.popup();
+            if outpost_tokens::GLOBAL_SETTINGS_PAGES.contains(&page) {
+                issue_command(&format!("v1 system-settings {page}\n"));
+            } else {
+                select_setting(page);
+                settings_button.popup();
+            }
         });
         setting_rows.push((result, row.clone()));
         settings_group.append(&row);
@@ -3144,7 +3163,18 @@ fn search_panel(
 }
 
 fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
-    let panel = ui::large_panel("Settings", "");
+    settings_panel_for(workspace, false)
+}
+
+fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelector) {
+    let panel = ui::large_panel(
+        if system {
+            "System Settings"
+        } else {
+            "Settings"
+        },
+        "",
+    );
     panel.add_css_class("outpost-wide-panel");
     panel.add_css_class("outpost-settings-panel");
     panel.add_css_class("outpost-fixed-panel");
@@ -3200,7 +3230,7 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     let appearance_page = settings_page("Appearance", "Changes are saved automatically.");
     appearance_page.append(&setting_choice_row(
         "Application appearance",
-        "Tell supported applications whether to use dark or light mode.",
+        "Choose dark or light mode for supported applications in this Workspace. Reopen applications to apply changes.",
         [
             (
                 APPEARANCE_CHOICES[0].0,
@@ -3216,7 +3246,7 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     ));
     appearance_page.append(&setting_dropdown_row(
         "Theme",
-        "Choose the desktop surface palette without changing layout or density.",
+        "Choose the palette for this Workspace.",
         THEME_CHOICES.map(|(label, value)| {
             (
                 label,
@@ -3239,15 +3269,17 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     let workspace_background_selection = Rc::new(std::cell::RefCell::new(workspace_background));
     let overview_background_selection = Rc::new(std::cell::RefCell::new(overview_background));
     let background_items = Rc::new(BackgroundCatalogRegistry::default());
-    appearance_page.append(&compact_background_row(
-        "Workspace background",
-        "Choose the image shown behind applications in this Workspace.",
-        "workspace",
-        Rc::clone(&workspace_background_selection),
-        Rc::clone(&background_items),
-        &settings_navigator,
-        "workspace-background-picker",
-    ));
+    if !system {
+        appearance_page.append(&compact_background_row(
+            "Workspace background",
+            "Choose the image shown behind applications in this Workspace.",
+            "workspace",
+            Rc::clone(&workspace_background_selection),
+            Rc::clone(&background_items),
+            &settings_navigator,
+            "workspace-background-picker",
+        ));
+    }
     let workspace_background_page = settings_page(
         "Workspace background",
         "Choose bundled artwork or import a personal image for this Workspace.",
@@ -3264,22 +3296,28 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
         navigator_for_back.show("appearance");
     });
     workspace_background_page.append(&back);
-    let (workspace_background_catalog, workspace_background_grid) = background_catalog_row(
-        "Backgrounds",
-        "The selected image is applied immediately.",
-        "workspace-background",
-        Rc::clone(&workspace_background_selection),
-        Rc::clone(&overview_background_selection),
-        Rc::clone(&background_items),
+    if !system {
+        let (workspace_background_catalog, workspace_background_grid) = background_catalog_row(
+            "Backgrounds",
+            "The selected image is applied immediately.",
+            "workspace-background",
+            Rc::clone(&workspace_background_selection),
+            Rc::clone(&overview_background_selection),
+            Rc::clone(&background_items),
+        );
+        workspace_background_page.append(&workspace_background_catalog);
+        workspace_background_page.append(&background_import_row(
+            workspace_background_grid,
+            Rc::clone(&workspace_background_selection),
+            overview_background_selection,
+            Rc::clone(&background_items),
+        ));
+    }
+    let display_page = settings_page(
+        "Display",
+        "Display and interface scaling apply across the session.",
     );
-    workspace_background_page.append(&workspace_background_catalog);
-    workspace_background_page.append(&background_import_row(
-        workspace_background_grid,
-        Rc::clone(&workspace_background_selection),
-        overview_background_selection,
-        Rc::clone(&background_items),
-    ));
-    appearance_page.append(&setting_dropdown_row(
+    display_page.append(&setting_dropdown_row(
         "Application scale",
         "Choose the density of supported application interfaces and content.",
         [
@@ -3300,7 +3338,7 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
             ),
         ],
     ));
-    appearance_page.append(&zoom_setting_row(zoom_percent));
+    display_page.append(&zoom_setting_row(zoom_percent));
     let input_page = settings_page(
         "Keyboard & Input",
         "Pointer and scrolling choices are saved automatically.",
@@ -3451,35 +3489,70 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
         high_contrast,
         PreferenceCommand::HighContrast,
     ));
-    let (audio_page, refresh_audio) = audio_panel();
-    let (network_page, refresh_network) = wifi_panel();
-    let (power_page, refresh_power) = battery_panel();
-    let date_time_page = date_time_settings_page();
+    let (audio_page, refresh_audio) = if !system {
+        (
+            GtkBox::new(Orientation::Vertical, 0),
+            Rc::new(|| {}) as Rc<dyn Fn()>,
+        )
+    } else {
+        audio_panel()
+    };
+    let (network_page, refresh_network) = if !system {
+        (
+            GtkBox::new(Orientation::Vertical, 0),
+            Rc::new(|| {}) as Rc<dyn Fn()>,
+        )
+    } else {
+        wifi_panel()
+    };
+    let (power_page, refresh_power) = if !system {
+        (
+            GtkBox::new(Orientation::Vertical, 0),
+            Rc::new(|| {}) as Rc<dyn Fn()>,
+        )
+    } else {
+        battery_panel()
+    };
+    let date_time_page = if system {
+        date_time_settings_page()
+    } else {
+        GtkBox::new(Orientation::Vertical, 0)
+    };
     let applications_page = applications_settings_page();
     let privacy_page = privacy_settings_page();
     let about_page = about_settings_page();
-    stack.add_named(&appearance_page, Some("appearance"));
-    stack.add_named(
-        &workspace_background_page,
-        Some("workspace-background-picker"),
-    );
-    stack.add_named(&audio_page, Some("audio"));
-    stack.add_named(&network_page, Some("network"));
-    stack.add_named(&date_time_page, Some("date-time"));
-    stack.add_named(&input_page, Some("input"));
-    stack.add_named(&power_page, Some("power"));
-    stack.add_named(&workspace_page, Some("workspace"));
-    stack.add_named(&notifications_page, Some("notifications"));
-    stack.add_named(&accessibility_page, Some("accessibility"));
-    stack.add_named(&applications_page, Some("applications"));
-    stack.add_named(&privacy_page, Some("privacy"));
-    stack.add_named(&about_page, Some("about"));
-    stack.set_visible_child_name("about");
+    if system {
+        stack.add_named(&display_page, Some("display"));
+        stack.add_named(&audio_page, Some("audio"));
+        stack.add_named(&network_page, Some("network"));
+        stack.add_named(&date_time_page, Some("date-time"));
+        stack.add_named(&input_page, Some("input"));
+        stack.add_named(&power_page, Some("power"));
+        stack.add_named(&notifications_page, Some("notifications"));
+        stack.add_named(&accessibility_page, Some("accessibility"));
+        stack.add_named(&applications_page, Some("applications"));
+        stack.add_named(&about_page, Some("about"));
+    } else {
+        stack.add_named(&appearance_page, Some("appearance"));
+        stack.add_named(
+            &workspace_background_page,
+            Some("workspace-background-picker"),
+        );
+        stack.add_named(&workspace_page, Some("workspace"));
+        stack.add_named(&privacy_page, Some("privacy"));
+    }
+    let initial_page = if system { "about" } else { "appearance" };
+    stack.set_visible_child_name(initial_page);
 
     let navigation_items = Rc::new(std::cell::RefCell::new(Vec::<(&'static str, Button)>::new()));
-    for (icon, title, page) in SETTINGS_NAVIGATION {
+    let navigation_entries = if system {
+        system_settings::NAVIGATION
+    } else {
+        &SETTINGS_NAVIGATION
+    };
+    for &(icon, title, page) in navigation_entries {
         let item = ui::nav_row(icon, title);
-        if page == "about" {
+        if page == initial_page {
             item.add_css_class("active");
         }
         item.connect_clicked({
@@ -3493,6 +3566,9 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
                     item.remove_css_class("active");
                 }
                 selected.add_css_class("active");
+                if system {
+                    system_settings::ensure_page(&settings_navigator.stack, page);
+                }
                 settings_navigator.show(page);
                 match page {
                     "audio" => refresh_audio(),
@@ -3528,6 +3604,13 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
         let navigation_items = Rc::clone(&navigation_items);
         let settings_navigator = settings_navigator.clone();
         Rc::new(move |page| {
+            if !navigation_items
+                .borrow()
+                .iter()
+                .any(|(name, _)| *name == page)
+            {
+                return;
+            }
             for (name, item) in navigation_items.borrow().iter() {
                 if *name == page {
                     item.add_css_class("active");
@@ -3535,7 +3618,16 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
                     item.remove_css_class("active");
                 }
             }
+            if system {
+                system_settings::ensure_page(&settings_navigator.stack, page);
+            }
             settings_navigator.show(page);
+            match page {
+                "audio" => refresh_audio(),
+                "network" => refresh_network(),
+                "power" => refresh_power(),
+                _ => {}
+            }
         })
     };
     (panel, select_page)
@@ -3574,6 +3666,7 @@ fn date_time_settings_page() -> GtkBox {
         "Date & Time",
         "Outpost follows the Rocky Linux system clock and local time zone.",
     );
+    page.append(&date_panel());
     page.append(&information_row("Current date", &long_date_label()));
     let zone = fs::read_link("/etc/localtime")
         .ok()
@@ -3973,6 +4066,22 @@ fn background_import_row(
     overview_selected: BackgroundSelection,
     registry: BackgroundItemRegistry,
 ) -> GtkBox {
+    background_import_row_for(
+        workspace_grid,
+        workspace_selected,
+        overview_selected,
+        registry,
+        "workspace-background",
+    )
+}
+
+fn background_import_row_for(
+    workspace_grid: gtk::FlowBox,
+    workspace_selected: BackgroundSelection,
+    overview_selected: BackgroundSelection,
+    registry: BackgroundItemRegistry,
+    target: &'static str,
+) -> GtkBox {
     let row = GtkBox::new(Orientation::Vertical, 10);
     row.add_css_class("outpost-setting-row");
     let title = Label::new(Some("Import a background"));
@@ -4035,7 +4144,7 @@ fn background_import_row(
                                 append_background_tile(
                                     &BackgroundCatalogContext {
                                         grid: workspace_grid.clone(),
-                                        target: "workspace-background",
+                                        target,
                                         selected: Rc::clone(&workspace_selected),
                                         other_selected: Rc::clone(&overview_selected),
                                         registry: Rc::clone(&registry),
@@ -4046,7 +4155,7 @@ fn background_import_row(
                                     true,
                                 );
                             }
-                            if issue_command(&format!("v1 workspace-background {selection}\n")) {
+                            if issue_command(&format!("v1 {target} {selection}\n")) {
                                 *workspace_selected.borrow_mut() = selection;
                                 refresh_background_catalogs(&registry);
                             }
@@ -5183,10 +5292,47 @@ mod tests {
     use outpost_tokens::Appearance;
 
     #[test]
-    fn about_is_the_first_settings_destination() {
+    fn shell_preferences_resolve_only_the_current_workspace() {
+        let stored = "theme=horizon\nappearance=dark\nworkspace.1.theme=aurora\nworkspace.2.appearance=light\n";
+        assert_eq!(
+            super::scoped_preference(stored, 1, "theme").as_deref(),
+            Some("aurora")
+        );
+        assert_eq!(
+            super::scoped_preference(stored, 2, "theme").as_deref(),
+            Some("horizon")
+        );
+        assert_eq!(
+            super::scoped_preference(stored, 1, "appearance").as_deref(),
+            Some("dark")
+        );
+        assert_eq!(
+            super::scoped_preference(stored, 2, "appearance").as_deref(),
+            Some("light")
+        );
+        assert_eq!(
+            super::scoped_preference(stored, 0, "theme").as_deref(),
+            Some("horizon")
+        );
+    }
+
+    #[test]
+    fn workspace_settings_exclude_global_controls() {
         assert_eq!(
             SETTINGS_NAVIGATION[0],
-            ("outpost-about-symbolic", "About", "about")
+            ("outpost-display-symbolic", "Appearance", "appearance")
+        );
+        assert_eq!(
+            SETTINGS_NAVIGATION
+                .iter()
+                .map(|(_, _, page)| *page)
+                .collect::<Vec<_>>(),
+            outpost_tokens::WORKSPACE_SETTINGS_PAGES
+        );
+        assert!(
+            SETTINGS_NAVIGATION
+                .iter()
+                .all(|(_, _, page)| !outpost_tokens::GLOBAL_SETTINGS_PAGES.contains(page))
         );
         assert!(
             !SETTINGS_NAVIGATION

@@ -844,11 +844,25 @@ fn prepare_private_application_appearance(appearance: ApplicationAppearance) -> 
         ApplicationAppearance::Dark => outpost_tokens::Appearance::Dark,
         ApplicationAppearance::Light => outpost_tokens::Appearance::Light,
     };
-    let stylesheet = format!(
-        "{}\n{}",
-        outpost_tokens::gtk_theme_stylesheet_for(token_appearance),
-        outpost_tokens::gtk_user_stylesheet()
-    );
+    // The compositor owns one generated theme per Workspace. Preserve that
+    // palette in private homes instead of overwriting it with the global default.
+    let workspace_theme = env::var("GTK_THEME").ok().filter(|name| {
+        name.strip_prefix("Outpost-Workspace-")
+            .is_some_and(|id| id.parse::<u32>().is_ok())
+    });
+    let stylesheet = workspace_theme
+        .as_ref()
+        .and_then(|name| {
+            std::fs::read_to_string(
+                outpost_tokens::gtk_theme_data_dir()
+                    .join("themes")
+                    .join(name)
+                    .join("gtk-4.0/gtk.css"),
+            )
+            .ok()
+        })
+        .unwrap_or_else(|| outpost_tokens::gtk_theme_stylesheet_for(token_appearance));
+    let stylesheet = format!("{}\n{}", stylesheet, outpost_tokens::gtk_user_stylesheet());
     for version in ["gtk-4.0", "gtk-3.0"] {
         let directory = config_home.join(version);
         std::fs::create_dir_all(&directory)?;
@@ -862,7 +876,11 @@ fn prepare_private_application_appearance(appearance: ApplicationAppearance) -> 
     std::fs::create_dir_all(&settings_directory)?;
     std::fs::write(
         settings_directory.join("keyfile"),
-        private_application_settings(color_scheme, gtk_theme, application_style),
+        private_application_settings(
+            color_scheme,
+            workspace_theme.as_deref().unwrap_or(gtk_theme),
+            application_style,
+        ),
     )?;
     Ok(())
 }
