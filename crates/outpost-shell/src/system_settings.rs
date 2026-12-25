@@ -174,7 +174,29 @@ pub fn screen_lock_page() -> GtkBox {
         "Screen Lock",
         "Choose an idle scene and when your session requires unlocking.",
     );
-    let current = env::var("OUTPOST_SCREENSAVER").unwrap_or_else(|_| "outpost-drift".into());
+    let saved = fs::read_to_string(preferences_path()).unwrap_or_default();
+    let current = scoped_preference(&saved, 0, "screensaver").unwrap_or_else(|| {
+        env::var("OUTPOST_SCREENSAVER").unwrap_or_else(|_| "outpost-drift".into())
+    });
+    let random_enabled =
+        scoped_preference(&saved, 0, "screensaver-random").as_deref() == Some("enabled");
+    let pool = scoped_preference(&saved, 0, "screensaver-pool").unwrap_or_else(|| {
+        SAVERS
+            .iter()
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>()
+            .join(",")
+    });
+    let random = ToggleButton::with_label("Random");
+    random.add_css_class("outpost-setting-action");
+    random.set_halign(Align::Start);
+    random.set_active(random_enabled);
+    page.append(&random);
+    let description = Label::new(Some("Choose one checked screensaver each time it starts."));
+    description.add_css_class("dim-label");
+    description.set_halign(Align::Start);
+    description.set_wrap(true);
+    page.append(&description);
     let allowed = env::var("OUTPOST_ALLOWED_SCREENSAVERS").unwrap_or_default();
     let grid = gtk::FlowBox::new();
     grid.set_selection_mode(gtk::SelectionMode::None);
@@ -184,12 +206,13 @@ pub fn screen_lock_page() -> GtkBox {
     grid.set_column_spacing(8);
     grid.set_row_spacing(8);
     let selected = Rc::new(std::cell::RefCell::new(Vec::<(String, ToggleButton)>::new()));
+    let checks = Rc::new(std::cell::RefCell::new(Vec::<gtk::CheckButton>::new()));
     let preview_dir = outpost_tokens::runtime_path("outpost-settings-thumbnails");
     let mut pictures = Vec::new();
     for &(id, name) in SAVERS {
         let button = ToggleButton::new();
         button.add_css_class("outpost-background-tile");
-        button.set_active(current == id);
+        button.set_active(!random_enabled && current == id);
         button.set_sensitive(allowed.split(',').any(|v| v == id));
         let content = GtkBox::new(Orientation::Vertical, 6);
         let picture = Picture::new();
@@ -199,8 +222,22 @@ pub fn screen_lock_page() -> GtkBox {
         content.append(&Label::new(Some(name)));
         button.set_child(Some(&content));
         let all = selected.clone();
+        let random_button = random.clone();
+        let checkboxes = checks.clone();
+        let tile_index = selected.borrow().len();
         button.connect_clicked(move |button| {
+            if random_button.is_active() {
+                if let Some(check) = checkboxes.borrow().get(tile_index) {
+                    check.set_active(!check.is_active());
+                }
+                button.set_active(false);
+                return;
+            }
             if issue_command(&format!("v1 screensaver {id}\n")) {
+                random_button.set_active(false);
+                for check in checkboxes.borrow().iter() {
+                    check.set_visible(false);
+                }
                 for (other, item) in all.borrow().iter() {
                     item.set_active(other == id);
                 }
@@ -209,9 +246,55 @@ pub fn screen_lock_page() -> GtkBox {
             }
         });
         selected.borrow_mut().push((id.to_owned(), button.clone()));
-        grid.insert(&button, -1);
+        let tile = GtkBox::new(Orientation::Vertical, 4);
+        tile.append(&button);
+        let check = gtk::CheckButton::with_label("Include in Random");
+        check.set_active(pool.split(',').any(|value| value == id));
+        check.set_sensitive(allowed.split(',').any(|value| value == id));
+        check.set_visible(random_enabled);
+        // Guard programmatic rollback so rejecting the final deselection does
+        // not send another command through the toggled handler.
+        let updating = Rc::new(std::cell::Cell::new(false));
+        check.connect_toggled(move |check| {
+            if updating.get() {
+                return;
+            }
+            let mode = if check.is_active() {
+                "enabled"
+            } else {
+                "disabled"
+            };
+            if !issue_command(&format!("v1 screensaver-random-include {id} {mode}\n")) {
+                updating.set(true);
+                check.set_active(!check.is_active());
+                updating.set(false);
+            }
+        });
+        checks.borrow_mut().push(check.clone());
+        tile.append(&check);
+        grid.insert(&tile, -1);
         pictures.push((picture, preview_dir.join(format!("{id}.png"))));
     }
+    random.connect_clicked(move |random| {
+        let mode = if random.is_active() {
+            "enabled"
+        } else {
+            "disabled"
+        };
+        if issue_command(&format!("v1 screensaver-random {mode}\n")) {
+            let saved = fs::read_to_string(preferences_path()).unwrap_or_default();
+            let current = scoped_preference(&saved, 0, "screensaver")
+                .unwrap_or_else(|| "outpost-drift".into());
+            for (id, button) in selected.borrow().iter() {
+                button.set_active(!random.is_active() && *id == current);
+            }
+            for check in checks.borrow().iter() {
+                check.set_visible(random.is_active());
+            }
+        } else {
+            random.set_active(!random.is_active());
+        }
+    });
     page.append(&grid);
     // One background job renders through the existing isolated scene renderer.
     // GTK remains responsive and loads each thumbnail only once when ready.

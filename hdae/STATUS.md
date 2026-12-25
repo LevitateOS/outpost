@@ -1,5 +1,16 @@
 # Current checkpoint
 
+## Random screensaver settings
+- Owner requested Random with per-scene checkboxes; confirmed one choice per
+  idle activation. Same gate 6.591 and fix/login-settings-polish branch.
+- Random mode/pool persist, manual mode retained, preview samples pool, active
+  run retains its chosen scene. Administrator allowlists remain enforced.
+- Host Shell 50 passed/1 ignored; strict Clippy passes. Rocky screensaver
+  suite and strict all-target compositor Clippy pass.
+- Source-only: VM still has 57ad674; random UI and lock Settings removal are
+  not installed. Next: native review after deployment. No push/merge.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload required.
+
 ## Lock-screen Settings repair
 - Active gate 6.591, branch fix/login-settings-polish. Owner authorizes repair
   and restart of the frozen review session.

@@ -693,6 +693,8 @@ struct Preferences {
     application_scale_percent: u16,
     reduced_motion: bool,
     screensaver: ScreensaverKind,
+    screensaver_random: bool,
+    screensaver_pool: BTreeSet<ScreensaverKind>,
     screensaver_idle_seconds: u32,
     screensaver_lock_delay_seconds: Option<u32>,
     high_contrast: bool,
@@ -730,6 +732,8 @@ impl Default for Preferences {
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
             screensaver: ScreensaverKind::OutpostDrift,
+            screensaver_random: false,
+            screensaver_pool: ScreensaverKind::ALL.into_iter().collect(),
             screensaver_idle_seconds: 300,
             screensaver_lock_delay_seconds: Some(30),
             high_contrast: false,
@@ -944,6 +948,19 @@ impl Preferences {
                         preferences.screensaver = screensaver;
                     }
                 }
+                "screensaver-random" => {
+                    preferences.screensaver_random = value.trim() == "enabled";
+                }
+                "screensaver-pool" => {
+                    let pool: BTreeSet<_> = value
+                        .trim()
+                        .split(',')
+                        .filter_map(ScreensaverKind::parse)
+                        .collect();
+                    if !pool.is_empty() {
+                        preferences.screensaver_pool = pool;
+                    }
+                }
                 "screensaver-idle-seconds" => {
                     if let Some(seconds) = parse_screensaver_idle_seconds(value.trim()) {
                         preferences.screensaver_idle_seconds = seconds;
@@ -1007,6 +1024,26 @@ impl Preferences {
         preferences
     }
 
+    fn choose_screensaver(&self, policy: &MachinePolicy, sample: u64) -> ScreensaverKind {
+        let candidates: Vec<_> = self
+            .screensaver_pool
+            .iter()
+            .copied()
+            .filter(|kind| policy.screensaver_allowed(*kind))
+            .collect();
+        if self.screensaver_random && !candidates.is_empty() {
+            candidates[(sample % candidates.len() as u64) as usize]
+        } else {
+            policy
+                .restrict_screensaver(ScreensaverSettings {
+                    kind: self.screensaver,
+                    idle_seconds: self.screensaver_idle_seconds,
+                    lock_delay_seconds: self.screensaver_lock_delay_seconds,
+                })
+                .kind
+        }
+    }
+
     fn serialize(&self) -> String {
         let mut contents = format!(
             "version=1\nappearance={}\ntheme={}\naccent={}\nworkspace-background={}\noverview-background={}\napplication-scale-percent={}\nreduced-motion={}\nscreensaver={}\nscreensaver-idle-seconds={}\nscreensaver-lock-delay-seconds={}\nhigh-contrast={}\nscroll-speed={}\nnatural-scroll={}\nnotification-location={}\nnotification-duration={}\nclock-format={}\nfavorite-applications={}\nzoom-percent={}\nzoom-output={}x{}\nworkspace-count={}\n",
@@ -1048,6 +1085,19 @@ impl Preferences {
             self.zoom_output.unwrap_or((0, 0)).1,
             self.layouts.len(),
         );
+        contents.push_str(&format!(
+            "screensaver-random={}\nscreensaver-pool={}\n",
+            if self.screensaver_random {
+                "enabled"
+            } else {
+                "disabled"
+            },
+            self.screensaver_pool
+                .iter()
+                .map(|kind| kind.label())
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
         for index in 0..self.layouts.len() {
             for (field, value) in [
                 (
@@ -3775,6 +3825,7 @@ struct State {
     greeter_mode: bool,
     session_lock: Option<SessionLock>,
     screensaver: screensaver::Controller,
+    active_screensaver: ScreensaverKind,
     screensaver_preview: Option<ScreensaverPreview>,
     legacy_lock_idle_seconds: Option<u32>,
     lock_client: Option<ClientId>,
@@ -3925,6 +3976,23 @@ struct ClipboardReadResult {
 }
 
 impl State {
+    fn choose_screensaver(&self) -> ScreensaverKind {
+        let mut bytes = [0; 8];
+        let sample = if File::open("/dev/urandom")
+            .and_then(|mut file| file.read_exact(&mut bytes))
+            .is_ok()
+        {
+            u64::from_ne_bytes(bytes)
+        } else {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos() as u64
+        };
+        self.preferences
+            .choose_screensaver(&self.machine_policy, sample)
+    }
+
     fn requested_screensaver_settings(&self) -> ScreensaverSettings {
         ScreensaverSettings {
             kind: self.preferences.screensaver,
@@ -4032,10 +4100,11 @@ impl State {
         match self.screensaver.advance(now, settings) {
             screensaver::Advance::None => {}
             screensaver::Advance::Started => {
+                self.active_screensaver = self.choose_screensaver();
                 self.output_dirty = true;
                 self.full_output_damage = true;
                 tracing::info!(
-                    screensaver = self.effective_screensaver_settings().kind.label(),
+                    screensaver = self.active_screensaver.label(),
                     "screensaver started"
                 );
             }
@@ -6117,7 +6186,7 @@ impl State {
                 let settings = self.effective_screensaver_settings();
                 let _ = self.screensaver.input(now, settings);
                 self.screensaver_preview = Some(ScreensaverPreview {
-                    kind: settings.kind,
+                    kind: self.choose_screensaver(),
                     started_at: now,
                     exit_button_pressed: false,
                 });
@@ -6362,6 +6431,7 @@ impl State {
                     return Err("That screensaver is disabled by administrator policy.".into());
                 }
                 self.preferences.screensaver = screensaver;
+                self.preferences.screensaver_random = false;
                 self.persist_preferences();
                 self.output_dirty = true;
                 self.full_output_damage = true;
@@ -6369,6 +6439,50 @@ impl State {
                     screensaver = screensaver.label(),
                     "shell changed screensaver"
                 );
+                Ok(())
+            }
+            ["v1", "screensaver-random", mode] => {
+                let enabled = match *mode {
+                    "enabled" => true,
+                    "disabled" => false,
+                    _ => return Err("Invalid random screensaver mode.".into()),
+                };
+                if enabled
+                    && !self
+                        .preferences
+                        .screensaver_pool
+                        .iter()
+                        .any(|kind| self.machine_policy.screensaver_allowed(*kind))
+                {
+                    return Err("Select at least one permitted screensaver.".into());
+                }
+                self.preferences.screensaver_random = enabled;
+                self.persist_preferences();
+                Ok(())
+            }
+            ["v1", "screensaver-random-include", kind, mode] => {
+                let kind = ScreensaverKind::parse(kind).ok_or("Unknown screensaver.")?;
+                if !self.machine_policy.screensaver_allowed(kind) {
+                    return Err("That screensaver is disabled by administrator policy.".into());
+                }
+                let mut pool = self.preferences.screensaver_pool.clone();
+                match *mode {
+                    "enabled" => {
+                        pool.insert(kind);
+                    }
+                    "disabled" => {
+                        pool.remove(&kind);
+                    }
+                    _ => return Err("Invalid random screensaver selection.".into()),
+                }
+                if !pool
+                    .iter()
+                    .any(|kind| self.machine_policy.screensaver_allowed(*kind))
+                {
+                    return Err("Keep at least one screensaver selected.".into());
+                }
+                self.preferences.screensaver_pool = pool;
+                self.persist_preferences();
                 Ok(())
             }
             ["v1", "screensaver-idle-seconds", seconds] => {
@@ -7049,9 +7163,7 @@ impl State {
                 create_screensaver_buffer(
                     self.output.physical_size,
                     self.screensaver_preview
-                        .map_or(self.effective_screensaver_settings().kind, |preview| {
-                            preview.kind
-                        }),
+                        .map_or(self.active_screensaver, |preview| preview.kind),
                     self.screensaver_preview.map_or_else(
                         || {
                             self.screensaver
@@ -11299,6 +11411,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         greeter_mode,
         session_lock: None,
         screensaver: screensaver::Controller::new(Instant::now()),
+        active_screensaver: ScreensaverKind::default(),
         screensaver_preview: None,
         legacy_lock_idle_seconds,
         lock_client: None,
@@ -17108,6 +17221,8 @@ mod tests {
             application_scale_percent: 115,
             reduced_motion: true,
             screensaver: ScreensaverKind::OutpostDrift,
+            screensaver_random: false,
+            screensaver_pool: ScreensaverKind::ALL.into_iter().collect(),
             screensaver_idle_seconds: 900,
             screensaver_lock_delay_seconds: None,
             high_contrast: true,
@@ -17185,6 +17300,71 @@ mod tests {
             zoom_output: Some((3840, 2160)),
         };
         assert_eq!(Preferences::parse(&preferences.serialize()), preferences);
+    }
+
+    #[test]
+    fn random_screensaver_pool_round_trips_and_preserves_single_selection() {
+        let saved = Preferences::parse(
+            "screensaver=orbit-garden\nscreensaver-random=enabled\nscreensaver-pool=outpost-tide,outpost-aurora\n",
+        );
+        assert!(saved.screensaver_random);
+        assert_eq!(saved.screensaver, ScreensaverKind::OrbitGarden);
+        let restored = Preferences::parse(&saved.serialize());
+        assert_eq!(restored.screensaver, saved.screensaver);
+        assert_eq!(restored.screensaver_random, saved.screensaver_random);
+        assert_eq!(restored.screensaver_pool, saved.screensaver_pool);
+        assert!(!Preferences::default().screensaver_random);
+        assert_eq!(
+            Preferences::parse("screensaver-pool=unknown\n")
+                .screensaver_pool
+                .len(),
+            6
+        );
+        let mut single = saved.clone();
+        single.screensaver_random = false;
+        for sample in 0..12 {
+            assert_eq!(
+                single.choose_screensaver(&MachinePolicy::default(), sample),
+                ScreensaverKind::OrbitGarden
+            );
+        }
+    }
+
+    #[test]
+    fn random_screensaver_chooses_only_checked_and_permitted_scenes() {
+        let preferences = Preferences::parse(
+            "screensaver-random=enabled\nscreensaver-pool=outpost-tide,outpost-aurora\n",
+        );
+        let policy = MachinePolicy::default();
+        let chosen: BTreeSet<_> = (0..32)
+            .map(|sample| preferences.choose_screensaver(&policy, sample))
+            .collect();
+        assert_eq!(chosen, preferences.screensaver_pool);
+        let policy_text = policy.canonical();
+        let restricted = policy_text
+            .lines()
+            .map(|line| {
+                if line.starts_with("allowed-screensavers=") {
+                    "allowed-screensavers=outpost-aurora"
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let restricted = MachinePolicy::parse(&restricted).unwrap();
+        for sample in [0, 1, 100, u64::MAX] {
+            assert_eq!(
+                preferences.choose_screensaver(&restricted, sample),
+                ScreensaverKind::OutpostAurora
+            );
+        }
+        let removed =
+            Preferences::parse("screensaver-random=enabled\nscreensaver-pool=outpost-tide\n");
+        assert_eq!(
+            removed.choose_screensaver(&restricted, 0),
+            ScreensaverKind::OutpostAurora
+        );
     }
 
     #[test]

@@ -129,3 +129,17 @@ button, popup and callbacks only in login mode; preserve login settings.
 Host greeter strict Clippy passes; tests have 3 passes and the previously
 recorded background-catalog index failure. This UI-only follow-up is not yet
 installed; the running VM contains the tested popup repair (57ad674).
+
+## Random screensaver selection
+Owner requests a Random button at the top of Screen Lock settings, with
+checkboxes for included scenes. Confirmed selection happens once each time the
+screensaver starts, not periodic switching. Same settings branch and review.
+- Preserve manual selection and defaults; persist random mode and selected pool.
+- Respect administrator allowlists; prevent removing the last permitted choice.
+- Preview samples the pool; idle activation latches one scene for that run.
+- Verify persistence, manual mode, selection coverage, policy filtering/fallback,
+  shell checks and compositor regression. Native review remains pending.
+- Evidence: host Shell 50 passed/1 ignored and strict Clippy; Rocky screensaver
+  suite and strict compositor all-target Clippy passed. Formatting/diff clean.
+  Test log /tmp/random-screensaver-check.log in guest. Source-only; native
+  appearance review pending deployment. VM remains on 57ad674.
