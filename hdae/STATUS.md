@@ -1,4 +1,65 @@
+# Combined hardware fixes PR submitted
+
+PR26: https://github.com/gmkurtzer/outpost/pull/26, fix/suspend-resume -> main.
+Owner explicitly authorized publication; no merge. Gate 6.592 remains open
+for post-deployment physical sleep/resume testing and review.
+
+# Suspend/resume: deployed for owner validation
+
+Gate 6.592 on fix/suspend-resume; combined RPM git57174d25ad6d installed on
+192.168.0.151 with explicit owner authorization. rpm -V clean; OLM restarted,
+active, zero restarts. Running compositor matches installed binary, scanout
+2880x1800, sampled CPU 0.0%. No reboot. Existing fixes through f2e7018 included.
+Release tests 219 pass/4 ignored, strict Clippy and RPM verification passed.
+Owner will return to validate. Next: physical UI and repeated sleep tests;
+no post-deployment suspend test or claim of hardware fix yet. Retain fallback.
+No push/merge. See gate for evidence. Active skill:
+.agents/skills/hdae-development/SKILL.md; reload after context shift.
+
+# Suspend/resume: awaiting logout for hardware validation
+
+Gate 6.592, branch fix/suspend-resume, includes prior fixes through f2e7018.
+Release tests 219 pass/4 existing ignored; six recovery tests pass; strict
+Clippy and RPM checks pass. Package git57174d25ad6d is staged and verified on
+192.168.0.151, not installed. Existing e0198f6ae6f7 RPM retained for rollback.
+Owner has a signed-in session; waiting for save/logout confirmation before
+install/restart and physical suspend tests. See gate for paths and checksums.
+No push/merge. Active skill .agents/skills/hdae-development/SKILL.md; reload
+required after context shift. Next action: install only after confirmation.
+
+# Suspend/resume recovery
+
+Owner approved gate 6.592 on fix/suspend-resume, retaining all login-settings-polish
+fixes through f2e7018. Implement seat lifecycle and bounded page-flip recovery,
+test and deploy for hardware review. No push/merge before review.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
+See gates-todo/6.592-suspend-resume/GATE.md.
+
 # Current checkpoint
+
+## Hardware appearance follow-up
+- Owner requests original larger rail and bright application borders; confirms
+  background-only Workspace colors with Theme/Accent removed. Gate 6.591,
+  fix/login-settings-polish; committed a9b33415aabc and RPM built. Tests and
+  strict Clippy passed; see gate for precise results.
+- Deployment blocked: 192.168.0.151 SSH timed out; then Host is down, incomplete
+  ARP on en0. No install/restart occurred; hardware remains e0198f6ae6f7.
+- Next: restore host connectivity, transfer local cached RPM, install (dnf
+  downgrade because hash ordering), verify and restart OLM for review.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload required.
+
+## First hardware follow-up
+- Owner requests four layout/motion fixes and redeployment to gmk@192.168.0.151.
+- Active gate 6.591, branch fix/login-settings-polish. Layout scaling, cached-RAM
+  scanout, prepared Overview wallpaper and bounded parallel scene rows fixed.
+- SSH restored. Compositor 212 pass/4 ignored, Shell 50 pass/1 ignored; strict
+  Clippy passed. Hardware scene benchmark improved landscapes from 70-125 ms
+  to 16-23 ms at native 2880x1800; Gravity 12 ms, Solar 15 ms.
+- Deployed RPM e0198f6ae6f7 to hardware; checksum/rpm verification passed.
+  OLM restarted, active, zero restarts; greeter at 2880x1800. Final worker
+  isolation and all-scene production tests passed.
+- Next: owner signs in and reviews all four reported issues. No push or merge.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload required.
 
 ## PR delivery
 - Owner authorizes committing all work, pushing fix/login-settings-polish and

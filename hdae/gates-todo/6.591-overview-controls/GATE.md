@@ -191,3 +191,90 @@ fix/login-settings-polish and target main; do not merge. Runtime validation and
 VM evidence remain as recorded above. Ignore local macOS Finder metadata.
 - Submitted PR #25: https://github.com/gmkurtzer/outpost/pull/25.
   Branch pushed; gate remains open for review. No merge performed.
+
+## First hardware review follow-up
+Owner reports Overview pointer stutter, short rail, incomplete panel dimming and
+uneven screensaver motion on 192.168.0.151 (Rocky 10.3 ARM64, NVIDIA GB20B,
+2880x1800). Explicitly requests all four repairs and redeployment to that host.
+Continue on the open settings polish branch; no merge authorized.
+- Rail and empty shell surfaces must accept the compositor's output size rather
+  than constrain GTK to the initial 800-pixel request.
+- Panel backdrop must use the same logical-to-physical rectangle helper as
+  modal scrims, including fractional zoom.
+- Preserve Pixman and the scene path: blend in cached RAM per scanout and copy
+  only damaged rows to DRM memory. Avoid reading GPU-mapped memory for blends.
+- Avoid compositing covered desktop layers beneath opaque screensavers; poll
+  in-flight child results promptly while retaining isolated rendering and idle
+  behavior. No changes to scene content, quality or lock authority.
+- Verify padded scanout pitch/clipped damage, 1280x800/2880x1800/4K backdrop
+  coverage at every supported zoom, Shell tests, Rocky regression and Clippy.
+- Hardware metrics and owner review remain required for smoothness acceptance.
+  SSH currently times out; do not claim hardware performance or deployment yet.
+- Plan signed runtime-fix commit followed by deployment evidence. Next: finish
+  Linux checks, package and redeploy once host SSH is restored.
+- Validation: Rocky compositor 210 passed/4 ignored and strict Clippy passed;
+  Shell 50 passed/1 ignored and strict Clippy passed.
+- SSH restored after owner firewall adjustment. Baseline: logical 1920x1200 at
+  150% on 2880x1800; 12209 frames, total rendering 579992132 us, 8137 frames
+  over 33 ms, max output render 241240 us. This is a mixed-workload diagnostic,
+  not a controlled before/after benchmark.
+- Follow-up: Overview hover changes decoded and scaled the wallpaper again.
+  Cache only that immutable prepared artwork; live Workspace buffers remain
+  authoritative. Full suite 210 passed/4 ignored; added wallpaper-cache
+  regression passed separately, strict Clippy passed.
+
+- Native-resolution renderer benchmark on hardware (2880x1800, 14 warmed
+  frames per scene): original landscapes 70-125 ms and Gravity 31 ms.
+  Clipped parallel rows now produce landscapes 16/23/21/19 ms, Gravity 12 ms,
+  Solar 15 ms. Same pixels within two channel levels in regression coverage.
+- Worker pool releases scene caches on scene changes. Initial stress exposed
+  allocator arena reservations exhausting the unchanged 2 GiB limit; bounding
+  glibc arenas to two passed all six scenes plus repeated Grid/Solar switches.
+- Full Rocky compositor suite 212 passed/4 ignored, strict Clippy passed; final
+  tile lifecycle/Gravity parity test and strict Clippy passed again. Native
+  deployment and interactive acceptance remain pending.
+
+### Hardware deployment evidence
+- Commits cbe5a39 (layout/scanout), c5f0930 (Overview wallpaper), e0198f6
+  (parallel screensaver rendering) are installed on 192.168.0.151 as
+  outpost-0.1.0-0.1.gite0198f6ae6f7.el10.aarch64. SHA-256 matched before
+  installation: 4cfe5725d2cdf03b48ba6c35893c337bb3feec12ffae296fa1c6dfe212fa3680.
+- rpm -V clean. OLM restarted 2026-12-25 06:27:18 UTC; active, NRestarts=0,
+  compositor 30004 and greeter 30066 running. GDM remains disabled. Native
+  framebuffer confirmed 2880x1800. No firewall configuration changed by agent.
+- Greeter sample: 345 frames, 3203212 us total rendering (9.3 ms average),
+  one frame over 16 ms and none over 33 ms. Different workload from the old
+  mixed-session sample; this does not establish Overview input latency.
+- Final worker tests 6 passed/1 ignored; explicit production renderer test
+  passed for all six scenes and containment after child loss. Strict Clippy
+  passed. Build logs /tmp/hardware-rpm-deploy.log and
+  /tmp/hardware-process-check.log in build VM.
+- Remaining: owner signs in and reviews pointer motion, rail bottom alignment,
+  full-size dimming and screensaver smoothness. Gate remains open; no Git push
+  or merge performed for this follow-up.
+
+## Hardware appearance follow-up
+Owner requests restoring a larger rail and bright theme-colored application
+borders. Confirmed always following the Workspace background and removing Theme
+and Accent overrides. Same branch and hardware review boundary.
+- Restore original 72 logical pixel rail (from 52), status icons 20 (from 12).
+- Inactive borders use accent at 210/255 opacity, focused borders remain full.
+- Remove Workspace Theme/Accent controls, commands and persisted overrides.
+  Preserve dark/light application mode and global legacy Overview choices.
+- Sample the actual bundled/imported wallpaper pixels through the existing
+  bounded sampler; dark and light palettes ignore old manual colors.
+- Verify migration, sampled artwork, palette independence, rail sizing and
+  border color, then build/redeploy to hardware for owner visual acceptance.
+- Validation: tokens 31 passed; Shell 50 passed/1 ignored; strict Clippy
+  passed for both. Rocky compositor 212 passed/4 ignored; the only failure
+  was the old floating-window expected position for a 52-pixel rail. Updated
+  expected centers/available width for 72 pixels; that regression now passes.
+  Compositor strict Clippy passed. Formatting and diff checks clean.
+- Commit a9b33415aabc packaged successfully as source and binary RPMs.
+  Local binary: .cache/outpost-rpm/outpost-0.1.0-0.1.gita9b33415aabc.el10.aarch64.rpm;
+  SHA-256 a430524b685321fc36e3c3aeb4cd15c9ea306f18df6592f007d19bab0c630de7.
+- Deployment blocked: hardware SSH timed out during transfer, then reported
+  Host is down. Local en0 route rejects the host with incomplete ARP entry.
+  No package install or service restart occurred. Last installed hardware
+  package remains e0198f6ae6f7. Resume transfer/install/restart once host returns;
+  RPM will call this a downgrade because Git hash releases sort lexically.

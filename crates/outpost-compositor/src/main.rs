@@ -65,7 +65,7 @@ use smithay::{
             pixman::PixmanRenderer,
             utils::{draw_render_elements, on_commit_buffer_handler},
         },
-        session::{Session, libseat::LibSeatSession},
+        session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::primary_gpu,
     },
     delegate_compositor, delegate_data_device, delegate_fractional_scale, delegate_output,
@@ -687,8 +687,6 @@ struct Preferences {
     accent: outpost_tokens::Accent,
     workspace_backgrounds: Vec<String>,
     workspace_appearances: Vec<Option<AppearanceMode>>,
-    workspace_themes: Vec<Option<outpost_tokens::Theme>>,
-    workspace_accents: Vec<Option<outpost_tokens::Accent>>,
     overview_background: String,
     application_scale_percent: u16,
     reduced_motion: bool,
@@ -726,8 +724,6 @@ impl Default for Preferences {
             accent: outpost_tokens::Accent::Amber,
             workspace_backgrounds: vec!["default".to_owned()],
             workspace_appearances: vec![None],
-            workspace_themes: vec![None],
-            workspace_accents: vec![None],
             overview_background: "ember-reach".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
@@ -854,38 +850,18 @@ impl Preferences {
             .flatten()
             .unwrap_or(self.appearance)
     }
-    fn theme_for(&self, workspace: usize) -> outpost_tokens::Theme {
-        self.workspace_themes
-            .get(workspace)
-            .copied()
-            .flatten()
-            .unwrap_or(self.theme)
+    fn theme_for(&self, _workspace: usize) -> outpost_tokens::Theme {
+        outpost_tokens::Theme::default()
     }
-    fn accent_for(&self, workspace: usize) -> outpost_tokens::Accent {
-        self.workspace_accents
-            .get(workspace)
-            .copied()
-            .flatten()
-            .unwrap_or(self.accent)
+    fn accent_for(&self, _workspace: usize) -> outpost_tokens::Accent {
+        outpost_tokens::Accent::default()
     }
     fn palette_tint(
         &self,
-        workspace: usize,
+        _workspace: usize,
         tint: outpost_tokens::WorkspaceTint,
     ) -> Option<outpost_tokens::WorkspaceTint> {
-        if self
-            .workspace_themes
-            .get(workspace)
-            .is_some_and(Option::is_some)
-            || self
-                .workspace_accents
-                .get(workspace)
-                .is_some_and(Option::is_some)
-        {
-            None
-        } else {
-            Some(tint)
-        }
+        Some(tint)
     }
 
     fn fresh(entropy: u64) -> Self {
@@ -1099,35 +1075,12 @@ impl Preferences {
                 .join(",")
         ));
         for index in 0..self.layouts.len() {
-            for (field, value) in [
-                (
-                    "appearance",
-                    self.workspace_appearances
-                        .get(index)
-                        .copied()
-                        .flatten()
-                        .map(|v| v.label()),
-                ),
-                (
-                    "theme",
-                    self.workspace_themes
-                        .get(index)
-                        .copied()
-                        .flatten()
-                        .map(|v| v.id()),
-                ),
-                (
-                    "accent",
-                    self.workspace_accents
-                        .get(index)
-                        .copied()
-                        .flatten()
-                        .map(|v| v.id()),
-                ),
-            ] {
-                if let Some(value) = value {
-                    contents.push_str(&format!("workspace.{}.{field}={value}\n", index + 1));
-                }
+            if let Some(mode) = self.workspace_appearances.get(index).copied().flatten() {
+                contents.push_str(&format!(
+                    "workspace.{}.appearance={}\n",
+                    index + 1,
+                    mode.label()
+                ));
             }
             contents.push_str(&format!(
                 "workspace.{}.active={}\nworkspace.{}.name={}\nworkspace.{}.background={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\nworkspace.{}.profile={}\nworkspace.{}.root={}\nworkspace.{}.network={}\n",
@@ -1190,8 +1143,6 @@ impl Preferences {
             .unwrap_or_else(|| "default".to_owned());
         self.workspace_backgrounds.resize(count, fallback);
         self.workspace_appearances.resize(count, None);
-        self.workspace_themes.resize(count, None);
-        self.workspace_accents.resize(count, None);
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         while self.workspace_names.len() < count {
@@ -1220,8 +1171,6 @@ impl Preferences {
             .unwrap_or_else(|| "default".to_owned());
         self.workspace_backgrounds.resize(count, fallback);
         self.workspace_appearances.resize(count, None);
-        self.workspace_themes.resize(count, None);
-        self.workspace_accents.resize(count, None);
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         self.workspace_names.truncate(count);
@@ -1261,8 +1210,6 @@ impl Preferences {
         self.ensure_workspace_count(index + 1);
         match field {
             "appearance" => self.workspace_appearances[index] = AppearanceMode::parse(value),
-            "theme" => self.workspace_themes[index] = outpost_tokens::Theme::parse(value),
-            "accent" => self.workspace_accents[index] = outpost_tokens::Accent::parse(value),
             "active" => match value {
                 "enabled" => self.active_workspaces[index] = true,
                 "disabled" => self.active_workspaces[index] = false,
@@ -2040,7 +1987,7 @@ fn window_border_color(focused: bool, palette: outpost_tokens::Palette) -> outpo
     if focused {
         palette.focus
     } else {
-        outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 72)
+        outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 210)
     }
 }
 
@@ -2586,6 +2533,8 @@ struct Metrics {
 struct ScanoutBuffer {
     framebuffer: control::framebuffer::Handle,
     buffer: control::dumbbuffer::DumbBuffer,
+    // Pixman blends in cached RAM, never by reading slow GPU scanout memory.
+    pixels: Vec<u8>,
 }
 
 struct DirectOutput {
@@ -2594,11 +2543,14 @@ struct DirectOutput {
     scanouts: [ScanoutBuffer; 2],
     front: usize,
     flip_pending: bool,
+    flip_deadline: Option<Instant>,
+    connector: connector::Handle,
+    mode: control::Mode,
     pending_damage: [Vec<Rectangle<i32, Physical>>; 2],
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
     scale: f64,
-    overview_background: String,
+    overview_wallpaper: cairo::ImageSurface,
     overview_chrome: MemoryRenderBuffer,
     overview_chrome_state: OverviewChromeState,
     overview_hover_overlay: Option<MemoryRenderBuffer>,
@@ -3428,7 +3380,7 @@ impl DirectOutput {
             self.physical_size,
             self.size,
             self.scale,
-            &self.overview_background,
+            &self.overview_wallpaper,
             self.overview_chrome_state.clone(),
         )?;
         self.overview_hover_overlay = None;
@@ -3452,12 +3404,12 @@ impl DirectOutput {
         &mut self,
         background: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        self.overview_background = background.to_owned();
+        self.overview_wallpaper = create_overview_wallpaper(self.physical_size, background)?;
         self.overview_chrome = create_overview_chrome(
             self.physical_size,
             self.size,
             self.scale,
-            &self.overview_background,
+            &self.overview_wallpaper,
             self.overview_chrome_state.clone(),
         )?;
         for pending in &mut self.pending_damage {
@@ -3545,7 +3497,7 @@ impl DirectOutput {
                 self.physical_size,
                 self.size,
                 self.scale,
-                &self.overview_background,
+                &self.overview_wallpaper,
                 chrome_state.clone(),
             )?;
             self.overview_chrome_state = chrome_state;
@@ -3765,10 +3717,9 @@ impl DirectOutput {
         {
             let scanout = &mut self.scanouts[back];
             let pitch = scanout.buffer.pitch() as usize;
-            let mut mapping = self.device.map_dumb_buffer(&mut scanout.buffer)?;
-            let bytes = mapping.as_mut();
-            // SAFETY: the Pixman image is dropped before the DRM mapping.
-            // The pitch and dimensions come from this dumb buffer allocation.
+            let bytes = &mut scanout.pixels;
+            // SAFETY: the Pixman image is dropped before these owned pixels
+            // can be resized or copied into the scanout. Pitch matches allocation.
             let mut image: pixman::Image<'static, 'static> = unsafe {
                 pixman::Image::from_raw_mut(
                     pixman::FormatCode::X8R8G8B8,
@@ -3869,39 +3820,41 @@ impl DirectOutput {
             // Overview intentionally leaves background around its Workspace
             // cards, so cursor-only damage must restore those uncovered pixels
             // before the visible elements are composited.
-            frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), &damage)?;
-            if let Some(chrome) = overview_chrome {
-                draw_render_elements(&mut frame, self.scale, &[chrome], &damage)?;
-            }
-            draw_render_elements(&mut frame, self.scale, &elements, &damage)?;
-            if let Some(overlay) = overview_hover {
-                draw_render_elements(&mut frame, self.scale, &[overlay], &damage)?;
-            }
-            if let Some(menu) = overview_menu {
-                draw_render_elements(&mut frame, self.scale, &[menu], &damage)?;
-            }
-            if let Some(confirmation) = confirmation {
-                draw_render_elements(&mut frame, self.scale, &[confirmation], &damage)?;
-            }
-            if let Some(power) = overview_power {
-                draw_render_elements(&mut frame, self.scale, &[power], &damage)?;
-            }
-            if let Some(creation) = workspace_creation {
-                draw_render_elements(&mut frame, self.scale, &[creation], &damage)?;
-            }
+            if screensaver.is_none() {
+                frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), &damage)?;
+                if let Some(chrome) = overview_chrome {
+                    draw_render_elements(&mut frame, self.scale, &[chrome], &damage)?;
+                }
+                draw_render_elements(&mut frame, self.scale, &elements, &damage)?;
+                if let Some(overlay) = overview_hover {
+                    draw_render_elements(&mut frame, self.scale, &[overlay], &damage)?;
+                }
+                if let Some(menu) = overview_menu {
+                    draw_render_elements(&mut frame, self.scale, &[menu], &damage)?;
+                }
+                if let Some(confirmation) = confirmation {
+                    draw_render_elements(&mut frame, self.scale, &[confirmation], &damage)?;
+                }
+                if let Some(power) = overview_power {
+                    draw_render_elements(&mut frame, self.scale, &[power], &damage)?;
+                }
+                if let Some(creation) = workspace_creation {
+                    draw_render_elements(&mut frame, self.scale, &[creation], &damage)?;
+                }
 
-            draw_render_elements(&mut frame, self.scale, &native_elements, &damage)?;
-            if let Some(notice) = zoom_notice {
-                draw_render_elements(&mut frame, self.scale, &[notice], &damage)?;
+                draw_render_elements(&mut frame, self.scale, &native_elements, &damage)?;
+                if let Some(notice) = zoom_notice {
+                    draw_render_elements(&mut frame, self.scale, &[notice], &damage)?;
+                }
+                if let Some(toasts) = notification_toasts {
+                    draw_render_elements(&mut frame, self.scale, &[toasts], &damage)?;
+                }
+                if let Some(cursor) = named_cursor {
+                    draw_render_elements(&mut frame, self.scale, &[cursor], &damage)?;
+                }
+                draw_render_elements(&mut frame, self.scale, &dnd_icon, &damage)?;
+                draw_render_elements(&mut frame, self.scale, &surface_cursor, &damage)?;
             }
-            if let Some(toasts) = notification_toasts {
-                draw_render_elements(&mut frame, self.scale, &[toasts], &damage)?;
-            }
-            if let Some(cursor) = named_cursor {
-                draw_render_elements(&mut frame, self.scale, &[cursor], &damage)?;
-            }
-            draw_render_elements(&mut frame, self.scale, &dnd_icon, &damage)?;
-            draw_render_elements(&mut frame, self.scale, &surface_cursor, &damage)?;
             if let Some(screensaver) = screensaver {
                 draw_render_elements(&mut frame, self.scale, &[screensaver], &damage)?;
             }
@@ -3910,6 +3863,17 @@ impl DirectOutput {
             }
             frame.finish()?.wait()?;
         }
+        let scanout = &mut self.scanouts[back];
+        let pitch = scanout.buffer.pitch() as usize;
+        let mut mapping = self.device.map_dumb_buffer(&mut scanout.buffer)?;
+        copy_scanout_damage(
+            &scanout.pixels,
+            mapping.as_mut(),
+            pitch,
+            self.physical_size,
+            &damage,
+        );
+        drop(mapping);
         self.device.page_flip(
             self.crtc,
             self.scanouts[back].framebuffer,
@@ -3918,13 +3882,16 @@ impl DirectOutput {
         )?;
         self.front = back;
         self.flip_pending = true;
+        self.flip_deadline = Some(Instant::now() + Duration::from_secs(1));
         Ok(())
     }
 }
 
 impl Drop for DirectOutput {
     fn drop(&mut self) {
-        let _ = self.device.set_crtc(self.crtc, None, (0, 0), &[], None);
+        if self.device.is_active() {
+            let _ = self.device.set_crtc(self.crtc, None, (0, 0), &[], None);
+        }
         for scanout in &self.scanouts {
             let _ = self.device.destroy_framebuffer(scanout.framebuffer);
         }
@@ -5465,10 +5432,44 @@ impl State {
             || self.pending_input_at.is_some()
     }
 
+    fn recover_stalled_output(&mut self) {
+        let device = &self.output.device;
+        let crtc = self.output.crtc;
+        let framebuffer = self.output.scanouts[self.output.front].framebuffer;
+        let connector = self.output.connector;
+        let mode = self.output.mode;
+        let recovery = recover_pending_flip(
+            device.is_active(),
+            &mut self.output.flip_pending,
+            &mut self.output.flip_deadline,
+            Instant::now(),
+            || device.set_crtc(crtc, Some(framebuffer), (0, 0), &[connector], Some(mode)),
+        );
+        match recovery {
+            Some(Ok(())) => {
+                self.full_output_damage = true;
+                self.output_dirty = true;
+                tracing::warn!("restored scanout after seat activation or missing page flip");
+            }
+            Some(Err(error)) => {
+                tracing::warn!(?error, "scanout recovery failed; retrying in one second")
+            }
+            None => {}
+        }
+    }
+
     fn render_timeout(&self) -> Duration {
+        if let Some(wait) = blocked_output_wait(
+            self.output.device.is_active(),
+            self.output.flip_pending,
+            self.output.flip_deadline,
+            Instant::now(),
+        ) {
+            return wait;
+        }
         let timeout = self.render_timeout_base();
         if screensaver_worker::pending() {
-            timeout.min(SCREENSAVER_FRAME_INTERVAL)
+            timeout.min(Duration::from_millis(2))
         } else {
             timeout
         }
@@ -6567,20 +6568,8 @@ impl State {
                 self.preferences.workspace_appearances[workspace] = Some(mode);
                 self.apply_workspace_appearance(workspace)
             }
-            ["v1", "theme", theme] => {
-                let workspace = requesting_workspace.ok_or("Theme changes require a Workspace.")?;
-                let theme =
-                    outpost_tokens::Theme::parse(theme).ok_or("That theme is unavailable.")?;
-                self.preferences.workspace_themes[workspace] = Some(theme);
-                self.apply_workspace_appearance(workspace)
-            }
-            ["v1", "accent", accent] => {
-                let workspace =
-                    requesting_workspace.ok_or("Accent changes require a Workspace.")?;
-                let accent =
-                    outpost_tokens::Accent::parse(accent).ok_or("That accent is unavailable.")?;
-                self.preferences.workspace_accents[workspace] = Some(accent);
-                self.apply_workspace_appearance(workspace)
+            ["v1", "theme" | "accent", _] => {
+                Err("Workspace colors follow the background automatically.".to_owned())
             }
             ["v1", "workspace-background", background] => {
                 let workspace = requesting_workspace.ok_or_else(|| {
@@ -7244,7 +7233,7 @@ impl State {
             self.output_dirty = true;
             self.full_output_damage = true;
         }
-        if self.output.flip_pending {
+        if !self.output.device.is_active() || self.output.flip_pending {
             return Ok(());
         }
         if !compositor_frame_needed(
@@ -11334,33 +11323,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if env::args().nth(1).as_deref() == Some("--screensaver-renderer") {
-        return screensaver_worker::run(|request| {
-            let mut surface = cairo::ImageSurface::create(
-                cairo::Format::ARgb32,
-                request.width as i32,
-                request.height as i32,
-            )
-            .map_err(|e| io::Error::other(e.to_string()))?;
-            {
-                let context =
-                    cairo::Context::new(&surface).map_err(|e| io::Error::other(e.to_string()))?;
-                draw_screensaver_scene(
-                    &context,
-                    CoreRect::new(0, 0, request.width as i32, request.height as i32),
-                    ScreensaverKind::ALL[request.kind as usize],
-                    Duration::from_millis(request.millis),
-                    request.reduced,
-                )
-                .map_err(|e| io::Error::other(e.to_string()))?;
-            }
-            surface.flush();
-            let data = surface
-                .data()
-                .map_err(|e| io::Error::other(e.to_string()))?;
-            Ok(data.to_vec())
-        })
-        .map_err(Into::into);
+        let mut renderer = ScreensaverTileRenderer::default();
+        return screensaver_worker::run(|request| renderer.render(request)).map_err(Into::into);
     }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -11388,9 +11354,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let display_handle = display.handle();
 
     let (mut session, session_notifier) = LibSeatSession::new()?;
-    event_loop
-        .handle()
-        .insert_source(session_notifier, |_, _, _| {})?;
 
     let (output, output_notifier) =
         create_direct_output(&mut session, &preferences.overview_background)?;
@@ -11409,6 +11372,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .insert_source(output_notifier, |event, _, state| match event {
             DrmEvent::VBlank(crtc) if crtc == state.output.crtc => {
                 state.output.flip_pending = false;
+                state.output.flip_deadline = None;
             }
             DrmEvent::VBlank(_) => {}
             DrmEvent::Error(error) => tracing::warn!(?error, "DRM event error"),
@@ -11452,6 +11416,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     libinput_context
         .udev_assign_seat(&session.seat())
         .map_err(|()| io::Error::other("libinput could not assign the Outpost seat"))?;
+    let mut session_input = libinput_context.clone();
+    event_loop
+        .handle()
+        .insert_source(session_notifier, move |event, _, state| match event {
+            SessionEvent::PauseSession => {
+                session_input.suspend();
+                state.output.device.pause();
+                state.output.flip_pending = false;
+                state.output.flip_deadline = None;
+                tracing::info!("seat paused; display and input suspended");
+            }
+            SessionEvent::ActivateSession => {
+                if let Err(error) = state.output.device.activate(false) {
+                    tracing::warn!(?error, "could not activate DRM device");
+                }
+                if let Err(error) = session_input.resume() {
+                    tracing::warn!(?error, "could not resume input");
+                }
+                state.output.flip_pending = true;
+                state.output.flip_deadline = Some(Instant::now());
+                state.recover_stalled_output();
+                tracing::info!("seat activated; display restoration requested");
+            }
+        })?;
     let libinput_backend = LibinputInputBackend::new(libinput_context);
     event_loop
         .handle()
@@ -11820,6 +11808,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     loop {
+        state.recover_stalled_output();
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
         state.advance_screensaver(Instant::now());
         state.advance_session_lock();
@@ -11832,6 +11821,166 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.reap_exited_workspace_supervisors();
         state.render_if_dirty()?;
         state.display_handle.flush_clients()?;
+    }
+}
+
+// Re-establish scanout before releasing either buffer for rendering. A failed
+// modeset retains the pending state and gets a bounded retry, never a busy loop.
+fn recover_pending_flip<E>(
+    active: bool,
+    pending: &mut bool,
+    deadline: &mut Option<Instant>,
+    now: Instant,
+    restore: impl FnOnce() -> Result<(), E>,
+) -> Option<Result<(), E>> {
+    if !active || !*pending || deadline.is_none_or(|at| now < at) {
+        return None;
+    }
+    *deadline = Some(now + Duration::from_secs(1));
+    let result = restore();
+    if result.is_ok() {
+        *pending = false;
+        *deadline = None;
+    }
+    Some(result)
+}
+
+// Blocked outputs cannot consume frame/animation deadlines until DRM can render.
+fn blocked_output_wait(
+    active: bool,
+    pending: bool,
+    deadline: Option<Instant>,
+    now: Instant,
+) -> Option<Duration> {
+    if !active {
+        return Some(Duration::from_secs(1));
+    }
+    pending.then(|| {
+        deadline
+            .map(|d| d.saturating_duration_since(now))
+            .unwrap_or(Duration::from_secs(1))
+            .max(Duration::from_millis(1))
+    })
+}
+
+#[cfg(test)]
+mod resume_scheduling_tests {
+    use super::*;
+    #[test]
+    fn lost_flip_recovers_once_and_releases_rendering() {
+        let now = Instant::now();
+        let mut pending = true;
+        let mut deadline = Some(now + Duration::from_secs(1));
+        assert!(
+            recover_pending_flip::<()>(true, &mut pending, &mut deadline, now, || panic!(
+                "too early"
+            ))
+            .is_none()
+        );
+        assert_eq!(
+            recover_pending_flip(
+                true,
+                &mut pending,
+                &mut deadline,
+                now + Duration::from_secs(2),
+                || Ok::<_, ()>(())
+            ),
+            Some(Ok(()))
+        );
+        assert!(!pending && deadline.is_none());
+        assert!(
+            recover_pending_flip::<()>(
+                true,
+                &mut pending,
+                &mut deadline,
+                now + Duration::from_secs(3),
+                || panic!("already recovered")
+            )
+            .is_none()
+        );
+    }
+    #[test]
+    fn failed_modeset_preserves_buffers_and_delays_retry() {
+        let now = Instant::now();
+        let mut pending = true;
+        let mut deadline = Some(now);
+        assert_eq!(
+            recover_pending_flip(true, &mut pending, &mut deadline, now, || Err(
+                "device unavailable"
+            )),
+            Some(Err("device unavailable"))
+        );
+        assert!(pending);
+        assert_eq!(
+            blocked_output_wait(true, pending, deadline, now),
+            Some(Duration::from_secs(1))
+        );
+        assert!(
+            recover_pending_flip::<()>(
+                true,
+                &mut pending,
+                &mut deadline,
+                now + Duration::from_millis(500),
+                || panic!("retry too soon")
+            )
+            .is_none()
+        );
+        assert_eq!(
+            recover_pending_flip(
+                true,
+                &mut pending,
+                &mut deadline,
+                now + Duration::from_secs(1),
+                || Ok::<_, ()>(())
+            ),
+            Some(Ok(()))
+        );
+        assert!(!pending);
+    }
+    #[test]
+    fn inactive_seat_never_modesets() {
+        let now = Instant::now();
+        let mut pending = true;
+        let mut deadline = Some(now);
+        assert!(
+            recover_pending_flip::<()>(
+                false,
+                &mut pending,
+                &mut deadline,
+                now + Duration::from_secs(60),
+                || panic!("inactive seat")
+            )
+            .is_none()
+        );
+        assert!(pending);
+    }
+    #[test]
+    fn paused_output_does_not_spin_on_expired_frame() {
+        let now = Instant::now();
+        assert_eq!(
+            blocked_output_wait(false, true, Some(now), now),
+            Some(Duration::from_secs(1))
+        );
+    }
+    #[test]
+    fn lost_flip_wait_is_bounded_and_never_zero() {
+        let now = Instant::now();
+        assert_eq!(
+            blocked_output_wait(true, true, Some(now + Duration::from_secs(1)), now),
+            Some(Duration::from_secs(1))
+        );
+        assert_eq!(
+            blocked_output_wait(true, true, Some(now), now),
+            Some(Duration::from_millis(1))
+        );
+        assert_eq!(
+            blocked_output_wait(true, true, None, now),
+            Some(Duration::from_secs(1))
+        );
+    }
+    #[test]
+    fn completed_flip_restores_normal_frame_scheduling() {
+        assert_eq!(blocked_output_wait(true, false, None, Instant::now()), None);
     }
 }
 
@@ -12095,15 +12244,7 @@ fn render_workspace(
             let mut target = renderer.bind(&mut image)?;
             let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
             let backdrop_color = PANEL_BACKDROP_COLOR.as_srgba_f32();
-            let backdrop_buffer =
-                SolidColorBuffer::new((backdrop.width, backdrop.height), backdrop_color);
-            let backdrop = SolidColorRenderElement::from_buffer(
-                &backdrop_buffer,
-                (backdrop.x, backdrop.y),
-                1.0,
-                1.0,
-                Kind::Unspecified,
-            );
+            let backdrop = solid_color_rect_element(backdrop, scale, backdrop_color);
             draw_render_elements::<PixmanRenderer, _, _>(
                 &mut frame,
                 scale,
@@ -12373,22 +12514,11 @@ fn sample_surface_tint(
 
 fn workspace_tint(selection: &str) -> outpost_tokens::WorkspaceTint {
     const FALLBACK: outpost_tokens::WorkspaceTint = outpost_tokens::WorkspaceTint(27, 91, 83);
-    if let Some(background) = outpost_tokens::background(selection) {
-        return background.tint;
-    }
-    if let Some(name) = selection.strip_prefix("imported:")
-        && outpost_tokens::valid_imported_background_name(name)
-    {
-        for path in [
-            outpost_tokens::background_cache_dir().join(name),
-            outpost_tokens::background_library_dir().join(name),
-        ] {
-            if let Ok(mut file) = File::open(path)
-                && let Ok(mut surface) = cairo::ImageSurface::create_from_png(&mut file)
-            {
-                return sample_surface_tint(&mut surface, FALLBACK);
-            }
-        }
+    if let Ok(mut surface) = load_background_surface(
+        selection,
+        include_bytes!("../../../design/backgrounds/workspace-wallpaper.png"),
+    ) {
+        return sample_surface_tint(&mut surface, FALLBACK);
     }
     FALLBACK
 }
@@ -12496,11 +12626,12 @@ fn create_direct_output(
         hovered: None,
         hovered_action: None,
     };
+    let overview_wallpaper = create_overview_wallpaper(output_size, overview_background)?;
     let overview_chrome = create_overview_chrome(
         output_size,
         output_size,
         1.0,
-        overview_background,
+        &overview_wallpaper,
         overview_chrome_state.clone(),
     )?;
 
@@ -12511,11 +12642,14 @@ fn create_direct_output(
             scanouts,
             front: 0,
             flip_pending: false,
+            flip_deadline: None,
+            connector: connector.handle(),
+            mode,
             pending_damage: [Vec::new(), Vec::new()],
             physical_size: output_size,
             size: output_size,
             scale: 1.0,
-            overview_background: overview_background.to_owned(),
+            overview_wallpaper,
             overview_chrome,
             overview_chrome_state,
             overview_hover_overlay: None,
@@ -12536,27 +12670,41 @@ fn create_direct_output(
     ))
 }
 
+fn create_overview_wallpaper(
+    physical_size: Size<i32, Physical>,
+    background: &str,
+) -> Result<cairo::ImageSurface, Box<dyn std::error::Error>> {
+    const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/summary-wallpaper.png");
+    let wallpaper = load_background_surface(background, WALLPAPER)?;
+    let surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    let context = cairo::Context::new(&surface)?;
+    context.scale(
+        f64::from(physical_size.w) / f64::from(wallpaper.width()),
+        f64::from(physical_size.h) / f64::from(wallpaper.height()),
+    );
+    context.set_source_surface(&wallpaper, 0.0, 0.0)?;
+    context.paint()?;
+    drop(context);
+    surface.flush();
+    Ok(surface)
+}
+
 fn create_overview_chrome(
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
     scale: f64,
-    background: &str,
+    wallpaper: &cairo::ImageSurface,
     state: OverviewChromeState,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
-    const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/summary-wallpaper.png");
     let mut surface =
         cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
     {
         let context = cairo::Context::new(&surface)?;
-        let wallpaper = load_background_surface(background, WALLPAPER)?;
-        context.save()?;
-        context.scale(
-            f64::from(physical_size.w) / f64::from(wallpaper.width()),
-            f64::from(physical_size.h) / f64::from(wallpaper.height()),
-        );
-        context.set_source_surface(&wallpaper, 0.0, 0.0)?;
+        // The immutable wallpaper is decoded and scaled only at output creation
+        // or background replacement, never during pointer hover transitions.
+        context.set_source_surface(wallpaper, 0.0, 0.0)?;
         context.paint()?;
-        context.restore()?;
         context.scale(scale, scale);
 
         let views = overview_layout(size, &state.active);
@@ -12606,6 +12754,116 @@ fn create_session_transition_overlay(
             (physical_size.w, physical_size.h).into(),
         )]),
     ))
+}
+
+fn render_screensaver_rows(
+    request: screensaver_worker::Request,
+    first_row: u32,
+    rows: u32,
+) -> io::Result<Vec<u8>> {
+    let render = || -> Result<Vec<u8>, cairo::Error> {
+        let mut surface =
+            cairo::ImageSurface::create(cairo::Format::ARgb32, request.width as i32, rows as i32)?;
+        {
+            let context = cairo::Context::new(&surface)?;
+            context.translate(0.0, -f64::from(first_row));
+            draw_screensaver_scene(
+                &context,
+                CoreRect::new(0, 0, request.width as i32, request.height as i32),
+                ScreensaverKind::ALL[request.kind as usize],
+                Duration::from_millis(request.millis),
+                request.reduced,
+            )?;
+        }
+        surface.flush();
+        let data = surface.data().map_err(|_| cairo::Error::ReadError)?;
+        Ok(data.to_vec())
+    };
+    render().map_err(|error| io::Error::other(error.to_string()))
+}
+
+type ScreensaverTileJob = (screensaver_worker::Request, u32, u32);
+struct ScreensaverTileWorker {
+    jobs: std::sync::mpsc::Sender<ScreensaverTileJob>,
+    frames: std::sync::mpsc::Receiver<io::Result<Vec<u8>>>,
+    thread: std::thread::JoinHandle<()>,
+}
+#[derive(Default)]
+struct ScreensaverTileRenderer {
+    workers: Vec<ScreensaverTileWorker>,
+    kind: Option<u32>,
+}
+impl ScreensaverTileRenderer {
+    fn start(&mut self, count: usize) -> io::Result<()> {
+        for index in 0..count.clamp(1, 8) {
+            let (jobs, incoming) = std::sync::mpsc::channel::<ScreensaverTileJob>();
+            let (finished, frames) = std::sync::mpsc::channel();
+            let thread = std::thread::Builder::new()
+                .name(format!("scene-tile-{index}"))
+                .spawn(move || {
+                    while let Ok((request, first, rows)) = incoming.recv() {
+                        if finished
+                            .send(render_screensaver_rows(request, first, rows))
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                })?;
+            self.workers.push(ScreensaverTileWorker {
+                jobs,
+                frames,
+                thread,
+            });
+        }
+        Ok(())
+    }
+
+    fn render(&mut self, request: screensaver_worker::Request) -> io::Result<Vec<u8>> {
+        // Release per-thread artwork before changing scenes, keeping the child
+        // inside its existing memory limit even after previewing every scene.
+        if self.kind.is_some_and(|kind| kind != request.kind) {
+            for worker in self.workers.drain(..) {
+                drop(worker.jobs);
+                let _ = worker.thread.join();
+            }
+        }
+        self.kind = Some(request.kind);
+        let scenic = matches!(
+            ScreensaverKind::ALL[request.kind as usize],
+            ScreensaverKind::OutpostDrift
+                | ScreensaverKind::OutpostTide
+                | ScreensaverKind::OutpostAurora
+                | ScreensaverKind::OutpostRelay
+                | ScreensaverKind::EmberField
+        );
+        // Solar Journey already parallelizes expensive planet shading. Small
+        // thumbnails and reduced-motion stills do not need a tile worker pool.
+        if !scenic || request.width * request.height < 1_000_000 || request.reduced {
+            return render_screensaver_rows(request, 0, request.height);
+        }
+        if self.workers.is_empty() {
+            self.start(std::thread::available_parallelism().map_or(1, |count| count.get()))?;
+        }
+        let count = self.workers.len() as u32;
+        for (index, worker) in self.workers.iter().enumerate() {
+            let first = request.height * index as u32 / count;
+            let last = request.height * (index as u32 + 1) / count;
+            worker
+                .jobs
+                .send((request, first, last - first))
+                .map_err(|_| io::Error::other("scene tile worker exited"))?;
+        }
+        let mut pixels = Vec::with_capacity(request.width as usize * request.height as usize * 4);
+        for worker in &self.workers {
+            let tile = worker
+                .frames
+                .recv()
+                .map_err(|_| io::Error::other("scene tile unavailable"))??;
+            pixels.extend_from_slice(&tile);
+        }
+        Ok(pixels)
+    }
 }
 
 fn screensaver_pixels(
@@ -15813,6 +16071,25 @@ fn draw_overview_actions(
     context.stroke()
 }
 
+fn copy_scanout_damage(
+    pixels: &[u8],
+    scanout: &mut [u8],
+    pitch: usize,
+    size: Size<i32, Physical>,
+    damage: &[Rectangle<i32, Physical>],
+) {
+    let bounds = Rectangle::from_size(size);
+    for rect in damage.iter().filter_map(|rect| rect.intersection(bounds)) {
+        let start_x = rect.loc.x as usize * 4;
+        let row_bytes = rect.size.w as usize * 4;
+        for y in rect.loc.y..rect.loc.y + rect.size.h {
+            let start = y as usize * pitch + start_x;
+            let end = start + row_bytes;
+            scanout[start..end].copy_from_slice(&pixels[start..end]);
+        }
+    }
+}
+
 fn create_scanout_buffer(
     device: &drm::DrmDevice,
     width: u16,
@@ -15823,15 +16100,18 @@ fn create_scanout_buffer(
         DrmFourcc::Xrgb8888,
         32,
     )?;
+    let pitch = buffer.pitch() as usize;
+    let mut pixels = vec![0; pitch * usize::from(height)];
+    paint_startup_canvas(&mut pixels, pitch, width.into(), height.into());
     {
-        let pitch = buffer.pitch() as usize;
         let mut mapping = device.map_dumb_buffer(&mut buffer)?;
-        paint_startup_canvas(mapping.as_mut(), pitch, width.into(), height.into());
+        mapping.as_mut()[..pixels.len()].copy_from_slice(&pixels);
     }
     let framebuffer = device.add_framebuffer(&buffer, 24, 32)?;
     Ok(ScanoutBuffer {
         framebuffer,
         buffer,
+        pixels,
     })
 }
 
@@ -16383,12 +16663,113 @@ mod tests {
         assert_eq!(window_border_color(true, palette), palette.focus);
         assert_eq!(
             window_border_color(false, palette),
-            outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 72)
+            outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 210)
         );
         assert_ne!(
             window_border_color(true, palette),
             outpost_tokens::FOCUS_BORDER
         );
+    }
+
+    #[test]
+    fn parallel_scenic_tiles_match_the_single_frame_renderer() {
+        let mut tiled = ScreensaverTileRenderer::default();
+        tiled.start(3).unwrap();
+        for kind in 0..5 {
+            let request = screensaver_worker::Request {
+                width: 1280,
+                height: 801,
+                kind,
+                millis: 12345,
+                reduced: false,
+            };
+            let expected = render_screensaver_rows(request, 0, request.height).unwrap();
+            let actual = tiled.render(request).unwrap();
+            assert_eq!(actual.len(), expected.len());
+            let worst = actual
+                .iter()
+                .zip(&expected)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(
+                worst <= 2,
+                "scene {kind} tile seam or rendering mismatch: {worst}"
+            );
+        }
+    }
+
+    #[test]
+    fn overview_hover_reuses_immutable_wallpaper_pixels() {
+        let size = Size::<i32, Physical>::from((640, 400));
+        let mut wallpaper = create_overview_wallpaper(size, "ember-reach").unwrap();
+        let original = wallpaper.data().unwrap().to_vec();
+        for hovered in [None, Some(0), Some(1), None] {
+            create_overview_chrome(
+                size,
+                size,
+                1.0,
+                &wallpaper,
+                OverviewChromeState {
+                    active: vec![true, true],
+                    hovered,
+                    hovered_action: None,
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(wallpaper.data().unwrap().as_ref(), original.as_slice());
+        let mut alternate = create_overview_wallpaper(size, "aurora-fold").unwrap();
+        assert_ne!(alternate.data().unwrap().as_ref(), original.as_slice());
+    }
+
+    #[test]
+    fn scanout_damage_copy_preserves_padding_and_untouched_pixels() {
+        let size = Size::<i32, Physical>::from((5, 4));
+        let pitch = 32; // Hardware rows can be padded beyond width * 4.
+        let pixels = (0..pitch * 4).map(|n| n as u8).collect::<Vec<_>>();
+        let mut scanout = vec![255; pixels.len()];
+        copy_scanout_damage(
+            &pixels,
+            &mut scanout,
+            pitch,
+            size,
+            &[
+                Rectangle::new((-2, 1).into(), (4, 2).into()),
+                Rectangle::new((4, 3).into(), (8, 8).into()),
+            ],
+        );
+        for y in 0..4 {
+            for x in 0..pitch {
+                let copied = ((y == 1 || y == 2) && x < 8) || (y == 3 && (16..20).contains(&x));
+                assert_eq!(
+                    scanout[y * pitch + x],
+                    if copied { pixels[y * pitch + x] } else { 255 }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn panel_backdrop_reaches_physical_output_edges_at_all_zoom_levels() {
+        for (width, height) in [(1280, 800), (2880, 1800), (3840, 2160)] {
+            for zoom in ZOOM_STEPS {
+                let size = logical_output_size((width, height).into(), zoom);
+                let area = CoreRect::new(
+                    outpost_tokens::RAIL_WIDTH,
+                    0,
+                    size.w - outpost_tokens::RAIL_WIDTH,
+                    size.h,
+                );
+                let scale = f64::from(zoom) / 100.0;
+                let backdrop =
+                    solid_color_rect_element(area, scale, PANEL_BACKDROP_COLOR.as_srgba_f32());
+                let actual = backdrop.geometry(scale.into());
+                assert_eq!(actual, smithay_rect(area).to_physical_precise_round(scale));
+                assert!((actual.loc.x + actual.size.w - width).abs() <= 2);
+                assert!((actual.size.h - height).abs() <= 2);
+            }
+        }
     }
 
     #[test]
@@ -16857,6 +17238,25 @@ mod tests {
         assert_eq!(
             overview_power_action(size, (640.0, 541.0).into(), 0x110),
             Some(OverviewPowerAction::Close)
+        );
+    }
+
+    #[test]
+    fn bundled_workspace_tint_comes_from_actual_artwork() {
+        for selection in ["frostline-station", "ember-reach", "default"] {
+            let mut image = load_background_surface(
+                selection,
+                include_bytes!("../../../design/backgrounds/workspace-wallpaper.png"),
+            )
+            .unwrap();
+            assert_eq!(
+                workspace_tint(selection),
+                sample_surface_tint(&mut image, outpost_tokens::WorkspaceTint(27, 91, 83))
+            );
+        }
+        assert_ne!(
+            workspace_tint("frostline-station"),
+            workspace_tint("ember-reach")
         );
     }
 
@@ -17461,23 +17861,30 @@ mod tests {
     #[test]
     fn workspace_appearance_migrates_legacy_defaults_without_cross_workspace_changes() {
         let mut preferences = Preferences::parse(
-            "workspace-count=2\ntheme=aurora\nappearance=light\naccent=teal\nworkspace.1.appearance=dark\nworkspace.1.theme=horizon\n",
+            "workspace-count=2\ntheme=aurora\nappearance=light\naccent=teal\nworkspace.1.appearance=dark\nworkspace.1.theme=horizon\nworkspace.1.accent=rose\n",
         );
         assert_eq!(preferences.appearance_for(0), AppearanceMode::Dark);
         assert_eq!(preferences.appearance_for(1), AppearanceMode::Light);
-        assert_eq!(preferences.theme_for(0), outpost_tokens::Theme::Horizon);
-        assert_eq!(preferences.theme_for(1), outpost_tokens::Theme::Aurora);
-        preferences.workspace_accents[0] = Some(outpost_tokens::Accent::Amber);
-        assert_eq!(preferences.accent_for(1), outpost_tokens::Accent::Teal);
-        let restored = Preferences::parse(&preferences.serialize());
+        let tint = outpost_tokens::WorkspaceTint(34, 85, 121);
+        for workspace in 0..2 {
+            assert_eq!(preferences.palette_tint(workspace, tint), Some(tint));
+            assert_eq!(
+                preferences.theme_for(workspace),
+                outpost_tokens::Theme::default()
+            );
+            assert_eq!(
+                preferences.accent_for(workspace),
+                outpost_tokens::Accent::default()
+            );
+        }
+        let serialized = preferences.serialize();
+        assert!(!serialized.contains("workspace.1.theme="));
+        assert!(!serialized.contains("workspace.1.accent="));
+        let restored = Preferences::parse(&serialized);
         assert_eq!(restored.appearance_for(0), AppearanceMode::Dark);
         assert_eq!(restored.appearance_for(1), AppearanceMode::Light);
-        assert_eq!(restored.accent_for(0), outpost_tokens::Accent::Amber);
-        assert_eq!(restored.accent_for(1), outpost_tokens::Accent::Teal);
-        assert_eq!(restored.workspace_themes[1], None);
         preferences.ensure_workspace_count(3);
-        assert_eq!(preferences.appearance_for(2), AppearanceMode::Light);
-        assert_eq!(preferences.theme_for(2), outpost_tokens::Theme::Aurora);
+        assert_eq!(preferences.palette_tint(2, tint), Some(tint));
     }
 
     #[test]
@@ -17487,8 +17894,6 @@ mod tests {
             theme: outpost_tokens::Theme::Aurora,
             accent: outpost_tokens::Accent::Teal,
             workspace_appearances: vec![None; 3],
-            workspace_themes: vec![None; 3],
-            workspace_accents: vec![None; 3],
             workspace_backgrounds: vec![
                 "aurora-fold".to_owned(),
                 "ember-reach".to_owned(),
@@ -19547,10 +19952,10 @@ mod tests {
             1280 - outpost_tokens::RAIL_WIDTH,
             800,
         );
-        assert_eq!(outpost_tokens::RAIL_WIDTH, 52);
+        assert_eq!(outpost_tokens::RAIL_WIDTH, 72);
         assert_eq!(
             default_floating_rect(work_area),
-            CoreRect::new(210, 100, 912, 600)
+            CoreRect::new(220, 100, 912, 600)
         );
         assert_eq!(
             default_floating_rect(CoreRect::new(
@@ -19559,7 +19964,7 @@ mod tests {
                 2194 - outpost_tokens::RAIL_WIDTH,
                 1234,
             )),
-            CoreRect::new(667, 317, 912, 600)
+            CoreRect::new(677, 317, 912, 600)
         );
         assert_eq!(
             default_floating_rect(CoreRect::new(
@@ -19568,7 +19973,7 @@ mod tests {
                 800 - outpost_tokens::RAIL_WIDTH,
                 480,
             )),
-            CoreRect::new(84, 32, 684, 416)
+            CoreRect::new(104, 32, 664, 416)
         );
     }
 

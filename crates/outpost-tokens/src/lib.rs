@@ -496,7 +496,12 @@ pub fn workspace_palette(
     appearance: Appearance,
     tint: Option<WorkspaceTint>,
 ) -> Palette {
-    let mut selected = palette(theme, accent, appearance);
+    // Background-derived colors must never inherit a manual theme or accent.
+    let mut selected = if tint.is_some() {
+        palette(Theme::default(), Accent::default(), appearance)
+    } else {
+        palette(theme, accent, appearance)
+    };
     if let Some(tint) = tint {
         if appearance == Appearance::Dark {
             selected.canvas = tinted_neutral(tint, 7, 7, 255);
@@ -504,6 +509,9 @@ pub fn workspace_palette(
             selected.surface = tinted_neutral(tint, 18, 14, 255);
             selected.accent = tinted_neutral(tint, 150, 98, 255);
         } else {
+            selected.canvas = tinted_neutral(tint, 233, 12, 255);
+            selected.rail = tinted_neutral(tint, 226, 12, 246);
+            selected.surface = tinted_neutral(tint, 243, 10, 255);
             selected.accent = tinted_neutral(tint, 28, 112, 255);
         }
         selected.focus = selected.accent;
@@ -630,10 +638,10 @@ pub const SPACE_2: i32 = 8;
 pub const SPACE_3: i32 = 12;
 pub const SPACE_4: i32 = 16;
 pub const SPACE_6: i32 = 24;
-pub const RAIL_WIDTH: i32 = 52;
+pub const RAIL_WIDTH: i32 = 72;
 pub const CONTROL_TARGET: i32 = 44;
 pub const STATUS_CONTROL_TARGET: i32 = 28;
-pub const STATUS_ICON_SIZE: i32 = 12;
+pub const STATUS_ICON_SIZE: i32 = 20;
 pub const STATUS_CLUSTER_SPACING: i32 = 2;
 pub const STATUS_POPUP_MIN_WIDTH: i32 = 264;
 pub const PANEL_WIDTH: i32 = 853;
@@ -690,7 +698,7 @@ pub fn shell_stylesheet() -> String {
         "@define-color outpost_panel_surface #181f21;\n\
          @define-color outpost_panel_border rgba(255, 255, 255, 0.17);\n\
          window, window.background, window.popup, popover, popover.background {{ background: transparent; color: {}; font-family: Inter, Cantarell, sans-serif; }}\n\
-         .outpost-rail {{ background: {}; padding: 14px 1px 8px 1px; }}\n\
+         .outpost-rail {{ background: {}; padding: 14px 6px 8px 6px; }}\n\
          button, checkbutton {{ min-width: {}px; min-height: {}px; padding: 0; border-radius: {}px; }}\n\
          .outpost-rail button, .outpost-rail button:hover, .outpost-rail button:focus, .outpost-rail button:focus-visible, .outpost-rail button:active, .outpost-rail button:checked {{ border: none; outline: none; box-shadow: none; }}\n\
          .outpost-rail button {{ background: transparent; color: {}; }}\n\
@@ -1046,6 +1054,11 @@ pub fn shell_stylesheet_for_workspace(
     accent: Accent,
     tint: Option<WorkspaceTint>,
 ) -> String {
+    let (theme, accent) = if tint.is_some() {
+        (Theme::default(), Accent::default())
+    } else {
+        (theme, accent)
+    };
     apply_workspace_tint(
         shell_stylesheet_for_customization(appearance, high_contrast, theme, accent),
         palette(theme, accent, appearance),
@@ -1212,6 +1225,11 @@ pub fn gtk_theme_stylesheet_for_workspace(
     accent: Accent,
     tint: Option<WorkspaceTint>,
 ) -> String {
+    let (theme, accent) = if tint.is_some() {
+        (Theme::default(), Accent::default())
+    } else {
+        (theme, accent)
+    };
     apply_workspace_tint(
         gtk_theme_stylesheet_for_customization(appearance, theme, accent),
         palette(theme, accent, appearance),
@@ -1336,10 +1354,10 @@ mod tests {
 
     #[test]
     fn accepted_architecture_dimensions_scale_to_qemu_output() {
-        assert_eq!(RAIL_WIDTH, 52);
+        assert_eq!(RAIL_WIDTH, 72);
         assert_eq!(CONTROL_TARGET, 44);
         assert_eq!(STATUS_CONTROL_TARGET, 28);
-        assert_eq!(STATUS_ICON_SIZE, 12);
+        assert_eq!(STATUS_ICON_SIZE, 20);
         assert_eq!(STATUS_CLUSTER_SPACING, 2);
         assert_eq!(PANEL_RAIL_GAP, SPACE_2);
         assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 925);
@@ -1355,7 +1373,7 @@ mod tests {
             ".outpost-rail button.outpost-status-button { min-width: 28px; min-height: 28px"
         ));
         assert!(css.contains(
-            ".outpost-rail button.outpost-status-button image { -gtk-icon-size: 12px; }"
+            ".outpost-rail button.outpost-status-button image { -gtk-icon-size: 20px; }"
         ));
         assert!(css.contains(&format!(
             "padding: 0; margin: 0; color: {};",
@@ -1635,6 +1653,28 @@ mod tests {
                 "nomad-trail",
             ]
         );
+    }
+
+    #[test]
+    fn automatic_workspace_palette_ignores_legacy_manual_colors() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            let tint = Some(WorkspaceTint(70, 120, 170));
+            let expected = workspace_palette(Theme::default(), Accent::default(), appearance, tint);
+            for theme in Theme::ALL {
+                for accent in Accent::ALL {
+                    assert_eq!(workspace_palette(theme, accent, appearance, tint), expected);
+                }
+            }
+            assert_ne!(
+                expected,
+                workspace_palette(
+                    Theme::default(),
+                    Accent::default(),
+                    appearance,
+                    Some(WorkspaceTint(170, 100, 45))
+                )
+            );
+        }
     }
 
     #[test]
