@@ -1,3 +1,9 @@
+# Combined hardware fixes PR submitted
+
+PR26: https://github.com/gmkurtzer/outpost/pull/26, fix/suspend-resume -> main.
+Owner explicitly authorized publication; no merge. Gate 6.592 remains open
+for post-deployment physical sleep/resume testing and review.
+
 # Suspend/resume: deployed for owner validation
 
 Gate 6.592 on fix/suspend-resume; combined RPM git57174d25ad6d installed on

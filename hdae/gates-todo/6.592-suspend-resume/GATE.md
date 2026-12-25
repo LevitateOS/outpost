@@ -103,3 +103,7 @@ post-deployment sleep/resume validation remains pending and must be stated in
 PR evidence. Refreshed main is 6721470 (PR25 merge); merge-tree reports no
 conflicts. Earlier settings changes already merged in PR25 are excluded from
 the new PR diff automatically.
+
+PR opened: https://github.com/gmkurtzer/outpost/pull/26
+Combined branch pushed under explicit owner authorization. Not merged;
+hardware sleep/resume validation and gate acceptance remain pending.
