@@ -32,3 +32,24 @@ flip_pending prevents rendering. Exact hardware trigger remains to validate.
 Planned commits: implementation/tests, then build/hardware evidence.
 Current: implementation in progress; no tests/build/deployment yet.
 Active skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
+
+## Implementation checkpoint
+Commits 3a710fe and 57174d2 add seat pause/activate handling with libinput
+suspend/resume and DRM restoration; a one-second missing-flip deadline and
+bounded modeset retry; blocked-output scheduling that ignores expired animation
+deadlines. Buffers remain protected on failed modeset. Inactive seats never
+modeset, including destructor cleanup. Six deterministic recovery tests pass.
+
+Rocky build VM: SSH outpost@127.0.0.1:2222, key from original checkout
+.cache/outpost-qemu/outpost-qemu-ed25519. Isolated /home/outpost/resume-src and
+/home/outpost/resume-target; do not modify /home/outpost/src (other work).
+Focused tests 6/6 pass; strict all-target Clippy passes. Host RPM checks pass.
+Full debug suite still running long cosmic tests: /home/outpost/resume-test.log.
+RPM build: /home/outpost/resume-rpm.log and .exit; source archive
+/home/outpost/resume-release.tar from 57174d25ad6d. Build in
+resume-src/.cache/outpost-rpm/build.cpMeKi. No laptop deployment yet.
+Next: complete tests/RPM, preserve installed e0198f6ae6f7 fallback, install
+combined package on 192.168.0.151, notify before greeter restart and sleep tests.
+Physical display/input confirmation and no spin are mandatory. Do not infer
+successful desktop resume from SSH/CUDA alone. Never promise overnight reliability
+from shorter tests. Owner asked to include existing branch fixes in final PR.
