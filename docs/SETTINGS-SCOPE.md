@@ -14,8 +14,8 @@ not separate Workspace preferences.
 | Workspace privacy and clipboard context | Workspace | Existing privacy information and scoped clipboard behavior. No new device portal controls. |
 | Overview background and login-background selection | Global | Existing saved Overview background and guarded login-background action. |
 | Display zoom and application interface scale | Global | Affect the display/session rather than one Workspace. |
-| Keyboard/input and scrolling | Global | Existing wheel/touchpad speed and natural scrolling controls. No additional keyboard remapping implementation. |
-| Audio | Global | Existing default output volume and mute controls through PipeWire. |
+| Keyboard/input and scrolling | Global | Wheel/touchpad speed, natural scrolling, and built-in shortcut recording with persistent bindings, conflict checks, Clear, and Restore Default. |
+| Audio | Global | Default output volume/mute and microphone-mute shortcuts through PipeWire. |
 | Host networking | Global | Existing NetworkManager status and Wi-Fi radio control. Connection editing/VPN configuration is not implemented here. |
 | Date/time | Global | Clock format, calendar, current date and zone. System time synchronization and time-zone administration remain managed by Rocky Linux. |
 | Power | Global | Existing power-source/battery status. Restart/shutdown remain in the Overview Power dialog. Power-profile configuration is not implemented. |
@@ -47,3 +47,27 @@ Automated checks cover disjoint navigation, scoped preference lookup, migration,
 round-trip persistence and affected component regressions. Native visual review
 and toolkit-specific behavior of already-running third-party applications remain
 separate from these checks.
+
+## Built-in shortcuts
+
+Global Settings → Keyboard & Input contains the shortcut recorder. Record,
+press a key or combination, and Save. Escape cancels; unattended recording
+expires after 15 seconds. Clear disables a binding; Restore Default restores
+that action only and refuses conflicts. Plain typing keys need a modifier;
+Workspace selection and virtual-terminal shortcuts remain reserved.
+
+Bindings persist as `shortcut.<action>=<hex-XKB-symbol>:<modifier-bits>` in the
+existing preferences file; `none` explicitly disables an action. Modifier bits
+are Shift 1, Control 2, Alt 4, Super 8. Caps/Num Lock are ignored. The native
+Shell and compositor share the same catalog and validation. Administrator
+keybinding restrictions apply to both recording and saving. No arbitrary
+command execution or per-Workspace remapping is added.
+
+Display and keyboard lighting use logind SetBrightness with driver-reported
+ranges. Audio and microphone mute use wpctl; missing hardware/services and
+denied operations report failure. Commands execute on a bounded worker with
+timeouts. Screenshot uses the composed output, writes a private PNG under
+Pictures/Screenshots, and is disabled at the greeter and lock screen. Lock,
+Overview and Settings shortcuts remain compositor-owned. Camera privacy is
+not represented as a software toggle; firmware-only Fn events cannot be
+recorded if the OS does not receive them.

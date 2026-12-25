@@ -1,5 +1,9 @@
 mod clipboard;
 mod cosmic;
+mod hardware_keys;
+use outpost_platform::shortcuts::{
+    Action as ShortcutAction, Binding as ShortcutBinding, Shortcuts,
+};
 mod screensaver;
 mod screensaver_worker;
 
@@ -457,6 +461,7 @@ fn shell_command_capability(words: &[&str]) -> Option<WorkspaceCapability> {
             ..,
         ] => Some(WorkspaceCapability::Theming),
         ["v1", "session-action", "restart" | "poweroff"] => Some(WorkspaceCapability::PowerActions),
+        ["v1", "shortcut" | "shortcut-record", ..] => Some(WorkspaceCapability::Keybindings),
         _ => None,
     }
 }
@@ -681,6 +686,7 @@ fn bounded_wheel_distance(current: f64, added: f64) -> f64 {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Preferences {
+    shortcuts: Shortcuts,
     appearance: AppearanceMode,
     theme: outpost_tokens::Theme,
     accent: outpost_tokens::Accent,
@@ -718,6 +724,7 @@ struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            shortcuts: Shortcuts::default(),
             appearance: AppearanceMode::Dark,
             theme: outpost_tokens::Theme::Horizon,
             accent: outpost_tokens::Accent::Amber,
@@ -875,7 +882,10 @@ impl Preferences {
     }
 
     fn parse(contents: &str) -> Self {
-        let mut preferences = Self::default();
+        let mut preferences = Self {
+            shortcuts: Shortcuts::parse(contents),
+            ..Self::default()
+        };
         for line in contents.lines() {
             let Some((key, value)) = line.split_once('=') else {
                 continue;
@@ -1060,6 +1070,7 @@ impl Preferences {
             self.zoom_output.unwrap_or((0, 0)).1,
             self.layouts.len(),
         );
+        contents.push_str(&self.shortcuts.serialize());
         contents.push_str(&format!(
             "screensaver-random={}\nscreensaver-pool={}\n",
             if self.screensaver_random {
@@ -3904,6 +3915,10 @@ mod native_settings;
 use native_settings::NativeSettings;
 
 struct State {
+    hardware_keys: hardware_keys::Worker,
+    held_hardware_keys: hardware_keys::HeldKeys,
+    hardware_notice_id: Option<u64>,
+    shortcut_recording_until: Option<Instant>,
     native_settings: NativeSettings,
     greeter_mode: bool,
     session_lock: Option<SessionLock>,
@@ -5469,6 +5484,8 @@ impl State {
         let timeout = self.render_timeout_base();
         if screensaver_worker::pending() {
             timeout.min(Duration::from_millis(2))
+        } else if self.hardware_keys.pending() || self.held_hardware_keys.repeating() {
+            timeout.min(Duration::from_millis(16))
         } else {
             timeout
         }
@@ -6355,6 +6372,34 @@ impl State {
             }
         }
         match words.as_slice() {
+            ["v1", "shortcut-record", mode @ ("begin" | "end")] => {
+                if requesting_workspace.is_some() || !self.native_settings_visible() {
+                    return Err("Open Global Settings to record a shortcut.".into());
+                }
+                self.shortcut_recording_until =
+                    (*mode == "begin").then(|| Instant::now() + Duration::from_secs(15));
+                self.held_hardware_keys = hardware_keys::HeldKeys::default();
+                Ok(())
+            }
+            ["v1", "shortcut", action, value] => {
+                if requesting_workspace.is_some() || !self.native_settings_visible() {
+                    return Err("Shortcuts belong to Global Settings.".into());
+                }
+                let action = ShortcutAction::parse(action).ok_or("Unknown shortcut action")?;
+                let binding = match *value {
+                    "none" => None,
+                    "default" => action.default_binding(),
+                    value => Some(ShortcutBinding::parse(value).ok_or("Invalid shortcut")?),
+                };
+                let mut updated = self.preferences.clone();
+                updated.shortcuts.set(action, binding)?;
+                updated
+                    .save(&self.preferences_path)
+                    .map_err(|e| format!("Could not save shortcut: {e}"))?;
+                self.preferences = updated;
+                self.shortcut_recording_until = None;
+                Ok(())
+            }
             ["v1", "system-settings"] => self.open_native_settings(),
             ["v1", "system-settings", page] => self.open_native_settings_page(page),
             ["v1", "overview-background-for-login"] => {
@@ -6364,6 +6409,7 @@ impl State {
                 update_login_background(&self.preferences.overview_background)
             }
             ["v1", "screensaver-preview"] => {
+                self.held_hardware_keys = hardware_keys::HeldKeys::default();
                 let now = Instant::now();
                 let settings = self.effective_screensaver_settings();
                 let _ = self.screensaver.input(now, settings);
@@ -8674,6 +8720,78 @@ impl State {
         Ok(())
     }
 
+    fn hardware_action(&mut self, action: hardware_keys::Action) {
+        if (self.greeter_mode || self.session_lock.is_some()) && !action.allowed_when_locked() {
+            return;
+        }
+        match action {
+            ShortcutAction::Overview => {
+                self.set_view_mode(ViewMode::Overview, Instant::now());
+                return;
+            }
+            ShortcutAction::Settings => {
+                if let Err(error) = self.open_native_settings() {
+                    tracing::warn!(%error, "settings shortcut failed");
+                }
+                return;
+            }
+            ShortcutAction::Lock => {
+                if let Err(error) = self.lock_session() {
+                    tracing::warn!(%error, "lock shortcut failed");
+                }
+                return;
+            }
+            _ => {}
+        }
+        if action == hardware_keys::Action::Screenshot {
+            // Never export a stale unlocked frame from the greeter/lock transition.
+            if self.greeter_mode
+                || self.session_lock.is_some()
+                || self.screensaver.is_covering()
+                || self.hardware_keys.pending()
+            {
+                return;
+            }
+            let scanout = &self.output.scanouts[self.output.front];
+            self.hardware_keys.capture(hardware_keys::Capture {
+                pixels: scanout.pixels.clone(),
+                width: self.output.physical_size.w,
+                height: self.output.physical_size.h,
+                stride: scanout.buffer.pitch() as i32,
+            });
+        } else {
+            self.hardware_keys.submit(action);
+        }
+    }
+
+    fn advance_hardware_keys(&mut self) {
+        if let Some(action) = self.held_hardware_keys.tick(Instant::now()) {
+            self.hardware_action(action);
+        }
+        let mut last = None;
+        while let Some(result) = self.hardware_keys.poll() {
+            last = Some(result);
+        }
+        if let Some(result) = last {
+            let detail = match result {
+                Ok(detail) => detail,
+                Err(error) => {
+                    tracing::warn!(%error, "hardware key action failed");
+                    error
+                }
+            };
+            // Reuse a single transient notice rather than stacking key-repeat notifications.
+            let id = *self
+                .hardware_notice_id
+                .get_or_insert(self.next_notification_id);
+            if let Err(error) =
+                self.upsert_application_notification(id, "Hardware controls".into(), detail)
+            {
+                tracing::warn!(%error, "hardware key feedback failed");
+            }
+        }
+    }
+
     fn process_input(&mut self, event: InputEvent<LibinputInputBackend>) {
         if !matches!(
             &event,
@@ -8703,12 +8821,14 @@ impl State {
             match self.screensaver.input(now, settings) {
                 screensaver::InputDisposition::Deliver => {}
                 screensaver::InputDisposition::Consume => {
+                    self.held_hardware_keys = hardware_keys::HeldKeys::default();
                     self.output_dirty = true;
                     self.full_output_damage = true;
                     tracing::info!("screensaver dismissed by consumed wake input");
                     return;
                 }
                 screensaver::InputDisposition::ConsumeAndLock => {
+                    self.held_hardware_keys = hardware_keys::HeldKeys::default();
                     self.output_dirty = true;
                     self.full_output_damage = true;
                     if let Err(error) = self.lock_session() {
@@ -8727,6 +8847,7 @@ impl State {
                 self.input_devices.push(device);
             }
             InputEvent::DeviceRemoved { device } => {
+                self.held_hardware_keys = hardware_keys::HeldKeys::default();
                 let sysname = device.sysname().to_owned();
                 self.input_devices
                     .retain(|current| current.sysname() != sysname);
@@ -8745,6 +8866,36 @@ impl State {
                         serial,
                         time,
                         move |state, modifiers, key| {
+                            if state.native_settings_visible()
+                                && state
+                                    .shortcut_recording_until
+                                    .is_some_and(|until| Instant::now() < until)
+                            {
+                                return smithay::input::keyboard::FilterResult::Forward;
+                            }
+                            if key_state == smithay::backend::input::KeyState::Released
+                                && state.held_hardware_keys.release(key_code.raw())
+                            {
+                                return smithay::input::keyboard::FilterResult::Intercept(());
+                            }
+                            let binding = ShortcutBinding::new(
+                                key.modified_sym().raw(),
+                                u8::from(modifiers.shift)
+                                    | (u8::from(modifiers.ctrl) << 1)
+                                    | (u8::from(modifiers.alt) << 2)
+                                    | (u8::from(modifiers.logo) << 3),
+                            );
+                            if let Some(action) = state.preferences.shortcuts.action(binding) {
+                                if let Some(action) = state.held_hardware_keys.key(
+                                    key_code.raw(),
+                                    action,
+                                    key_state == smithay::backend::input::KeyState::Pressed,
+                                    input_at,
+                                ) {
+                                    state.hardware_action(action);
+                                }
+                                return smithay::input::keyboard::FilterResult::Intercept(());
+                            }
                             if state.session_lock.is_some() {
                                 return smithay::input::keyboard::FilterResult::Forward;
                             }
@@ -8844,6 +8995,10 @@ impl State {
                                 return smithay::input::keyboard::FilterResult::Intercept(());
                             }
                             if let Some(view) = keysym.and_then(|keysym| {
+                                if modifiers.ctrl && modifiers.shift && keysym == keysyms::KEY_space
+                                {
+                                    return None;
+                                }
                                 active_navigation_shortcut(
                                     state.view_mode,
                                     &state.workspace_active,
@@ -11420,6 +11575,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handle()
         .insert_source(session_notifier, move |event, _, state| match event {
             SessionEvent::PauseSession => {
+                state.held_hardware_keys = hardware_keys::HeldKeys::default();
+                state.shortcut_recording_until = None;
                 session_input.suspend();
                 state.output.device.pause();
                 state.output.flip_pending = false;
@@ -11638,6 +11795,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut state = State {
+        hardware_keys: hardware_keys::Worker::new()?,
+        held_hardware_keys: hardware_keys::HeldKeys::default(),
+        hardware_notice_id: None,
+        shortcut_recording_until: None,
         native_settings: NativeSettings::default(),
         greeter_mode,
         session_lock: None,
@@ -11814,6 +11975,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.advance_native_settings();
         state.recover_workspace_shells(Instant::now());
         state.reload_machine_policy_if_needed(Instant::now());
+        state.advance_hardware_keys();
         state.advance_wheel_animation();
         state.begin_pending_clipboard_capture();
         state.finish_clipboard_captures();
@@ -16255,6 +16417,23 @@ mod tests {
     }
 
     #[test]
+    fn shortcut_editing_and_recording_obey_keybinding_policy() {
+        for words in [
+            vec!["v1", "shortcut", "mute", "none"],
+            vec!["v1", "shortcut-record", "begin"],
+        ] {
+            assert_eq!(
+                shell_command_capability(&words),
+                Some(WorkspaceCapability::Keybindings)
+            );
+        }
+        assert!(!ShortcutAction::Screenshot.allowed_when_locked());
+        assert!(!ShortcutAction::Settings.allowed_when_locked());
+        assert!(!ShortcutAction::Overview.allowed_when_locked());
+        assert!(ShortcutAction::BrightnessUp.allowed_when_locked());
+    }
+
+    #[test]
     fn unavailable_capability_backends_are_not_presented_as_configurable() {
         for capability in [
             WorkspaceCapability::Keybindings,
@@ -17768,6 +17947,7 @@ mod tests {
     #[test]
     fn preferences_round_trip_all_supported_settings() {
         let preferences = Preferences {
+            shortcuts: Shortcuts::parse("shortcut.mute=6d:8\nshortcut.settings=73:10\n"),
             appearance: AppearanceMode::Light,
             theme: outpost_tokens::Theme::Aurora,
             accent: outpost_tokens::Accent::Teal,

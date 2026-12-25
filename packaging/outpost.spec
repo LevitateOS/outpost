@@ -17,7 +17,7 @@ Requires:       NetworkManager nftables wireplumber xdg-desktop-portal xdg-deskt
 Requires:       ptyxis firefox nautilus gnome-software hicolor-icon-theme
 # Commands and dynamically loaded services are not inferred from ELF linkage.
 Requires:       /usr/bin/gtk-launch /usr/bin/gio /usr/bin/gsettings
-Requires:       /usr/bin/xdg-dbus-proxy /usr/sbin/ip /usr/bin/nmcli /usr/bin/wpctl
+Requires:       /usr/bin/xdg-dbus-proxy /usr/sbin/ip /usr/bin/nmcli /usr/bin/wpctl /usr/bin/busctl
 Requires:       gsettings-desktop-schemas systemd-pam systemd-udev sssd-client
 Requires:       dbus-broker pipewire pipewire-alsa pipewire-pulseaudio NetworkManager-wifi
 Requires:       mesa-libEGL mesa-libGLES mesa-dri-drivers dejavu-sans-fonts

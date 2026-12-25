@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+pub mod shortcuts;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,

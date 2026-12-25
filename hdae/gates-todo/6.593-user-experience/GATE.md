@@ -7,7 +7,7 @@ long-lived experience branch and rapid iterations. Hardware 192.168.0.151 is a
 test system, never a device or resolution requirement.
 
 ## Non-goals
-No GPU renderer, new privileged broker, flight-path redesign, automatic hardware
+No new privileged broker, flight-path redesign, automatic hardware
 deployment, or changes to lock protection. Later UX requests join only when authorized.
 
 ## Tasks and verification
@@ -35,10 +35,20 @@ Conservative bounds plus up to eight row workers: mean ms
 29.21/88.13/51.60/49.71/66.16/55.22/50.54/46.68/96.03.
 Production renderer protocol, 2 GiB address-space limit, seven frames per stop,
 first frame excluded, offscreen on test host. No installed binary was changed.
-This is an improvement, not 60 fps acceptance. Optional GPU acceleration versus
-adaptive resolution awaits owner direction; no backend change yet.
-Shortcut model and UI implementation are in progress, not deployed. No software
+This is an improvement, not 60 fps acceptance. Owner authorized optional GPU acceleration when CPU cannot meet the target,
+with NVIDIA and AMD support and CPU fallback. Use capability detection; test
+NVIDIA on the provided host and explicitly retain AMD hardware-validation limits.
+No GPU backend implemented yet.
+Shortcut model and UI implementation: host Platform 24+2 tests, Shell 51 tests
+pass (2 display-dependent tests ignored); strict host Clippy passes. Rocky
+compositor 220 pass/4 ignored; final hardware keys 4, policy 1, preference
+round-trip 1 pass; strict compositor Clippy passes. Native GTK recorder interaction test passed on isolated headless Weston in the
+Rocky build VM: Record, captured Super+F8, Save, Clear and Restore Default,
+with exact control requests verified. Not deployed. No software
 camera privacy switch is claimed; first editor contains supported built-ins only.
 Active skill:
 .agents/skills/hdae-development/SKILL.md; reload after context shifts.
-Next: remove the sidebar-only backdrop, then verify before proceeding.
+Optional GPU feasibility: offscreen EGL/GLES 3.2 context created on NVIDIA
+under the unchanged 2 GiB address-space cap (568 MiB virtual, 92 MiB resident
+at initialization). No installed desktop changes. AMD remains untested.
+Next: implement and compare optional accelerated shading with CPU fallback.

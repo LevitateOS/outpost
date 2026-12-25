@@ -134,11 +134,22 @@ scene pixels, never Workspace contents. Invalid replies, child exit and timeouts
 retain the last opaque frame or a compositor-owned opaque cover. No automatic
 restart loop runs after failure; closing the preview/session view resets it.
 The child has a 2 GiB address-space limit and no inherited compositor device or
-authentication descriptors. Close Earth views use at most four row workers
-within that child, sharing immutable textures. Large landscape and Gravity frames
+authentication descriptors. Resolved close bodies shade conservative screen bounds with at most eight row
+workers within that child, sharing immutable textures. Worker count is bounded
+by available CPUs; neither display dimensions nor device models are hard-coded. Large landscape and Gravity frames
 use at most eight clipped row workers in the same renderer, retaining native
 resolution. Scene changes release their artwork caches; allocator arenas stay
 bounded under the existing address-space limit. No GPU dependency is introduced.
+
+Built-in global shortcuts use one catalog and persisted binding format shared
+by the compositor and native Global Settings. The compositor owns dispatch;
+recording temporarily forwards keys to its authenticated settings client under
+a bounded lease. Bindings cannot launch arbitrary commands. A single bounded
+worker invokes existing unprivileged logind/PipeWire controls and writes explicit
+user-requested screenshots from the composed output. Capture is unavailable
+while locked or in the greeter; no second rendering path or privileged broker
+is introduced. Sidebar panels leave the surrounding live Workspace undimmed;
+actual modal and security covers remain separate.
 
 Session-wide controls, including input, audio, host networking, display scaling,
 clock, power, notifications, accessibility, screensaver selection and lock timing,

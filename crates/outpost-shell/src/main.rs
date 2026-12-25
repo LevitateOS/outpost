@@ -28,6 +28,7 @@ use outpost_tokens::{Appearance, RAIL_WIDTH};
 use system_status::{BatteryState, parse_audio_state, parse_network_state, read_battery_state};
 
 mod file_client;
+mod shortcuts;
 mod system_settings;
 mod system_status;
 mod ui;
@@ -3307,6 +3308,9 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
         ],
     ));
     input_page.append(&natural_scrolling_toggle_row(natural_scroll == "enabled"));
+    if system {
+        input_page.append(&shortcuts::editor());
+    }
 
     let workspace_page = settings_page("Workspace", "These choices apply only to this Workspace.");
     workspace_page.append(&setting_choice_row(

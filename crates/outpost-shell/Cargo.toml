@@ -10,3 +10,4 @@ gdk-pixbuf = "=0.22.11"
 gtk = { package = "gtk4", version = "=0.11.5", features = ["v4_6"] }
 libc = "=0.2.191"
 outpost-tokens = { path = "../outpost-tokens" }
+outpost-platform = { path = "../outpost-platform" }
