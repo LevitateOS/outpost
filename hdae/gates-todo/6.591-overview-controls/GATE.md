@@ -189,3 +189,5 @@ VM deployment and owner visual review follow; no push or merge authorized.
 Owner requests committing all changes and opening the grouped fixes PR. Push
 fix/login-settings-polish and target main; do not merge. Runtime validation and
 VM evidence remain as recorded above. Ignore local macOS Finder metadata.
+- Submitted PR #25: https://github.com/gmkurtzer/outpost/pull/25.
+  Branch pushed; gate remains open for review. No merge performed.
