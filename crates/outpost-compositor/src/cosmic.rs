@@ -477,7 +477,6 @@ const AU_KM: f64 = 149_597_870.7;
 // No cinematic enlargement or orbital compression.
 const BODY_SCALE: f64 = 1.0;
 const MOON_SYSTEM_SCALE: f64 = BODY_SCALE;
-const OPENING_DISTANCE: f64 = 400.0;
 #[derive(Clone, Copy)]
 struct Planet {
     map: usize,
@@ -569,6 +568,7 @@ struct Camera {
     zoom: f64,
 }
 impl Camera {
+    #[cfg(test)]
     fn new(eye: V, target: V) -> Self {
         let forward = target.sub(eye).unit();
         let pole = if forward.z.abs() > 0.999 {
@@ -624,331 +624,15 @@ fn smooth(t: f64) -> f64 {
     t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 }
 const SUN_MAP: usize = usize::MAX;
-const CRAFT_MAP: usize = 100;
-// Continuous viewing passes, with extra Earth/Moon circles and major moon stops.
-pub(super) const JOURNEY_SECONDS: f64 = 1136.0;
-const TRANSFER_SECONDS: f64 = 20.0;
-#[cfg(test)]
-const TURN_PHASE: f64 = 0.0;
-const CLEARANCE_SECONDS: f64 = 8.0;
-const CRUISE_BLEND_PHASE: f64 = 0.4;
-// Finish aiming with clearance, not several seconds before flight begins.
-const AIM_PHASE: f64 = 1.0;
-const FINALE_START: f64 = 1056.0;
-const MOON_VISUAL_SCALE: f64 = 1.0;
-const SUN_RADIUS: f64 = 695700.0 / AU_KM * BODY_SCALE;
-#[derive(Clone, Copy)]
-struct Visit {
-    body: usize,
-    start: f64,
-    end: f64,
-}
-const VISITS: [Visit; 20] = [
-    Visit {
-        body: 9,
-        start: 0.0,
-        end: 52.0,
-    },
-    Visit {
-        body: 0,
-        start: 52.0,
-        end: 104.0,
-    },
-    Visit {
-        body: 1,
-        start: 104.0,
-        end: 156.0,
-    },
-    Visit {
-        body: 2,
-        start: 156.0,
-        end: 258.0,
-    },
-    Visit {
-        body: 8,
-        start: 258.0,
-        end: 448.0,
-    },
-    Visit {
-        body: 3,
-        start: 448.0,
-        end: 500.0,
-    },
-    Visit {
-        body: 4,
-        start: 500.0,
-        end: 560.0,
-    },
-    Visit {
-        body: 13,
-        start: 560.0,
-        end: 590.0,
-    },
-    Visit {
-        body: 10,
-        start: 590.0,
-        end: 620.0,
-    },
-    Visit {
-        body: 12,
-        start: 620.0,
-        end: 650.0,
-    },
-    Visit {
-        body: 14,
-        start: 650.0,
-        end: 694.0,
-    },
-    Visit {
-        body: 5,
-        start: 694.0,
-        end: 754.0,
-    },
-    Visit {
-        body: 15,
-        start: 754.0,
-        end: 784.0,
-    },
-    Visit {
-        body: 11,
-        start: 784.0,
-        end: 814.0,
-    },
-    Visit {
-        body: 18,
-        start: 814.0,
-        end: 844.0,
-    },
-    Visit {
-        body: 28,
-        start: 844.0,
-        end: 874.0,
-    },
-    Visit {
-        body: 19,
-        start: 874.0,
-        end: 918.0,
-    },
-    Visit {
-        body: 6,
-        start: 918.0,
-        end: 978.0,
-    },
-    Visit {
-        body: 7,
-        start: 978.0,
-        end: 1038.0,
-    },
-    Visit {
-        body: 25,
-        start: 1038.0,
-        end: 1056.0,
-    },
-];
-fn transfer_seconds(index: usize) -> f64 {
-    if index + 1 == VISITS.len() {
-        0.0
-    } else if moon_parent(VISITS[index + 1].body).is_some() {
-        6.0
-    } else {
-        TRANSFER_SECONDS
-    }
-}
+// One cached flight plan serves rendering, labels and the speed readout.
 fn opening_direction() -> V {
     V::new(0.25, -0.90, 0.0).unit()
 }
-#[cfg(test)]
-fn close_pose(body: &SolarBody, phase: f64) -> (V, V) {
-    let u = smooth(phase);
-    if body.map == SUN_MAP {
-        let angle = u * 1.8;
-        let d = opening_direction();
-        let dir = V::new(
-            d.x * angle.cos() - d.y * angle.sin(),
-            d.x * angle.sin() + d.y * angle.cos(),
-            d.z,
-        )
-        .unit();
-        return (
-            dir.mul(SUN_RADIUS * (3.6 - 0.45 * (PI * u).sin().powi(2))),
-            V::default(),
-        );
-    }
-    let sun = V::new(-body.p.x, -body.p.y, 0.0).unit();
-    let tangent = V::new(-sun.y, sun.x, 0.0);
-    let angle = -0.95 + 2.4 * u;
-    if body.map == 3 {
-        // Stay level with Saturn; pass outside the entire tilted A ring.
-        let radial = sun.mul(angle.cos()).add(tangent.mul(angle.sin()));
-        let dip = (PI * u).sin().powi(4);
-        let eye = body.p.add(radial.mul(body.radius * (5.8 - 3.0 * dip)));
-        let target = body.p.add(radial.mul(body.radius * 0.35 * dip));
-        return (eye, target);
-    }
-    let direction = sun.mul(angle.cos()).add(tangent.mul(angle.sin())).unit();
-    let distance = body.radius * (3.6 - 0.35 * (PI * u).sin().powi(2));
-    (
-        body.p.add(direction.mul(distance)),
-        body.p.add(tangent.mul(body.radius * 0.18 * (PI * u).sin())),
-    )
-}
-fn orbit_blend_progress(center: V, a: (V, V), b: (V, V), u: f64) -> (V, V) {
-    let da = a.0.sub(center);
-    let db = b.0.sub(center);
-    let angle = da.y.atan2(da.x);
-    let delta = (db.y.atan2(db.x) - angle + PI).rem_euclid(TAU) - PI;
-    let radius = da.length() * (1.0 - u) + db.length() * u;
-    let z = da.z / da.length() * (1.0 - u) + db.z / db.length() * u;
-    let xy = (1.0 - z * z).sqrt();
-    (
-        center.add(
-            V::new(
-                (angle + delta * u).cos() * xy,
-                (angle + delta * u).sin() * xy,
-                z,
-            )
-            .mul(radius),
-        ),
-        center,
-    )
-}
-// Preserve the last visible turn rather than reversing to take a shorter route.
-fn viewing_turn(bodies: &[SolarBody], visit: usize) -> f64 {
-    let a = viewing_pose(bodies, visit, 0.98);
-    let b = viewing_pose(bodies, visit, 0.99);
-    let delta = yaw_delta(a.1.sub(a.0), b.1.sub(b.0));
-    if delta.abs() < 1e-10 {
-        1.0
-    } else {
-        delta.signum()
-    }
-}
-fn directed_yaw(a: V, b: V, sign: f64) -> f64 {
-    let delta = yaw_delta(a, b);
-    if delta * sign < -1e-10 {
-        delta + sign * TAU
-    } else {
-        delta
-    }
-}
-// Integrate a positive daylight weight along the actual orbit. Dark-side
-// passages continue moving; illuminated views receive most of the viewing time.
-fn daylight_progress(a: V, tangent: V, sun: V, sweep: f64, phase: f64) -> f64 {
-    if sweep.abs() < 1e-8 {
-        return phase;
-    }
-    let c = a.dot(sun);
-    let d = tangent.dot(sun);
-    let integral =
-        |u: f64| u + 0.8 * (c * (sweep * u).sin() + d * (1.0 - (sweep * u).cos())) / sweep;
-    let target = phase * integral(1.0);
-    let (mut lo, mut hi) = (0.0, 1.0);
-    for _ in 0..48 {
-        let mid = (lo + hi) * 0.5;
-        if integral(mid) < target {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    if phase <= 0.0 {
-        0.0
-    } else if phase >= 1.0 {
-        1.0
-    } else {
-        (lo + hi) * 0.5
-    }
-}
-fn departure_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
-    type Cache = (Vec<u64>, Vec<Option<(V, V)>>);
-    thread_local! { static DEPARTURES: RefCell<Cache> = RefCell::new((Vec::new(), vec![None; VISITS.len()])); }
-    let key: Vec<_> = bodies
-        .iter()
-        .flat_map(|b| {
-            [
-                b.p.x.to_bits(),
-                b.p.y.to_bits(),
-                b.p.z.to_bits(),
-                b.radius.to_bits(),
-            ]
-        })
-        .collect();
-    let cached = DEPARTURES.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        if cache.0 != key {
-            *cache = (key, vec![None; VISITS.len()]);
-        }
-        cache.1[visit]
-    });
-    if let Some(pose) = cached {
-        return pose;
-    }
-    let pose = uncached_departure_pose(bodies, visit);
-    DEPARTURES.with(|cache| cache.borrow_mut().1[visit] = Some(pose));
-    pose
-}
-fn uncached_departure_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
-    let body = &bodies[VISITS[visit].body];
-    let next = &bodies[VISITS[visit + 1].body];
-    let delta = next.p.sub(body.p);
-    let radial = V::new(delta.x, delta.y, 0.0).unit();
-    let mut distance = (body.radius * 5.8)
-        .max(viewing_distance(body.radius) + body.radius * 1.2)
-        .min(delta.length() * 0.72)
-        .max(body.radius * 2.6);
-    // Leave from the nearer flank instead of circling to the near side of
-    // the destination. This preserves room to keep moving on short moon hops.
-    let from = viewing_pose(bodies, visit, 1.0).0.sub(body.p);
-    let sign = viewing_turn(bodies, visit);
-    let radial = [-PI / 3.0, PI / 3.0]
-        .into_iter()
-        .map(|angle| {
-            V::new(
-                radial.x * angle.cos() - radial.y * angle.sin(),
-                radial.x * angle.sin() + radial.y * angle.cos(),
-                0.0,
-            )
-        })
-        .min_by(|a, b| {
-            directed_yaw(from, *a, sign)
-                .abs()
-                .total_cmp(&directed_yaw(from, *b, sign).abs())
-        })
-        .unwrap();
-    if body.map == 3 {
-        let axis = V::new(0.0, -body.tilt.sin(), body.tilt.cos());
-        let planar = radial.sub(axis.mul(radial.dot(axis))).length();
-        distance = distance.max(body.radius * 3.0 / planar);
-    }
-    let mut eye = body.p.add(radial.mul(distance));
-    // Moon departures must clear their parent before committing to the direct
-    // interplanetary leg. Shift only the clearance endpoint, never bend flight.
-    if let Some(parent) = moon_parent(VISITS[visit].body) {
-        let parent = &bodies[parent];
-        for _ in 0..4 {
-            let line = next.p.sub(eye);
-            let u = parent.p.sub(eye).dot(line) / line.dot(line);
-            if !(0.0..1.0).contains(&u) {
-                break;
-            }
-            let closest = eye.add(line.mul(u));
-            let away = closest.sub(parent.p);
-            let gap = away.length();
-            let clearance = parent.radius
-                * if body.map >= CRAFT_MAP && body.map != SUN_MAP {
-                    1.06
-                } else {
-                    3.5
-                };
-            if gap >= clearance {
-                break;
-            }
-            let side = V::new(away.x, away.y, 0.0).unit();
-            eye = eye.add(side.mul((clearance - gap) / (1.0 - u).max(0.1)));
-        }
-    }
-    (eye, body.p)
-}
+const MOON_VISUAL_SCALE: f64 = 1.0;
+const SUN_RADIUS: f64 = 695700.0 / AU_KM * BODY_SCALE;
+#[path = "solar_flight.rs"]
+mod flight;
+pub(super) const JOURNEY_SECONDS: f64 = flight::DURATION;
 // Logarithmic framing keeps true physical sizes while varying viewing distance.
 fn framing_fraction(radius: f64) -> f64 {
     if radius < 1.0 / AU_KM {
@@ -970,192 +654,7 @@ fn viewing_distance(radius: f64) -> f64 {
     extent * (1.0 + (1.9 / framing_fraction(radius)).powi(2)).sqrt()
 }
 
-fn arrival_pose(bodies: &[SolarBody], visit: usize) -> (V, V) {
-    let body = &bodies[VISITS[visit].body];
-    if visit == 0 {
-        return (
-            opening_direction().mul(viewing_distance(SUN_RADIUS)),
-            body.p,
-        );
-    }
-    let previous = departure_pose(bodies, visit - 1).0;
-    let radius = viewing_distance(body.radius);
-    let direction = previous.sub(body.p).unit();
-    (body.p.add(direction.mul(radius)), body.p)
-}
-fn yaw_delta(a: V, b: V) -> f64 {
-    (b.y.atan2(b.x) - a.y.atan2(a.x) + PI).rem_euclid(TAU) - PI
-}
-fn viewing_seconds(visit: usize) -> f64 {
-    let duration = VISITS[visit].end - transfer_seconds(visit) - visit_motion_start(visit);
-    if visit + 1 == VISITS.len() {
-        duration
-    } else {
-        duration - CLEARANCE_SECONDS
-    }
-}
-fn orbit_progress(phase: f64, duration: f64) -> f64 {
-    // One-second acceleration, steady orbit, one-second braking. Do not spread
-    // the near-stationary quintic ramp across a minute-long viewing pass.
-    let ramp = 1.0f64.min(duration * 0.2);
-    let t = phase.clamp(0.0, 1.0) * duration;
-    let integral = |u: f64| 2.5 * u.powi(4) - 3.0 * u.powi(5) + u.powi(6);
-    if t < ramp {
-        ramp * integral(t / ramp) / (duration - ramp)
-    } else if t > duration - ramp {
-        1.0 - ramp * integral((duration - t) / ramp) / (duration - ramp)
-    } else {
-        (t - ramp * 0.5) / (duration - ramp)
-    }
-}
-fn viewing_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
-    let index = VISITS[visit].body;
-    let body = &bodies[index];
-    let start = arrival_pose(bodies, visit);
-    if index == 9 {
-        // Move the viewpoint through a restrained 45-degree arc, keeping the
-        // Sun centered and the camera level with the planetary plane.
-        let radial = start.0.sub(body.p);
-        let angle = radial.y.atan2(radial.x) + PI / 4.0;
-        let end = body.p.add(V::new(
-            angle.cos() * radial.length(),
-            angle.sin() * radial.length(),
-            0.0,
-        ));
-        return orbit_blend_progress(
-            body.p,
-            start,
-            (end, body.p),
-            orbit_progress(phase, viewing_seconds(visit)),
-        );
-    }
-    let radial = start.0.sub(body.p);
-    if index >= 29 {
-        // A brief lateral flyby exposes the actual mesh without a close portrait
-        // or orbit. Only a 0.2-second velocity ramp joins approach and departure.
-        let tangent = V::new(-radial.y, radial.x, 0.0).unit();
-        let u = orbit_progress(phase, viewing_seconds(visit) * 5.0);
-        let eye = start.0.add(tangent.mul(radial.length() * 0.7 * u));
-        return (
-            eye,
-            eye.sub(radial.add(tangent.mul(radial.length() * 0.7 * u)).unit()),
-        );
-    }
-    if index == 8 {
-        return lunar_viewing_pose(bodies, start, phase * viewing_seconds(visit));
-    }
-    if let Some(parent) = moon_parent(index) {
-        return parent_viewing_pose(
-            bodies,
-            index,
-            parent,
-            start,
-            orbit_progress(phase, viewing_seconds(visit)),
-        );
-    }
-    let sweep = if index >= 29 {
-        0.6
-    } else if index == 2 {
-        let context = context_sweep(bodies, index, radial);
-        context.signum() * TAU
-    } else {
-        context_sweep(bodies, index, radial)
-    };
-    let u = orbit_progress(phase, viewing_seconds(visit));
-    let a = V::new(radial.x, radial.y, 0.0).unit();
-    let u = daylight_progress(a, V::new(-a.y, a.x, 0.0), body.p.mul(-1.0).unit(), sweep, u);
-    let yaw = radial.y.atan2(radial.x) + sweep * u;
-    let z = radial.z / radial.length() * (1.0 - u);
-    let xy = (1.0 - z * z).sqrt();
-    let direction = V::new(yaw.cos() * xy, yaw.sin() * xy, z);
-    let eye = body.p.add(direction.mul(viewing_distance(body.radius)));
-    (
-        eye,
-        if index >= 29 {
-            eye.sub(direction)
-        } else {
-            body.p
-        },
-    )
-}
-// A short moon portrait ends with the parent in the same view. Never add
-// another revolution just to reach a preferred lighting angle.
-fn parent_viewing_pose(
-    bodies: &[SolarBody],
-    index: usize,
-    parent: usize,
-    start: (V, V),
-    u: f64,
-) -> (V, V) {
-    let body = &bodies[index];
-    let radial = start.0.sub(body.p);
-    let away = body.p.sub(bodies[parent].p).unit();
-    let a = radial.unit();
-    let toward = away.sub(a.mul(away.dot(a)));
-    let tangent = if toward.length() < 1e-10 {
-        V::new(-a.y, a.x, 0.0).unit()
-    } else {
-        toward.unit()
-    };
-    // Leave clear angular space between the moon's limb and its parent.
-    let parent_angle = (bodies[parent].radius / body.p.sub(bodies[parent].p).length()).asin();
-    let offset = if index >= 29 {
-        0.16
-    } else {
-        (body.radius / viewing_distance(body.radius)).asin() + parent_angle + 0.09
-    };
-    let angle = a.dot(away).clamp(-1.0, 1.0).acos() - offset;
-    let u = daylight_progress(a, tangent, body.p.mul(-1.0).unit(), angle, u);
-    let dir = a.mul((angle * u).cos()).add(tangent.mul((angle * u).sin()));
-    let eye = body.p.add(dir.mul(viewing_distance(body.radius)));
-    (eye, if index >= 29 { eye.sub(dir) } else { body.p })
-}
-// A fixed elevated oval, without per-frame radial fitting that deforms the path.
-// Aim between the two angular directions to retain both full discs in view.
-fn earth_moon_pair_pose(bodies: &[SolarBody], angle: f64) -> (V, V) {
-    let earth = &bodies[2];
-    let moon = &bodies[8];
-    let separation = moon.p.sub(earth.p);
-    let gap = separation.length();
-    let outward = separation.unit();
-    let side = V::new(-outward.y, outward.x, 0.0).unit();
-    let up = outward.cross(side).unit();
-    let center = earth.p.lerp(moon.p, 0.5).add(up.mul(gap * 0.04));
-    let eye = center
-        .add(outward.mul((gap * 0.5 + 35000.0 / AU_KM) * angle.cos()))
-        .add(side.mul(gap * 0.90 * angle.sin()));
-    let direction = earth.p.sub(eye).unit().add(moon.p.sub(eye).unit()).unit();
-    (eye, eye.add(direction))
-}
-fn lunar_viewing_pose(bodies: &[SolarBody], start: (V, V), seconds: f64) -> (V, V) {
-    if seconds <= 12.0 {
-        return parent_viewing_pose(bodies, 8, 2, start, orbit_progress(seconds / 12.0, 12.0));
-    }
-    let portrait = parent_viewing_pose(bodies, 8, 2, start, 1.0);
-    let pair = earth_moon_pair_pose(bodies, 0.0);
-    let bridge = |u: f64| {
-        let eye = portrait.0.lerp(pair.0, u);
-        let direction = portrait
-            .1
-            .sub(portrait.0)
-            .unit()
-            .spherical_lerp(pair.1.sub(pair.0).unit(), u);
-        (eye, eye.add(direction))
-    };
-    if seconds < 24.0 {
-        return bridge(orbit_progress((seconds - 12.0) / 12.0, 12.0));
-    }
-    if seconds < 144.0 {
-        return earth_moon_pair_pose(
-            bodies,
-            TAU * orbit_progress((seconds - 24.0) / 120.0, 120.0),
-        );
-    }
-    let visit = VISITS.iter().position(|v| v.body == 8).unwrap();
-    let exit_seconds = viewing_seconds(visit) - 144.0;
-    bridge(1.0 - orbit_progress((seconds - 144.0) / exit_seconds, exit_seconds))
-}
-
+#[cfg(test)]
 fn context_companions(index: usize) -> &'static [usize] {
     match index {
         2 => &[8],
@@ -1173,310 +672,8 @@ fn context_companions(index: usize) -> &'static [usize] {
         _ => &[],
     }
 }
-fn context_sweep(bodies: &[SolarBody], index: usize, radial: V) -> f64 {
-    // The dated geometry is fixed for a loop. Cache the bounded angular search;
-    // frames only interpolate a continuous, one-direction orbit.
-    type Plan = Option<(Vec<u64>, f64)>;
-    thread_local! {
-        static PLANS: std::cell::RefCell<Vec<Plan>> = std::cell::RefCell::new(vec![None; BODY_NAMES.len()]);
-    }
-    let mut key = vec![radial.x.to_bits(), radial.y.to_bits(), radial.z.to_bits()];
-    for body in bodies {
-        key.extend([body.p.x.to_bits(), body.p.y.to_bits(), body.p.z.to_bits()]);
-    }
-    if let Some(value) = PLANS.with(|plans| {
-        plans.borrow()[index]
-            .as_ref()
-            .filter(|(k, _)| *k == key)
-            .map(|(_, v)| *v)
-    }) {
-        return value;
-    }
-    let body = &bodies[index];
-    let start = radial.y.atan2(radial.x);
-    let companions = context_companions(index);
-    let mut best = (0usize, TAU);
-    let mut fallback = (0usize, 0.45f64);
-    for sign in [-1.0, 1.0] {
-        let mut seen = vec![false; companions.len()];
-        let mut saw_daylight = false;
-        for tick in 0..=360 {
-            let sweep = sign * tick as f64 * TAU / 360.0;
-            let yaw = start + sweep;
-            let eye = body
-                .p
-                .add(V::new(yaw.cos(), yaw.sin(), 0.0).mul(radial.length()));
-            saw_daylight |= eye.sub(body.p).unit().dot(body.p.mul(-1.0).unit()) > 0.5;
-            let cam = Camera::new(eye, body.p);
-            let visible = |other| {
-                projected_label(other, bodies, cam, 1280.0, 800.0).is_some_and(|(x, y, r)| {
-                    x - r > 32.0 && x + r < 1248.0 && y - r > 32.0 && y + r < 768.0
-                })
-            };
-            for (seen, companion) in seen.iter_mut().zip(companions) {
-                *seen |= visible(*companion);
-            }
-            let seen_count = seen.iter().filter(|v| **v).count();
-            if tick >= 8
-                && (seen_count > fallback.0
-                    || seen_count == fallback.0 && sweep.abs() < fallback.1.abs())
-            {
-                fallback = (seen_count, sweep);
-            }
-            if tick >= 8 && saw_daylight && visible(moon_parent(index).unwrap_or(9)) {
-                let score = 1 + seen.iter().filter(|v| **v).count();
-                if score > best.0 || score == best.0 && sweep.abs() < best.1.abs() {
-                    best = (score, sweep);
-                }
-                if seen.iter().all(|v| *v) {
-                    break;
-                }
-            }
-        }
-    }
-    // A moon can be in its parent's eclipse for the entire viewing orbit.
-    // Keep the real occlusion and finish after companion context, not a futile lap.
-    if best.0 == 0 {
-        best.1 = fallback.1;
-    }
-    PLANS.with(|plans| plans.borrow_mut()[index] = Some((key, best.1)));
-    best.1
-}
-
-fn route_pose(bodies: &[SolarBody], visit: usize, phase: f64) -> (V, V) {
-    let body = &bodies[VISITS[visit].body];
-    if visit + 1 == VISITS.len() {
-        return viewing_pose(bodies, visit, phase);
-    }
-    let view_end = view_phase(visit);
-    if phase <= view_end {
-        return viewing_pose(bodies, visit, phase / view_end);
-    }
-    let u = (phase - view_end) / (1.0 - view_end);
-    let end = viewing_pose(bodies, visit, 1.0);
-    let departure = departure_pose(bodies, visit);
-    let (direction, extension) = departure_extension(bodies, visit);
-    // Continue into the outgoing ray with nonzero velocity and zero
-    // acceleration at the join, rather than easing the clearance to a stop.
-    let launch =
-        ((u - departure_ramp_start(visit)) / (1.0 - departure_ramp_start(visit))).clamp(0.0, 1.0);
-    let clearance = if VISITS[visit].body >= 29 {
-        earlier_progress((u / 0.45).min(1.0))
-    } else if moon_parent(VISITS[visit + 1].body).is_some() {
-        earlier_progress((u / 0.65).min(1.0))
-    } else {
-        (u / 0.6).min(1.0)
-    };
-    let center = if VISITS[visit].body >= 29 {
-        moon_parent(VISITS[visit].body).map_or(body.p, |i| bodies[i].p)
-    } else {
-        body.p
-    };
-    let sign = viewing_turn(bodies, visit);
-    let da = end.0.sub(center);
-    let db = departure.0.sub(center);
-    let q = smooth(clearance);
-    let yaw = da.y.atan2(da.x) + directed_yaw(da, db, sign) * q;
-    let z = da.z / da.length() * (1.0 - q) + db.z / db.length() * q;
-    let xy = (1.0 - z * z).sqrt();
-    let eye = center
-        .add(
-            V::new(yaw.cos() * xy, yaw.sin() * xy, z)
-                .mul(da.length() * (1.0 - q) + db.length() * q),
-        )
-        .add(direction.mul(extension * (2.0 * launch.powi(3) - launch.powi(4))));
-    let forward = turn_heading_directed(
-        end.1.sub(end.0).unit(),
-        direction,
-        orbit_progress(u / AIM_PHASE, CLEARANCE_SECONDS),
-        sign,
-    );
-    (eye, eye.add(forward))
-}
-fn departure_ramp_start(visit: usize) -> f64 {
-    // Clear the foreground limb first, then engage cruise during the turn.
-    if VISITS[visit + 1].body < 8 { 0.5 } else { 0.0 }
-}
-fn departure_extension(bodies: &[SolarBody], visit: usize) -> (V, f64) {
-    let body = &bodies[VISITS[visit].body];
-    let start = viewing_pose(bodies, visit, 1.0).0.sub(body.p);
-    let departure = departure_pose(bodies, visit).0;
-    let end = departure.sub(body.p);
-    let next = bodies[VISITS[visit + 1].body].p.sub(departure);
-    let arc = yaw_delta(start, end).abs() * start.length().max(end.length())
-        + (end.length() - start.length()).abs();
-    let arrival = arrival_pose(bodies, visit + 1).0;
-    let flight_distance = arrival.sub(departure).length();
-    // Reserve enough straight-line distance for braking even on short moon hops.
-    let ramp_seconds = CLEARANCE_SECONDS * (1.0 - departure_ramp_start(visit));
-    let budget =
-        flight_distance * ramp_seconds * 1.3 / (2.0 * transfer_seconds(visit) + ramp_seconds * 1.3);
-    let cruise_launch =
-        if VISITS[visit + 1].body < 8 || VISITS[visit + 1].body == 32 || VISITS[visit].body >= 29 {
-            flight_distance * 0.08
-        } else {
-            0.0
-        };
-    (
-        next.unit(),
-        (arc * 2.0)
-            .max(body.radius * 8.0)
-            .max(cruise_launch)
-            .min(budget),
-    )
-}
-fn turn_heading_directed(a: V, b: V, u: f64, sign: f64) -> V {
-    let yaw = a.y.atan2(a.x);
-    let delta = directed_yaw(a, b, sign);
-    let pitch = a.z.clamp(-1.0, 1.0).asin() * (1.0 - u) + b.z.clamp(-1.0, 1.0).asin() * u;
-    V::new(
-        (yaw + delta * u).cos() * pitch.cos(),
-        (yaw + delta * u).sin() * pitch.cos(),
-        pitch.sin(),
-    )
-}
-// Advance the departure without changing either endpoint or the smooth
-// position/velocity/acceleration joins supplied by the eased route segments.
-fn earlier_progress(phase: f64) -> f64 {
-    let phase = phase.clamp(0.0, 1.0);
-    phase + 0.35 * phase * (1.0 - phase)
-}
-fn flight_progress(a: (V, V), b: (V, V), phase: f64, launch_rate: f64, fast_cruise: bool) -> f64 {
-    // Spend time near each body at its own scale, instead of applying one
-    // AU-scale velocity curve that makes the last few radii rush past.
-    let length = b.0.sub(a.0).length().max(1e-12);
-    let near_a = (a.0.sub(a.1).length() / length).clamp(1e-7, 0.25);
-    let near_b = (b.0.sub(b.1).length() / length).clamp(1e-7, 0.25);
-    // Keep the destination tail at a visible body scale. Oversteepening the
-    // sigmoid or squaring its easing makes the last ten seconds look stopped.
-    // A shallower departure tail gets cruise pulling immediately, rather
-    // than holding the carried clearance speed for several seconds.
-    let lo = near_a.ln() * 0.6;
-    // Metre-scale targets after AU-scale flights still need the longer brake.
-    let approach_scale = 0.6 + 0.2 * ((-near_b.ln() - 10.0) / 6.0).clamp(0.0, 1.0);
-    let hi = -near_b.ln() * approach_scale;
-    let sigmoid = |x: f64| 1.0 / (1.0 + (-x).exp());
-    // Front-load empty-space travel, leaving most of the flight for braking.
-    // The nonzero final clock rate avoids an extra easing tail that looks stopped.
-    let phase = phase.clamp(0.0, 1.0);
-    let clock = if fast_cruise {
-        phase + 0.35 * (1.0 - (-phase / 0.06).exp() - phase * (1.0 - (-1.0f64 / 0.06).exp()))
-    } else {
-        // Short moon/craft hops already last six seconds; preserve their join.
-        earlier_progress(phase)
-    };
-    let u = smooth(clock);
-    let cruise =
-        ((sigmoid(lo + (hi - lo) * u) - sigmoid(lo)) / (sigmoid(hi) - sigmoid(lo))).clamp(0.0, 1.0);
-    // Carry the clearance velocity into cruise. The baseline keeps moving
-    // until cruise has taken over, then brakes smoothly with the approach.
-    // Its derivative is 1 before the blend, then 1-smooth(u), ending at zero.
-    let tail = ((phase - CRUISE_BLEND_PHASE) / (1.0 - CRUISE_BLEND_PHASE)).clamp(0.0, 1.0);
-    let baseline = phase
-        - (1.0 - CRUISE_BLEND_PHASE) * (2.5 * tail.powi(4) - 3.0 * tail.powi(5) + tail.powi(6));
-    let launch = launch_rate * baseline;
-    launch + (1.0 - launch) * cruise
-}
-fn transfer(a: (V, V), b: (V, V), phase: f64, launch_rate: f64, fast_cruise: bool) -> (V, V) {
-    let eye =
-        a.0.lerp(b.0, flight_progress(a, b, phase, launch_rate, fast_cruise));
-    (eye, eye.add(b.1.sub(a.0).unit()))
-}
-fn departure_rate(bodies: &[SolarBody], index: usize) -> f64 {
-    let extension = departure_extension(bodies, index).1;
-    let distance = route_pose(bodies, index + 1, 0.0)
-        .0
-        .sub(route_pose(bodies, index, 1.0).0)
-        .length();
-    (2.0 * extension / (CLEARANCE_SECONDS * (1.0 - departure_ramp_start(index))))
-        * transfer_seconds(index)
-        / distance
-}
-fn overview_height(bodies: &[SolarBody]) -> f64 {
-    bodies
-        .iter()
-        .take(8)
-        .map(|b| b.p.length())
-        .fold(0.0, f64::max)
-        * 3.2
-}
-fn overview_camera(bodies: &[SolarBody], t: f64) -> Camera {
-    let t = t - FINALE_START + 700.0;
-    let vertical = V::new(0.0, 0.0, 1.0);
-    let top_up = opening_direction().mul(-1.0);
-    let height = overview_height(bodies);
-    let last = bodies[VISITS.last().unwrap().body].p;
-    if t < 720.0 {
-        // Leave Neptune once, rise above its plane and turn into the overhead view.
-        let u = smooth((t - 700.0) / 20.0);
-        let (start, target) = route_pose(bodies, VISITS.len() - 1, 1.0);
-        let offset = start.sub(last);
-        let radius = (offset.length().ln() * (1.0 - u) + height.ln() * u).exp();
-        let eye = last.add(offset.unit().spherical_lerp(vertical, u).mul(radius));
-        let forward = target
-            .sub(start)
-            .unit()
-            .spherical_lerp(vertical.mul(-1.0), u);
-        // Transport a perpendicular basis, then ease the final roll. Blending
-        // unrelated pole vectors can become parallel to the gaze and flip.
-        let right = target.sub(start).unit().cross(vertical).unit();
-        let transported_up = right.cross(forward).unit();
-        let final_up = right.cross(vertical.mul(-1.0)).unit();
-        let roll = top_up.dot(right).atan2(top_up.dot(final_up)) * u;
-        let pole = transported_up.mul(roll.cos()).add(right.mul(roll.sin()));
-        Camera::with_pole(eye, eye.add(forward), pole)
-    } else if t < 740.0 {
-        let u = smooth((t - 720.0) / 20.0);
-        let target = last.mul(1.0 - u);
-        Camera::with_pole(target.add(vertical.mul(height)), target, top_up)
-    } else if t < 755.0 {
-        // Fifteen seconds at a true right angle, with every planetary position visible.
-        Camera::with_pole(vertical.mul(height), V::default(), top_up)
-    } else {
-        // Pull all the way out and gently recover the opening heading; the next
-        // loop approaches the Sun directly, without revisiting the planets.
-        let u = smooth((t - 755.0) / 25.0);
-        let direction = vertical.spherical_lerp(opening_direction(), u);
-        let radius = (height.ln() * (1.0 - u) + OPENING_DISTANCE.ln() * u).exp();
-        Camera::with_pole(
-            direction.mul(radius),
-            V::default(),
-            top_up.spherical_lerp(vertical, u),
-        )
-    }
-}
 fn solar_camera_at(time: f64, day: f64) -> Camera {
-    let t = time.rem_euclid(JOURNEY_SECONDS);
-    let bodies = solar_bodies_at(t, day);
-    if t >= FINALE_START {
-        return overview_camera(&bodies, t);
-    }
-    let (eye, target) = if t < 20.0 {
-        let u = smooth(t / 20.0);
-        let d = (OPENING_DISTANCE.ln() * (1.0 - u) + viewing_distance(SUN_RADIUS).ln() * u).exp();
-        (opening_direction().mul(d), V::default())
-    } else {
-        let index = VISITS.iter().position(|v| t < v.end).unwrap();
-        let visit = VISITS[index];
-        let start = if index == 0 { 20.0 } else { visit.start };
-        let transit = transfer_seconds(index);
-        let departure = visit.end - transit;
-        if t < departure {
-            route_pose(&bodies, index, (t - start) / (departure - start))
-        } else {
-            transfer(
-                (route_pose(&bodies, index, 1.0).0, bodies[visit.body].p),
-                (
-                    route_pose(&bodies, index + 1, 0.0).0,
-                    bodies[VISITS[index + 1].body].p,
-                ),
-                (t - departure) / transit,
-                departure_rate(&bodies, index),
-                transit >= 20.0,
-            )
-        }
-    };
-    Camera::new(eye, target)
+    flight::camera(time, day)
 }
 // Cache the UTC epoch through each tour; preview resets and a new loop capture
 // a fresh date. Tests inject their epoch rather than depending on wall time.
@@ -2259,10 +1456,10 @@ fn viewport_rays(sw: usize, sh: usize, aspect: f64, zoom: f64) -> std::rc::Rc<Ve
 }
 fn uses_viewport_projection(body: &SolarBody, cam: Camera) -> bool {
     let delta = body.p.sub(cam.eye);
-    // Earth stays on perspective viewport rays throughout Earth
-    // close passes; no circular-sprite handoff near the horizon.
-    delta.length() < body.radius * if body.map == 0 { 64.0 } else { 2.0 }
-        || delta.dot(cam.forward) <= body.radius * 1.1
+    // Keep every resolved close body on true perspective rays while turning.
+    // Circular sprites use forward depth for their radius and can balloon as
+    // a large disc moves off-axis, before the old near-plane handoff triggers.
+    delta.length() < body.radius * 64.0 || delta.dot(cam.forward) <= body.radius * 1.1
 }
 // The same surface shader on viewport rays handles near/off-axis horizons.
 // A projected circular sprite cannot represent a limb crossing the camera plane.
@@ -2501,59 +1698,11 @@ fn saturn_rings(
     c.restore()?;
     Ok(())
 }
-fn visit_motion_start(index: usize) -> f64 {
-    if index == 0 {
-        20.0
-    } else {
-        VISITS[index].start
-    }
-}
-fn view_phase(index: usize) -> f64 {
-    let duration = VISITS[index].end - transfer_seconds(index) - visit_motion_start(index);
-    1.0 - CLEARANCE_SECONDS.min(duration) / duration
-}
-fn aim_times(index: usize) -> (f64, f64) {
-    let visit = VISITS[index];
-    let start = visit_motion_start(index);
-    let duration = visit.end - transfer_seconds(index) - start;
-    (
-        start + duration * view_phase(index),
-        start + duration * (view_phase(index) + (1.0 - view_phase(index)) * AIM_PHASE),
-    )
-}
-#[cfg(test)]
-fn primary_body(time: f64) -> Option<usize> {
-    let t = time.rem_euclid(JOURNEY_SECONDS);
-    let index = VISITS.iter().position(|v| t >= v.start && t < v.end)?;
-    if index + 1 < VISITS.len() && t >= aim_times(index).1 {
-        Some(VISITS[index + 1].body)
-    } else {
-        Some(VISITS[index].body)
-    }
-}
 fn destination_body(time: f64) -> Option<usize> {
-    let t = time.rem_euclid(JOURNEY_SECONDS);
-    let index = VISITS.iter().position(|v| t >= v.start && t < v.end)?;
-    (index + 1 < VISITS.len() && t >= aim_times(index).0).then(|| VISITS[index + 1].body)
-}
-// Navigation follows the destination as soon as the turn begins.
-#[cfg(test)]
-fn navigation_subject(time: f64) -> Option<usize> {
-    destination_body(time).or_else(|| primary_body(time))
+    flight::destination(time)
 }
 fn moon_label_allowed(index: usize, time: f64) -> bool {
-    let Some(parent) = moon_parent(index) else {
-        return true;
-    };
-    // The navigation target changes during the departure turn; that does not
-    // mean we have arrived in its system. Unlock companion labels only for
-    // the system currently being visited, including local moon/craft hops.
-    let t = time.rem_euclid(JOURNEY_SECONDS);
-    let Some(visit) = VISITS.iter().find(|v| t >= v.start && t < v.end) else {
-        return false;
-    };
-    let system = |body| moon_parent(body).unwrap_or(body);
-    system(visit.body) == parent && destination_body(time).is_none_or(|next| system(next) == parent)
+    moon_parent(index).is_none_or(|parent| flight::system(time) == Some(parent))
 }
 const LIGHT_KM_PER_SECOND: f64 = 299_792.458;
 fn travel_speed_c(time: f64, day: f64) -> f64 {
@@ -3030,46 +2179,7 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    #[ignore = "manual full-route CPU frame timing"]
-    fn flight_frame_cost_across_route() {
-        let surface = ImageSurface::create(Format::ARgb32, 1280, 800).unwrap();
-        let c = Context::new(&surface).unwrap();
-        let render = |t| {
-            crate::draw_screensaver_scene(
-                &c,
-                crate::CoreRect::new(0, 0, 1280, 800),
-                crate::ScreensaverKind::OrbitGarden,
-                std::time::Duration::from_secs_f64(t),
-                false,
-            )
-        };
-        let times = VISITS
-            .iter()
-            .enumerate()
-            .map(|(i, _)| visit_motion_start(i) + viewing_seconds(i) * 0.6)
-            .chain([
-                19.0,
-                VISITS.iter().find(|v| v.body == 8).unwrap().start + 95.0,
-                FINALE_START + 45.0,
-            ]);
-        for t in times {
-            render(t).unwrap();
-            let mut times = Vec::new();
-            for frame in 0..60 {
-                let start = std::time::Instant::now();
-                render(t + frame as f64 / 60.0).unwrap();
-                times.push(start.elapsed().as_micros());
-            }
-            times.sort_unstable();
-            println!(
-                "flight {t:.0}s mean={}us p95={}us max={}us",
-                times.iter().sum::<u128>() / 60,
-                times[56],
-                times[59]
-            );
-        }
-    }
+
     #[test]
     fn epoch_preserves_time_and_refreshes_only_at_loop_or_reset() {
         let mut state = None;
@@ -3096,152 +2206,7 @@ mod tests {
             last = value;
         }
     }
-    #[test]
-    fn daylight_weight_spends_more_time_on_illuminated_hemisphere() {
-        let a = V::new(1.0, 0.0, 0.0);
-        let tangent = V::new(0.0, 1.0, 0.0);
-        for sweep in [-TAU, TAU] {
-            let lit = (0..1000)
-                .filter(|i| {
-                    let u = daylight_progress(a, tangent, a, sweep, *i as f64 / 1000.0);
-                    (sweep * u).cos() > 0.0
-                })
-                .count();
-            assert!(lit > 700, "lit samples {lit}");
-        }
-    }
-    #[test]
-    fn departures_keep_the_existing_camera_turn_direction() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            for i in 0..VISITS.len() - 1 {
-                let sign = viewing_turn(&bodies, i);
-                let start = view_phase(i);
-                let mut last = route_pose(&bodies, i, start);
-                for tick in 1..=200 {
-                    let current =
-                        route_pose(&bodies, i, start + (1.0 - start) * tick as f64 / 200.0);
-                    let delta = yaw_delta(last.1.sub(last.0), current.1.sub(current.0));
-                    assert!(
-                        delta * sign >= -1e-8,
-                        "reverse departure {i} day {day} tick {tick}"
-                    );
-                    last = current;
-                }
-            }
-        }
-    }
-    #[test]
-    fn shared_path_is_a_single_planar_ellipse_with_smooth_tangent() {
-        let bodies = solar_bodies_at(0.0, 2461396.5);
-        let at = |angle| earth_moon_pair_pose(&bodies, angle).0;
-        let center = at(0.0).lerp(at(PI), 0.5);
-        let a = at(0.0).sub(center);
-        let b = at(PI * 0.5).sub(center);
-        let normal = a.cross(b).unit();
-        for tick in 0..=720 {
-            let angle = tick as f64 * TAU / 720.0;
-            let p = at(angle).sub(center);
-            let x = p.dot(a.unit()) / a.length();
-            let y = p.dot(b.unit()) / b.length();
-            assert!((x * x + y * y - 1.0).abs() < 1e-9);
-            assert!(p.dot(normal).abs() < 1e-12);
-            let before = at(angle).sub(at(angle - 0.001)).unit();
-            let after = at(angle + 0.001).sub(at(angle)).unit();
-            assert!(before.dot(after) > 0.99999);
-        }
-    }
-    #[test]
-    fn shared_ellipse_uses_closer_end_passes_and_landscape_width() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            let gap = bodies[8].p.sub(bodies[2].p).length();
-            let center = bodies[2].p.lerp(bodies[8].p, 0.5);
-            for (angle, body) in [(0.0, 8), (PI, 2)] {
-                let (eye, _) = earth_moon_pair_pose(&bodies, angle);
-                assert!((eye.sub(bodies[body].p).length() - bodies[body].radius) * AU_KM < 40000.0);
-            }
-            for angle in [PI * 0.5, PI * 1.5] {
-                let (eye, target) = earth_moon_pair_pose(&bodies, angle);
-                assert!(eye.sub(center).length() < gap * 0.95);
-                let cam = Camera::new(eye, target);
-                let a = projected_label(2, &bodies, cam, 1280.0, 800.0).unwrap();
-                let b = projected_label(8, &bodies, cam, 1280.0, 800.0).unwrap();
-                assert!((a.0 - b.0).abs() > 750.0);
-            }
-        }
-    }
-    #[test]
-    fn earth_circle_short_moon_pass_and_close_shared_ellipse() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            let earth_visit = VISITS.iter().position(|v| v.body == 2).unwrap();
-            let mut previous = viewing_pose(&bodies, earth_visit, 0.0).0.sub(bodies[2].p);
-            let mut angle = 0.0;
-            for tick in 1..=360 {
-                let current = viewing_pose(&bodies, earth_visit, tick as f64 / 360.0)
-                    .0
-                    .sub(bodies[2].p);
-                angle += yaw_delta(previous, current);
-                previous = current;
-            }
-            assert!((angle.abs() - TAU).abs() < 1e-8);
-            let moon_visit = VISITS.iter().position(|v| v.body == 8).unwrap();
-            for tick in 0..=1520 {
-                let (eye, target) = viewing_pose(
-                    &bodies,
-                    moon_visit,
-                    (12.0 + tick as f64 / 10.0) / viewing_seconds(moon_visit),
-                );
-                let cam = Camera::new(eye, target);
-                assert_eq!(cam.zoom, 1.0);
-                for (w, h) in [(1280.0, 800.0), (1024.0, 768.0), (1920.0, 1080.0)] {
-                    for i in [2, 8] {
-                        let (x, y, r) =
-                            projected_label(i, &bodies, cam, w, h).unwrap_or_else(|| {
-                                panic!("body {i} hidden at shared-ellipse tick {tick}, day {day}")
-                            });
-                        assert!(
-                            x - r > 12.0 && x + r < w - 12.0,
-                            "day {day} tick {tick} body {i} screen {w}x{h} x={x} y={y} r={r}"
-                        );
-                        assert!(y - r > 12.0 && y + r < h - 12.0);
-                    }
-                }
-            }
-            assert_eq!(viewing_seconds(1), 24.0);
-            for (i, v) in VISITS
-                .iter()
-                .enumerate()
-                .filter(|(_, v)| moon_parent(v.body).is_some() && v.body < 29)
-            {
-                let duration = if v.body == 8 {
-                    12.0
-                } else {
-                    viewing_seconds(i)
-                };
-                assert!(duration <= 28.0);
-                let start = arrival_pose(&bodies, i);
-                let parent = moon_parent(v.body).unwrap();
-                let mut travel = 0.0;
-                let mut prior = start.0.sub(bodies[v.body].p).unit();
-                for tick in 1..=200 {
-                    let now =
-                        parent_viewing_pose(&bodies, v.body, parent, start, tick as f64 / 200.0)
-                            .0
-                            .sub(bodies[v.body].p)
-                            .unit();
-                    travel += prior.dot(now).clamp(-1.0, 1.0).acos();
-                    prior = now;
-                }
-                assert!(
-                    travel < PI + 0.2,
-                    "moon {} makes an excessive circuit",
-                    v.body
-                );
-            }
-        }
-    }
+
     #[test]
     fn close_earth_stripes_are_deterministic_and_follow_camera_motion() {
         let assets = SolarAssets::load().unwrap();
@@ -3263,6 +2228,77 @@ mod tests {
         assert_eq!(a, render(289.0));
         assert_ne!(a, render(290.0));
         assert!(a.as_chunks::<4>().0.iter().filter(|p| p[3] != 0).count() > 400_000);
+    }
+    #[test]
+    fn distant_sky_ignores_camera_translation_but_tracks_rotation() {
+        let assets = SolarAssets::load().unwrap();
+        let camera = Camera::new(V::new(1.0, 2.0, 3.0), V::new(2.0, 2.0, 3.0));
+        let render = |camera, bend| {
+            let image = ImageSurface::create(Format::ARgb32, 240, 150).unwrap();
+            let c = Context::new(&image).unwrap();
+            sky_view(&c, 240.0, 150.0, camera, &assets, bend).unwrap();
+            let mut pixels = Vec::new();
+            image
+                .with_data(|data| pixels.extend_from_slice(data))
+                .unwrap();
+            pixels
+        };
+        for bend in [0.0, 0.1] {
+            let reference = render(camera, bend);
+            for offset in [V::new(0.0, 1000.0, 0.0), V::new(500.0, 0.0, 200.0)] {
+                let translated = Camera {
+                    eye: camera.eye.add(offset),
+                    ..camera
+                };
+                assert_eq!(
+                    reference,
+                    render(translated, bend),
+                    "stellar parallax from translation"
+                );
+            }
+            let rotated = Camera::new(camera.eye, camera.eye.add(V::new(0.0, 1.0, 0.0)));
+            assert_ne!(reference, render(rotated, bend));
+        }
+    }
+    #[test]
+    fn sun_departure_has_no_single_frame_disc_expansion() {
+        let image = ImageSurface::create(Format::ARgb32, 240, 150).unwrap();
+        let c = Context::new(&image).unwrap();
+        let mut previous: Option<f64> = None;
+        let (begin, end) = flight::solar_departure_window();
+        for frame in 0..=((end - begin) * 30.0) as usize {
+            let t = begin + frame as f64 / 30.0;
+            draw_solar(&c, 240.0, 150.0, t).unwrap();
+            let mut area = 0.0;
+            image
+                .with_data(|bytes| {
+                    area = bytes
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .filter(|p| {
+                            let pixel = u32::from_ne_bytes(**p);
+                            let r = (pixel >> 16) & 255;
+                            let g = (pixel >> 8) & 255;
+                            let b = pixel & 255;
+                            r > 140 && g > 95 && r * 10 > b * 14
+                        })
+                        .count() as f64
+                        / (240.0 * 150.0);
+                })
+                .unwrap();
+            if frame == 0 {
+                assert!(area > 0.1, "regression must start with the Sun visible");
+            }
+            if let Some(last) = previous {
+                assert!(
+                    (area - last).abs() < 0.04,
+                    "solar disc jumps at {t}: {last} -> {area}"
+                );
+            }
+            previous = Some(area);
+        }
+        assert!(previous.unwrap() < 0.01);
     }
     #[test]
     fn sphere_silhouettes_have_subpixel_coverage_without_growing() {
@@ -3325,27 +2361,10 @@ mod tests {
         }
         assert!(difference / (96.0 * 96.0 * 3.0) > 1.0);
     }
-    #[test]
-    fn mercury_approach_and_view_do_not_pause() {
-        for day in [2461396.5, 2461580.5, 2451545.0] {
-            let body = &solar_bodies_at(0.0, day)[0];
-            let arrival = VISITS.iter().find(|v| v.body == 0).unwrap().start;
-            for seconds in -12..24 {
-                let t = arrival + seconds as f64;
-                let a = solar_camera_at(t, day);
-                let b = solar_camera_at(t + 3.0, day);
-                let motion = b.eye.sub(a.eye).length() / body.radius;
-                assert!(
-                    motion > 0.1,
-                    "Mercury effectively stationary at {t}, day {day}: {motion} radii"
-                );
-            }
-        }
-    }
 
     #[test]
     fn natural_bodies_only_and_close_ray_cache_preserve_scene_geometry() {
-        assert!(VISITS.iter().all(|visit| visit.body < 29));
+        assert!(flight::BODIES.iter().all(|body| *body < 29));
         assert_eq!(solar_bodies(0.0).len(), 29);
         let rays = viewport_rays(64, 40, 1.6, 1.0);
         let cam = Camera::new(V::new(1.0, 2.0, 3.0), V::default());
@@ -3371,10 +2390,8 @@ mod tests {
         assert_eq!(atmosphere_strength(0.0), 0.05);
         assert_eq!(atmosphere_strength(1.0), 1.0);
         assert!(atmosphere_strength(-0.5) < atmosphere_strength(0.5) * 0.1);
-        let mimas = VISITS.iter().position(|v| v.body == 15).unwrap();
-        assert_eq!(VISITS[mimas - 1].body, 5);
+        assert!(flight::BODIES.contains(&15));
         assert_eq!(moon_parent(15), Some(5));
-        assert_eq!(viewing_seconds(mimas), 16.0);
         assert_eq!(solar_bodies(0.0)[15].map, 14);
     }
     #[test]
@@ -3384,7 +2401,7 @@ mod tests {
         assert_eq!(context_companions(4).len(), 4);
         assert_eq!(context_companions(5).len(), 7);
         assert_eq!(context_companions(6).len(), 5);
-        assert!(VISITS.iter().all(|v| moon_parent(v.body) != Some(6)));
+        assert!(flight::BODIES.iter().all(|i| moon_parent(*i) != Some(6)));
         assert_eq!(context_companions(3).len(), 2);
         let mut maps = std::collections::HashSet::new();
         for (n, moon) in MOONS.iter().enumerate() {
@@ -3437,23 +2454,7 @@ mod tests {
             assert!(declination.to_degrees() * sign > 23.0);
         }
     }
-    #[test]
-    fn viewing_motion_reaches_cruise_within_one_second() {
-        for duration in [6.0, 26.0, 64.0] {
-            assert_eq!(orbit_progress(0.0, duration), 0.0);
-            assert_eq!(orbit_progress(1.0, duration), 1.0);
-            assert!(orbit_progress(1.0 / duration, duration) >= 0.5 / duration);
-            let dt = 0.0001;
-            let speed = |t| {
-                (orbit_progress((t + dt) / duration, duration)
-                    - orbit_progress((t - dt) / duration, duration))
-                    / (2.0 * dt)
-            };
-            assert!(speed(0.0) < 1e-8 && speed(duration) < 1e-8);
-            assert!((speed(1.0) - speed(2.0)).abs() < 1e-6);
-            assert!((speed(duration - 1.0) - speed(duration - 2.0)).abs() < 1e-6);
-        }
-    }
+
     #[test]
     fn body_sizes_and_orbit_distances_use_real_units() {
         let day = 2461396.5;
@@ -3481,134 +2482,7 @@ mod tests {
         assert!(framing_fraction(bodies[8].radius) < framing_fraction(bodies[2].radius));
         assert!(framing_fraction(bodies[2].radius) < framing_fraction(bodies[4].radius));
     }
-    #[test]
-    fn small_body_view_keeps_subject_centered_until_departure() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            for (i, visit) in VISITS.iter().enumerate() {
-                let end = if i + 1 < VISITS.len() {
-                    aim_times(i).0
-                } else {
-                    visit.end
-                };
-                for tick in 0..100 {
-                    let t =
-                        visit_motion_start(i) + (end - visit_motion_start(i)) * tick as f64 / 100.0;
-                    if visit.body == 8 && t > visit.start + 12.0 {
-                        continue;
-                    }
-                    let bodies = solar_bodies_at(t, day);
-                    let cam = solar_camera_at(t, day);
-                    let (x, y, _) = cam.view(bodies[visit.body].p, 1280.0, 800.0).unwrap();
-                    assert!(
-                        (x - 640.0).abs() < if visit.body >= 29 { 0.1 } else { 0.01 }
-                            && (y - 400.0).abs() < if visit.body >= 29 { 0.1 } else { 0.01 },
-                        "off subject at {t}: {x}, {y}"
-                    );
-                }
-            }
-        }
-    }
-    #[test]
-    fn viewing_arcs_are_monotonic_and_subjects_fit() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            for (visit, item) in VISITS.iter().enumerate() {
-                let body = &bodies[item.body];
-                let start = viewing_pose(&bodies, visit, 0.0).0.sub(body.p);
-                let mut last = start;
-                let mut direction: f64 = 0.0;
-                for tick in 0..=100 {
-                    let phase = tick as f64 / 100.0;
-                    if item.body == 8 && phase * viewing_seconds(visit) > 12.0 {
-                        continue;
-                    }
-                    let (eye, target) = viewing_pose(&bodies, visit, phase);
-                    let current = eye.sub(body.p);
-                    let delta = yaw_delta(last, current);
-                    assert!(
-                        moon_parent(item.body).is_some()
-                            || direction == 0.0
-                            || delta * direction >= -1e-9
-                    );
-                    if delta.abs() > 1e-9 {
-                        direction = delta.signum();
-                    }
-                    last = current;
-                    let cam = Camera::new(eye, target);
-                    let (x, y, depth) = cam.view(body.p, 1280.0, 800.0).unwrap();
-                    let extent = framing_radius(body.radius);
-                    let radius = 760.0 * extent / (depth * depth - extent * extent).sqrt();
-                    assert!(x - radius >= 0.0 && x + radius <= 1280.0);
-                    assert!(y - radius >= 39.99 && y + radius <= 760.01);
-                }
-            }
-        }
-    }
-    #[test]
-    fn viewing_endpoints_keep_sun_or_parent_in_sight() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            for (i, visit) in VISITS.iter().enumerate() {
-                if visit.body == 9 || visit.body >= 29 {
-                    continue;
-                }
-                let context = moon_parent(visit.body).unwrap_or(9);
-                // Earth ends at its arrival heading after exactly one lap;
-                // Sun context must occur during that lap, not add a second sweep.
-                if visit.body == 2 {
-                    assert!((0..=360).any(|tick| {
-                        let (eye, target) = viewing_pose(&bodies, i, tick as f64 / 360.0);
-                        projected_label(context, &bodies, Camera::new(eye, target), 1280.0, 800.0)
-                            .is_some()
-                    }));
-                    continue;
-                }
-                let (eye, target) = viewing_pose(&bodies, i, 1.0);
-                assert!(
-                    projected_label(context, &bodies, Camera::new(eye, target), 1280.0, 800.0)
-                        .is_some(),
-                    "missing context {context} at body {} day {day}",
-                    visit.body
-                );
-            }
-        }
-    }
-    #[test]
-    fn moon_orbits_reveal_parent_and_keep_the_same_sky_projection() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            for (visit, item) in VISITS.iter().enumerate().filter(|(_, v)| v.body < 29) {
-                let Some(parent) = moon_parent(item.body) else {
-                    continue;
-                };
-                let mut seen = false;
 
-                for tick in 0..=360 {
-                    let (eye, target) = viewing_pose(&bodies, visit, tick as f64 / 360.0);
-                    let cam = Camera::new(eye, target);
-                    assert_eq!(cam.zoom, 1.0);
-                    seen |= projected_label(parent, &bodies, cam, 1280.0, 800.0).is_some();
-                }
-                assert!(seen, "parent missing for {} day {day}", item.body);
-            }
-        }
-    }
-    #[test]
-    fn physical_sun_scale_and_earth_viewpoints() {
-        let bodies = solar_bodies(0.0);
-        let angular = |i: usize| {
-            2.0 * ((SUN_RADIUS / BODY_SCALE) / bodies[i].p.length())
-                .asin()
-                .to_degrees()
-        };
-        let displayed = 2.0 * (SUN_RADIUS / bodies[0].p.length()).asin().to_degrees();
-        assert!((displayed / angular(0) - BODY_SCALE).abs() < 0.005);
-        assert!((1.0..1.6).contains(&displayed));
-        assert!((0.50..0.56).contains(&angular(2)));
-        assert!(angular(3) < angular(2));
-        assert!(angular(0) > angular(1) && angular(1) > angular(2));
-        assert_eq!(viewing_seconds(3), 88.0);
-    }
     #[test]
     fn surface_minification_removes_checkerboard_aliasing() {
         let source = Texture {
@@ -3667,7 +2541,7 @@ mod tests {
     fn labels_are_readable_and_follow_visibility() {
         assert!(label_font(0.001, 800.0) >= 14.0);
         assert!(label_font(40.0, 800.0) > label_font(0.001, 800.0));
-        let time = VISITS.iter().find(|v| v.body == 8).unwrap().start;
+        let time = flight::encounter_time(8);
         let bodies = solar_bodies(time);
         let camera = solar_camera(time);
         assert!(visible_label(8, &bodies, camera, 1280.0, 800.0).is_some());
@@ -3676,12 +2550,7 @@ mod tests {
         let away = Camera::new(camera.eye, camera.eye.add(camera.forward.mul(-1.0)));
         assert!(visible_label(8, &bodies, away, 1280.0, 800.0).is_none());
     }
-    #[test]
-    fn earth_sweep_does_not_stop_at_lunar_view() {
-        let before = solar_camera(185.99);
-        let after = solar_camera(186.01);
-        assert!(after.eye.sub(before.eye).length() > 1e-9);
-    }
+
     #[test]
     fn label_rectangle_hides_before_background_body_is_occulted() {
         let mut bodies = solar_bodies(0.0);
@@ -3709,58 +2578,7 @@ mod tests {
             800.0
         ));
     }
-    #[test]
-    fn overview_points_do_not_mask_neighboring_names() {
-        let bodies = solar_bodies(0.0);
-        let cam = solar_camera(FINALE_START + 45.0);
-        for i in 0..8 {
-            let (x, y, _) = visible_label(i, &bodies, cam, 1280.0, 800.0).unwrap();
-            assert!(label_clear_of_bodies(
-                (x, y - 18.0, 100.0, 22.0),
-                i,
-                &bodies,
-                cam,
-                1280.0,
-                800.0
-            ));
-        }
-    }
-    #[test]
-    fn navigation_restores_planets_and_prioritizes_the_destination() {
-        let bodies = solar_bodies(0.0);
-        let top = solar_camera(FINALE_START + 45.0);
-        let candidates = navigation_candidates(FINALE_START + 45.0, &bodies, top, 1280.0, 800.0);
-        assert!((0..8).all(|i| candidates.iter().any(|v| v.0 == i)));
-        for (i, pair) in VISITS.windows(2).enumerate() {
-            let acquired = aim_times(i).1;
-            let mut transferred = false;
-            for tick in 0..=200 {
-                let time = acquired + (pair[0].end - acquired) * tick as f64 / 200.0;
-                let cam = solar_camera(time);
-                let candidates = navigation_candidates(time, &bodies, cam, 1280.0, 800.0);
-                let resolved = projected_label(pair[1].body, &bodies, cam, 1280.0, 800.0)
-                    .is_some_and(|(_, _, r)| r >= 2.0);
-                if resolved {
-                    transferred = true;
-                    assert!(candidates.iter().any(|c| c.0 == pair[1].body));
-                    assert_eq!(navigation_subject(time), Some(pair[1].body));
-                } else {
-                    assert!(!transferred, "caption must not bounce back during approach");
-                    assert_eq!(navigation_subject(time), Some(pair[1].body));
-                    if projected_label(pair[1].body, &bodies, cam, 1280.0, 800.0).is_some() {
-                        assert!(candidates.iter().any(|c| c.0 == pair[1].body));
-                    }
-                }
-            }
-            assert!(transferred);
-            let turn = aim_times(i).0;
-            assert_eq!(navigation_subject(turn - 0.001), Some(pair[0].body));
-            for tick in 0..=100 {
-                let time = turn + (pair[0].end - turn) * tick as f64 / 100.0;
-                assert_eq!(navigation_subject(time), Some(pair[1].body));
-            }
-        }
-    }
+
     #[test]
     fn body_labels_fade_at_every_screen_edge_without_moving() {
         let size = (80.0, 16.0);
@@ -3822,56 +2640,14 @@ mod tests {
                 );
             }
         }
-        let cam = solar_camera(FINALE_START + 45.0);
+        let cam = solar_camera(flight::FINALE + 45.0);
         // The same camera must label all eight planets even outside overview.
-        for time in [30.0, 186.0, 370.0, FINALE_START + 45.0] {
+        for time in [30.0, 186.0, 370.0, flight::FINALE + 45.0] {
             let candidates = navigation_candidates(time, &bodies, cam, 1280.0, 800.0);
             assert!((0..8).all(|i| candidates.iter().any(|c| c.0 == i)));
         }
     }
-    #[test]
-    fn companion_labels_wait_for_planet_arrival_and_hide_on_departure() {
-        for (i, visit) in VISITS.iter().enumerate().filter(|(_, v)| v.body < 8) {
-            for body in 8..BODY_NAMES.len() {
-                if moon_parent(body) != Some(visit.body) {
-                    continue;
-                }
-                for tick in 0..100 {
-                    let previous = i - 1;
-                    let start = aim_times(previous).0;
-                    let t = start + (visit.start - start) * tick as f64 / 100.0;
-                    assert!(
-                        !moon_label_allowed(body, t),
-                        "early companion {body} at {t}"
-                    );
-                }
-                assert!(moon_label_allowed(body, visit.start));
-            }
-        }
-        // Local hops retain the arrived system; leaving it hides all companions.
-        for (i, visit) in VISITS.iter().enumerate().take(VISITS.len() - 1) {
-            let parent = moon_parent(visit.body).unwrap_or(visit.body);
-            let next = VISITS[i + 1].body;
-            let local = moon_parent(next).unwrap_or(next) == parent;
-            for body in 8..BODY_NAMES.len() {
-                if moon_parent(body) == Some(parent) {
-                    assert_eq!(moon_label_allowed(body, aim_times(i).0 + 0.01), local);
-                }
-            }
-        }
-    }
-    #[test]
-    fn moon_names_are_limited_to_their_parent_system() {
-        for visit in VISITS {
-            for index in (8..BODY_NAMES.len()).filter(|i| moon_parent(*i).is_some()) {
-                let system = moon_parent(visit.body).unwrap_or(visit.body);
-                assert_eq!(
-                    moon_label_allowed(index, visit.start + 2.0),
-                    moon_parent(index) == Some(system)
-                );
-            }
-        }
-    }
+
     #[test]
     fn moon_uses_real_size_and_orbital_distance() {
         let bodies = solar_bodies(0.0);
@@ -3889,7 +2665,7 @@ mod tests {
             b.radius = 1e-6;
         }
         let cam = Camera::new(V::default(), V::new(1.0, 0.0, 0.0));
-        let candidates = navigation_candidates(FINALE_START + 45.0, &bodies, cam, 1280.0, 800.0);
+        let candidates = navigation_candidates(flight::FINALE + 45.0, &bodies, cam, 1280.0, 800.0);
         assert_eq!(candidates.len(), 2);
         let rects: Vec<_> = candidates
             .iter()
@@ -3910,74 +2686,7 @@ mod tests {
         assert!((rects[0].0 - rects[1].0).abs() < 100.0);
         assert!((rects[0].1 - rects[1].1).abs() < 14.0);
     }
-    #[test]
-    fn viewing_passes_follow_requested_arcs_and_approaches_stay_centered() {
-        let bodies = solar_bodies(0.0);
-        for (i, visit) in VISITS.iter().enumerate() {
-            let mut last = route_pose(&bodies, i, 0.0).0.sub(bodies[visit.body].p);
-            let mut rotation = 0.0;
-            for tick in 1..=100 {
-                if matches!(visit.body, 2 | 8) {
-                    break;
-                }
-                let phase = tick as f64 / 100.0
-                    * if i + 1 == VISITS.len() {
-                        1.0
-                    } else {
-                        view_phase(i)
-                    };
-                let (eye, target) = route_pose(&bodies, i, phase);
-                let radial = eye.sub(bodies[visit.body].p);
-                rotation +=
-                    (radial.y.atan2(radial.x) - last.y.atan2(last.x) + PI).rem_euclid(TAU) - PI;
-                assert!(
-                    target
-                        .sub(eye)
-                        .unit()
-                        .dot(bodies[visit.body].p.sub(eye).unit())
-                        > 0.999999
-                );
-                last = radial;
-            }
-            assert!(moon_parent(visit.body).is_some() || rotation.abs() < TAU - 0.01);
-            if i > 0 {
-                let a = route_pose(&bodies, i - 1, 1.0);
-                let b = route_pose(&bodies, i, 0.0);
-                for tick in 0..=100 {
-                    let phase = TURN_PHASE + (1.0 - TURN_PHASE) * tick as f64 / 100.0;
-                    let (eye, target) = transfer(
-                        a,
-                        b,
-                        phase,
-                        departure_rate(&bodies, i - 1),
-                        transfer_seconds(i - 1) >= 20.0,
-                    );
-                    let cam = Camera::new(eye, target);
-                    let (x, y, _) = cam.view(bodies[visit.body].p, 1280.0, 800.0).unwrap();
-                    let tolerance = if visit.body >= 29 { 0.1 } else { 1e-6 };
-                    assert!((x - 640.0).abs() < tolerance && (y - 400.0).abs() < tolerance);
-                }
-            }
-        }
-    }
-    #[test]
-    fn speed_readout_uses_camera_distance_and_light_speed_units() {
-        assert_eq!(speed_text(0.25), "0.25 Impulse");
-        assert_eq!(speed_text(12.0), "Warp 2.1");
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            assert!(travel_speed_c(FINALE_START + 45.0, day) < 1e-8);
-            let arrival = VISITS[1].start;
-            let departure = arrival - transfer_seconds(0);
-            let peak = (0..200)
-                .map(|tick| {
-                    travel_speed_c(departure + tick as f64 / 200.0 * transfer_seconds(0), day)
-                })
-                .fold(0.0, f64::max);
-            assert!(peak > 1.0);
-            assert!(travel_speed_c(departure + 0.001, day) > 0.0);
-            assert!(travel_speed_c(arrival - 0.1, day) < peak * 0.01);
-        }
-    }
+
     #[test]
     fn speed_labels_use_two_decimals_and_preserve_nonzero_motion() {
         for (speed, text) in [
@@ -3998,39 +2707,7 @@ mod tests {
             assert_eq!(speed_text(speed), text);
         }
     }
-    #[test]
-    fn sun_view_moves_the_camera_through_a_level_partial_arc() {
-        let bodies = solar_bodies(0.0);
-        let start = viewing_pose(&bodies, 0, 0.0).0;
-        let end = viewing_pose(&bodies, 0, 1.0).0;
-        assert!((yaw_delta(start, end).abs() - PI / 4.0).abs() < 1e-12);
-        for tick in 0..=100 {
-            let (eye, target) = viewing_pose(&bodies, 0, tick as f64 / 100.0);
-            assert!(eye.z.abs() < 1e-12);
-            assert!((eye.length() - start.length()).abs() < 1e-12);
-            assert!(target.length() < 1e-12);
-        }
-        assert!(solar_camera(25.0).eye.sub(solar_camera(35.0).eye).length() > SUN_RADIUS * 0.5);
-        assert!(
-            (solar_bodies(35.0)[9].spin - solar_bodies(25.0)[9].spin - 10.0 / 2500.0).abs() < 1e-12
-        );
-    }
-    #[test]
-    fn moon_flights_are_shorter_and_still_arrive_gently() {
-        for (i, pair) in VISITS.windows(2).enumerate() {
-            if !moon_parent(pair[1].body).is_some() {
-                continue;
-            }
-            let duration = transfer_seconds(i);
-            assert_eq!(duration, 6.0);
-            let departure = pair[0].end - duration;
-            let arrival = solar_camera(pair[0].end).eye;
-            let before = solar_camera(pair[0].end - 0.01).eye;
-            let body = &solar_bodies(0.0)[pair[1].body];
-            assert!(arrival.sub(before).length() < body.radius * 0.001);
-            assert!(solar_camera(departure).eye.sub(arrival).length() > body.radius * 2.0);
-        }
-    }
+
     #[test]
     fn tng_warp_factors_are_nonlinear_and_never_display_ten() {
         for (v, w) in [
@@ -4052,201 +2729,7 @@ mod tests {
             previous = factor;
         }
     }
-    #[test]
-    fn departure_advances_earlier_without_changing_endpoints() {
-        assert_eq!(earlier_progress(0.0), 0.0);
-        assert_eq!(earlier_progress(1.0), 1.0);
-        for phase in [0.05, 0.1, 0.2, 0.3] {
-            assert!(smooth(earlier_progress(phase)) > smooth(phase) * 1.3);
-        }
-    }
-    #[test]
-    fn acquired_heading_launches_immediately_at_a_visible_body_scale() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            for (i, pair) in VISITS.windows(2).enumerate() {
-                let departure = pair[0].end - transfer_seconds(i);
-                assert!((aim_times(i).1 - departure).abs() < 1e-9);
-                assert!((departure - aim_times(i).0 - CLEARANCE_SECONDS).abs() < 1e-9);
-                let turning = solar_camera_at(aim_times(i).0, day);
-                let moving = solar_camera_at(aim_times(i).0 + 1.0, day);
-                assert!(
-                    moving.eye.sub(turning.eye).length() > bodies[pair[0].body].radius * 0.05,
-                    "slow departure body {} day {day}: {} radii",
-                    pair[0].body,
-                    moving.eye.sub(turning.eye).length() / bodies[pair[0].body].radius
-                );
-                let start = solar_camera_at(departure, day);
-                let after = solar_camera_at(departure + 0.5, day);
-                assert!(
-                    after.eye.sub(start.eye).length()
-                        > travel_speed_c(departure, day) * 299792.458 / AU_KM * 0.49,
-                    "imperceptible launch from {} on {}",
-                    pair[0].body,
-                    day
-                );
-                let heading = bodies[pair[1].body].p.sub(start.eye).unit();
-                assert!(after.eye.sub(start.eye).unit().dot(heading) > 0.999999);
-            }
-        }
-    }
-    #[test]
-    fn departure_keeps_moving_through_turn_and_cruise_handoffs() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            for (i, visit) in VISITS.iter().enumerate().take(VISITS.len() - 1) {
-                let departure = visit.end - transfer_seconds(i);
-                let join_speed = travel_speed_c(departure, day);
-                assert!(join_speed > 0.0);
-                assert!(departure_rate(&bodies, i) <= 1.300001);
-                let mut peak = 0.0f64;
-                let mut lowest = 1.0f64;
-                for tick in 0..=300 {
-                    let window = if VISITS[i + 1].body >= 29 { 0.25 } else { 1.0 };
-                    let t = departure - window + 2.0 * window * tick as f64 / 300.0;
-                    let speed = travel_speed_c(t, day);
-                    if peak > 0.0 {
-                        lowest = lowest.min(speed / peak);
-                    }
-                    peak = peak.max(speed);
-                }
-                assert!(
-                    lowest > 0.75,
-                    "handoff speed trough for {} at {day}: {lowest}",
-                    visit.body
-                );
-                let speeds: Vec<_> = (0..=200)
-                    .map(|tick| {
-                        travel_speed_c(departure + transfer_seconds(i) * tick as f64 / 200.0, day)
-                    })
-                    .collect();
-                let peak_index = speeds
-                    .iter()
-                    .enumerate()
-                    .max_by(|a, b| a.1.total_cmp(b.1))
-                    .unwrap()
-                    .0;
-                let mut previous_peak = speeds[0];
-                for speed in &speeds[..=peak_index] {
-                    assert!(
-                        *speed >= previous_peak * 0.98,
-                        "cruise handoff dip for {} at {day}",
-                        visit.body
-                    );
-                    previous_peak = previous_peak.max(*speed);
-                }
-                let before = travel_speed_c(departure - 0.001, day);
-                let after = travel_speed_c(departure + 0.001, day);
-                assert!(
-                    (before - after).abs() < join_speed * 0.01,
-                    "join body {} day {day}: {before} {after} join {join_speed}",
-                    visit.body
-                );
-            }
-        }
-    }
-    #[test]
-    fn interplanetary_departures_reach_warp_during_the_turn() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            for i in 0..VISITS.len() - 1 {
-                if VISITS[i + 1].body >= 8 {
-                    continue;
-                }
-                let (start, end) = aim_times(i);
-                assert!(
-                    travel_speed_c(start + (end - start) * 0.8, day) > 1.0,
-                    "not at warp before aiming finished: visit {i}, day {day}"
-                );
-            }
-        }
-    }
-    #[test]
-    fn low_impulse_departures_accelerate_without_a_cruise_plateau() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            for (i, visit) in VISITS.iter().enumerate().take(VISITS.len() - 1) {
-                if transfer_seconds(i) < 20.0 {
-                    continue;
-                }
-                let start = visit.end - transfer_seconds(i);
-                let speed = travel_speed_c(start, day);
-                if speed >= 1.0 {
-                    continue;
-                }
-                assert!(
-                    travel_speed_c(start + 0.5, day) > speed * 1.5,
-                    "slow half-second launch from {} on {day}",
-                    visit.body
-                );
-                assert!(
-                    travel_speed_c(start + 1.0, day) > speed * 3.0,
-                    "low impulse plateau from {} on {day}",
-                    visit.body
-                );
-            }
-        }
-    }
-    #[test]
-    fn planet_transfers_take_twenty_seconds_and_moon_hops_six() {
-        for (i, pair) in VISITS.windows(2).enumerate() {
-            assert_eq!(pair[0].end, pair[1].start);
-            let expected = if moon_parent(pair[1].body).is_some() {
-                6.0
-            } else {
-                20.0
-            };
-            assert_eq!(transfer_seconds(i), expected);
-            assert!((pair[1].start - aim_times(i).1 - expected).abs() < 1e-9);
-        }
-        // Preserve twenty-second flight; allow eight seconds for a directed turn.
-        assert_eq!(VISITS[1].start, 52.0);
-        assert!((viewing_seconds(0) - 4.0).abs() < 1e-9);
-        assert_eq!(VISITS.last().unwrap().end, FINALE_START);
-        assert_eq!(JOURNEY_SECONDS - FINALE_START, 80.0);
-    }
-    #[test]
-    fn long_flights_peak_early_and_spend_time_on_visible_approach() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            for i in 0..VISITS.len() - 1 {
-                if transfer_seconds(i) < 20.0 || VISITS[i + 1].body >= 29 {
-                    continue;
-                }
-                let a = (route_pose(&bodies, i, 1.0).0, bodies[VISITS[i].body].p);
-                let b = (
-                    route_pose(&bodies, i + 1, 0.0).0,
-                    bodies[VISITS[i + 1].body].p,
-                );
-                let launch = departure_rate(&bodies, i);
-                let mut peak = (0, 0.0f64);
-                let mut resolved = 1000;
-                for tick in 1..1000 {
-                    let phase = tick as f64 / 1000.0;
-                    let progress = flight_progress(a, b, phase, launch, true);
-                    let rate =
-                        (flight_progress(a, b, phase + 0.0001, launch, true) - progress) / 0.0001;
-                    if rate > peak.1 {
-                        peak = (tick, rate);
-                    }
-                    let camera = transfer(a, b, phase, launch, true).0;
-                    let target = &bodies[VISITS[i + 1].body];
-                    let diameter = 1520.0 * target.radius / camera.sub(target.p).length();
-                    if diameter >= 6.0 {
-                        resolved = resolved.min(tick);
-                    }
-                }
-                eprintln!(
-                    "flight {} -> {} day {day}: peak {:.1}s, 6px at {:.1}s of {}s",
-                    VISITS[i].body,
-                    VISITS[i + 1].body,
-                    peak.0 as f64 / 1000.0 * transfer_seconds(i),
-                    resolved as f64 / 1000.0 * transfer_seconds(i),
-                    transfer_seconds(i)
-                );
-                assert!(peak.0 < 120, "peak too late: {peak:?}");
-                assert!(resolved < 600, "not enough visible approach: {resolved}");
-            }
-        }
-    }
+
     #[test]
     fn peripheral_motion_changes_edge_pixels_without_touching_center() {
         let render = |time, speed| {
@@ -4323,58 +2806,7 @@ mod tests {
             assert!(center < edge * 0.002);
         }
     }
-    #[test]
-    fn flights_ease_at_each_body_scale() {
-        let a = (V::new(0.001, 0.0, 0.0), V::default());
-        let b = (V::new(10.0, 0.0, 0.0), V::new(10.00001, 0.0, 0.0));
-        assert_eq!(flight_progress(a, b, 0.0, 0.001, true), 0.0);
-        assert!((flight_progress(a, b, 1.0, 0.001, true) - 1.0).abs() < 1e-12);
-        assert!(flight_progress(a, b, 0.1, 0.001, true) > 0.00005);
-        assert!(1.0 - flight_progress(a, b, 0.9, 0.001, true) < (1.0 - smooth(0.9)) * 0.01);
-        let mut speed = f64::MAX;
-        for phase in [0.5, 0.6, 0.7, 0.8, 0.9, 0.99] {
-            let next = (flight_progress(a, b, phase + 0.0001, 0.001, true)
-                - flight_progress(a, b, phase, 0.001, true))
-                / 0.0001;
-            assert!(
-                next < speed,
-                "braking must be progressive throughout the final half"
-            );
-            speed = next;
-        }
-        let mut prior = 0.0;
-        for tick in 0..=1000 {
-            let p = flight_progress(a, b, tick as f64 / 1000.0, 0.001, true);
-            assert!(p >= prior);
-            prior = p;
-        }
-    }
-    #[test]
-    fn transfers_follow_a_straight_line_without_an_extra_turn() {
-        let bodies = solar_bodies(0.0);
-        for i in 0..VISITS.len() - 1 {
-            let a = route_pose(&bodies, i, 1.0);
-            let b = route_pose(&bodies, i + 1, 0.0);
-            for tick in 0..=100 {
-                let phase = tick as f64 / 100.0;
-                let (eye, target) = transfer(
-                    a,
-                    b,
-                    phase,
-                    departure_rate(&bodies, i),
-                    transfer_seconds(i) >= 20.0,
-                );
-                if phase <= TURN_PHASE {
-                    assert!(eye.sub(a.0).length() < 1e-10);
-                }
-                if (TURN_PHASE..1.0).contains(&phase) {
-                    let heading = b.0.sub(a.0).unit();
-                    assert!(eye.sub(a.0).cross(heading).length() < 1e-10);
-                    assert!(target.sub(eye).unit().dot(heading) > 0.999999);
-                }
-            }
-        }
-    }
+
     #[test]
     fn labels_reject_hidden_bodies() {
         let body = |x, r| SolarBody {
@@ -4389,80 +2821,7 @@ mod tests {
         assert!(body_unobscured(0, &bodies, camera));
         assert!(!body_unobscured(1, &bodies, camera));
     }
-    #[test]
-    fn dated_routes_remain_clear_and_turn_without_single_frame_snaps() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            for tick in 0..(JOURNEY_SECONDS * 20.0) as usize {
-                let t = tick as f64 / 20.0;
-                let a = solar_camera_at(t, day);
-                let b = solar_camera_at(t + 1.0 / 60.0, day);
-                assert!(
-                    a.forward.dot(b.forward) > (1.0f64 / 60.0).cos(),
-                    "fast turn at {t} day {day}"
-                );
-                assert!(a.up.dot(b.up) > 0.995, "roll snap at {t} day {day}");
-                for body in &bodies {
-                    assert!(
-                        a.eye.sub(body.p).length() > body.radius * 1.05,
-                        "collision {t} day {day}"
-                    );
-                }
-            }
-        }
-    }
-    #[test]
-    fn flight_stays_level_without_artificial_altitude() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            for (index, visit) in VISITS.iter().enumerate() {
-                if moon_parent(visit.body).is_some() {
-                    continue;
-                }
-                for tick in 0..=100 {
-                    let phase = tick as f64 / 100.0;
-                    let (eye, _) = route_pose(&bodies, index, phase);
-                    let end_z = route_pose(&bodies, index, 1.0).0.z;
-                    let body_z = bodies[visit.body].p.z;
-                    let allowance = viewing_distance(bodies[visit.body].radius) * 0.2;
-                    assert!(
-                        eye.z >= body_z.min(end_z) - allowance,
-                        "low z for {}",
-                        visit.body
-                    );
-                    assert!(
-                        eye.z <= body_z.max(end_z) + allowance,
-                        "high z for {}",
-                        visit.body
-                    );
-                }
-            }
-            for index in 0..VISITS.len() - 1 {
-                let a = route_pose(&bodies, index, 1.0);
-                let b = route_pose(&bodies, index + 1, 0.0);
-                for tick in 0..=100 {
-                    let phase = tick as f64 / 100.0;
-                    let (eye, target) = transfer(
-                        a,
-                        b,
-                        phase,
-                        departure_rate(&bodies, index),
-                        transfer_seconds(index) >= 20.0,
-                    );
-                    assert!(eye.z >= a.0.z.min(b.0.z) - 1e-10);
-                    assert!(eye.z <= a.0.z.max(b.0.z) + 1e-10);
-                    assert!(Camera::new(eye, target).right.z.abs() < 1e-10);
-                    if phase <= TURN_PHASE {
-                        assert!((eye.z - a.0.z).abs() < 1e-10);
-                    }
-                    if phase >= 1.0 {
-                        assert!((eye.z - b.0.z).abs() < 1e-10);
-                    }
-                }
-            }
-        }
-        assert_eq!(opening_direction().z, 0.0);
-    }
+
     #[test]
     fn galactic_exposure_preserves_black_and_reveals_faint_detail() {
         assert_eq!(galactic_channel(0.0, 10.0), 0);
@@ -4519,198 +2878,7 @@ mod tests {
             assert!((texture_asin(v) - v.asin()).abs() < 0.0003);
         }
     }
-    fn route_boundaries() -> Vec<f64> {
-        let mut points = vec![
-            0.0,
-            20.0,
-            190.0,
-            202.0,
-            212.0,
-            224.0,
-            FINALE_START,
-            FINALE_START + 20.0,
-            FINALE_START + 40.0,
-            FINALE_START + 55.0,
-            JOURNEY_SECONDS,
-        ];
-        let moon_start = VISITS.iter().find(|v| v.body == 8).unwrap().start;
-        points.extend([12.0, 24.0, 144.0, 164.0].map(|s| moon_start + s));
-        for (i, visit) in VISITS.iter().enumerate() {
-            let start = if i == 0 { 20.0 } else { visit.start };
-            let end = visit.end - transfer_seconds(i);
-            let view_end = if i + 1 < VISITS.len() {
-                view_phase(i)
-            } else {
-                1.0
-            };
-            for f in [0.4, 0.5, 0.55, 0.8, 0.9, 1.0] {
-                points.push(start + (end - start) * view_end * f);
-            }
-            if i + 1 < VISITS.len() {
-                points.push(start + (end - start) * view_phase(i));
-                points.push(aim_times(i).1);
-                points.push(aim_times(i).0 + CLEARANCE_SECONDS * 0.8);
-                points.push(aim_times(i).0 + CLEARANCE_SECONDS * 0.65);
-                points.push(aim_times(i).0 + CLEARANCE_SECONDS * departure_ramp_start(i));
-                for f in [0.0, TURN_PHASE, CRUISE_BLEND_PHASE, 1.0] {
-                    points.push(end + transfer_seconds(i) * f);
-                }
-            }
-        }
-        points
-    }
-    #[test]
-    fn flight_velocity_and_angular_steps_are_continuous() {
-        for t in route_boundaries() {
-            let dt = if navigation_subject(t).is_some_and(|i| i >= 29) {
-                0.001
-            } else {
-                0.0001
-            };
-            let a = solar_camera(t - dt);
-            let b = solar_camera(t);
-            let c = solar_camera(t + dt);
-            let va = b.eye.sub(a.eye).mul(1.0 / dt);
-            let vb = c.eye.sub(b.eye).mul(1.0 / dt);
-            assert!(
-                va.sub(vb).length() < 0.002,
-                "velocity jump at {t}: {:?}",
-                va.sub(vb)
-            );
-            let wa = b.forward.sub(a.forward).mul(1.0 / dt);
-            let wb = c.forward.sub(b.forward).mul(1.0 / dt);
 
-            let tolerance = if navigation_subject(t).is_some_and(|i| i >= 29) {
-                0.01
-            } else {
-                0.002
-            };
-            assert!(
-                wa.sub(wb).length() < tolerance,
-                "angular jump at {t}: {}",
-                wa.sub(wb).length()
-            );
-        }
-    }
-    #[test]
-    fn solar_scale_and_camera_remain_consistent() {
-        assert!((PLANETS[4].radius / PLANETS[2].radius - 11.209).abs() < 0.01);
-        let bodies = solar_bodies(400.0);
-        assert!((bodies[2].radius / bodies[8].radius * MOON_VISUAL_SCALE - 3.6708).abs() < 0.001);
-        assert!((350000.0..410000.0).contains(&(bodies[8].p.sub(bodies[2].p).length() * AU_KM)));
-        for tick in 0..(JOURNEY_SECONDS * 10.0) as usize {
-            let t = tick as f64 / 10.0;
-            let camera = solar_camera(t);
-            assert!(camera.eye.length().is_finite());
-            for vector in [camera.forward, camera.up, camera.right] {
-                assert!((vector.length() - 1.0).abs() < 1e-9);
-            }
-            assert!(camera.forward.dot(camera.up).abs() < 1e-9);
-            for body in solar_bodies(t) {
-                assert!(
-                    camera.eye.sub(body.p).length() > body.radius * 1.05,
-                    "collision at {t}, map {}",
-                    body.map
-                );
-            }
-        }
-        for boundary in route_boundaries() {
-            let before = solar_camera(boundary - 0.000001);
-            let after = solar_camera(boundary + 0.000001);
-            assert!(
-                before.eye.sub(after.eye).length() < 0.0001,
-                "position join {boundary}"
-            );
-            assert!(
-                before.forward.sub(after.forward).length() < 0.0001,
-                "direction join {boundary}"
-            );
-        }
-    }
-    #[test]
-    fn expedition_visits_planets_in_order_and_repeats_after_thirteen_minutes() {
-        assert_eq!(
-            VISITS
-                .iter()
-                .filter(|v| v.body < 8)
-                .map(|v| v.body)
-                .collect::<Vec<_>>(),
-            (0..8).collect::<Vec<_>>()
-        );
-        assert_eq!(VISITS[0].body, 9);
-        assert_eq!(VISITS.last().unwrap().end, FINALE_START);
-        for t in [0.0, 48.0, 400.0, 1090.0, 1600.0, 1799.0] {
-            let a = solar_camera(t);
-            let b = solar_camera(t + JOURNEY_SECONDS);
-            assert!(a.eye.sub(b.eye).length() < 1e-10);
-            assert!(a.forward.sub(b.forward).length() < 1e-10);
-        }
-        assert!(solar_camera(0.0).eye.length() > 99.0);
-        assert!(solar_camera(20.0).eye.length() < SUN_RADIUS * 4.0);
-        // Sun stays centered in the distant opening and closing view.
-        assert!(solar_camera(0.0).forward.dot(opening_direction()) < -0.9999);
-    }
-    #[test]
-    fn ending_holds_entire_system_overhead_without_return_visits() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            let bodies = solar_bodies_at(0.0, day);
-            for t in [
-                FINALE_START + 40.0,
-                FINALE_START + 45.0,
-                FINALE_START + 54.9,
-            ] {
-                let cam = solar_camera_at(t, day);
-                assert!(cam.forward.dot(V::new(0.0, 0.0, -1.0)) > 0.999999);
-                for i in 0..8 {
-                    let (x, y, _) = visible_label(i, &bodies, cam, 1280.0, 800.0).unwrap();
-                    assert!(x > 40.0 && x < 1240.0 && y > 40.0 && y < 760.0);
-                }
-            }
-            let mut prior = 0.0;
-            for tick in (FINALE_START * 10.0) as usize..(JOURNEY_SECONDS * 10.0) as usize {
-                let t = tick as f64 / 10.0;
-                let cam = solar_camera_at(t, day);
-                let nearest = bodies
-                    .iter()
-                    .take(8)
-                    .map(|b| cam.eye.sub(b.p).length())
-                    .fold(f64::MAX, f64::min);
-                // Retreat monotonically from Neptune, then stay at overview
-                // distance while centering over the inclined planetary orbits.
-                if t < FINALE_START + 20.0 {
-                    let last = bodies[VISITS.last().unwrap().body].p;
-                    let distance = cam.eye.sub(last).length();
-                    assert!(distance + 1e-7 >= prior, "return descent at {t} day {day}");
-                    prior = distance;
-                } else {
-                    assert!(nearest > overview_height(&bodies) * 0.95);
-                }
-            }
-        }
-    }
-    #[test]
-    fn saturn_pass_stays_clear_of_rings() {
-        for day in [2451545.0, 2461396.5, 2462502.5] {
-            for tick in (VISITS.iter().find(|v| v.body == 5).unwrap().start * 10.0) as usize
-                ..(VISITS.iter().find(|v| v.body == 6).unwrap().start * 10.0) as usize
-            {
-                let t = tick as f64 / 10.0;
-                let bodies = solar_bodies_at(t, day);
-                let saturn = &bodies[5];
-                let delta = solar_camera_at(t, day)
-                    .eye
-                    .sub(saturn.p)
-                    .mul(1.0 / saturn.radius);
-                let axis = V::new(0.0, -saturn.tilt.sin(), saturn.tilt.cos());
-                let height = delta.dot(axis);
-                let radius = delta.sub(axis.mul(height)).length();
-                assert!(
-                    radius < 1.11 || radius > 2.33 || height.abs() > 0.005,
-                    "ring crossing at {t} on {day}: {radius} {height}"
-                );
-            }
-        }
-    }
     #[test]
     fn ring_projection_occludes_the_far_side_and_has_clear_exterior() {
         let assets = SolarAssets::load().unwrap();
@@ -4749,7 +2917,10 @@ mod tests {
             &geo,
             96,
             body,
-            Camera::new(close_pose(body, 0.0).0, body.p),
+            Camera::new(
+                body.p.add(V::new(viewing_distance(body.radius), 0.0, 0.0)),
+                body.p,
+            ),
         )
         .unwrap();
         let stride = image.stride() as usize;

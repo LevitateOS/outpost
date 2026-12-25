@@ -1,5 +1,100 @@
 # Current checkpoint
 
+## Solar flight accepted
+- Owner accepted final visual review and authorized PR submission and merge.
+- Gate: gates-done/6.59-solar-flight/GATE.md. Branch: hdae/solar-flight.
+- Final host suite: 63 passed, two manual probes ignored; strict Clippy passed.
+- Real Sun/Moon sizes retained after numeric review. No new product changes.
+- Next: push flight branch, create PR (none exists), verify and merge to main.
+- No next implementation task selected. Earlier entries below are historical.
+- Skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
+
+## Visibility-triggered tangent handoff
+- Active gate 6.59, branch hdae/solar-flight. Owner approved waiting for the next
+  body to enter view and an eight-second look-ahead for awkward moon geometry.
+- Shared camera handoff and accelerating outbound segment implemented; existing
+  tangent geometry and arrival braking retained.
+- Host suite: 63 passed, two ignored; strict all-target Clippy passes.
+- Reviewed 30 fps native previews: visible-tangent-sun-mercury.mp4 (tour 42–84)
+  and visible-tangent-saturn-moon.mp4 (1222–1248), in
+  .cache/outpost-rpm/solar-flight-review/. Next: owner visual review.
+- Source commits 627f0b5 and a901fb8.
+- VM not redeployed; no push or gate closure.
+- Skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
+
+## Corrected solar tour running for review
+- Active gate: gates-todo/6.59-solar-flight/GATE.md; branch hdae/solar-flight.
+- Signed code: b30c23a (steady revolutions/departures), 9994fd6 (projection fix).
+- RPM 9994fd6e6f70 installed and verified in QEMU; authenticated desktop and
+  isolated renderer running. Journal confirms orbit-garden started at
+  2026-12-24 15:12:00 UTC. Evidence: .cache/outpost-rpm/projection-tour-launch.log.
+- Host: 58 tests pass, two ignored. Rocky: 197 pass, four ignored; strict Clippy
+  passes on both. Pixel regression reproduces old Sun expansion and passes fixed.
+- Quiet Rocky warm timings: medians 6.8–12.1ms, p95 7.1–16.7ms across eight
+  1280x800 samples; not a sustained whole-desktop FPS guarantee.
+- Corrected preview: .cache/outpost-rpm/solar-flight-review/
+  sun-departure-projection-fixed.mp4. Dense review covers the five-second defect.
+- Next: owner reviews the corrected full tour. No push or gate closure.
+- Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+
+## Full-tour run in progress
+Owner authorized fresh VM launch and full simulation. Moon next stop is Mars;
+straight common-tangent regression passed again. RPM build and full native
+render are running; automatic guest login/start and video encoding are queued.
+See the final section of gate 6.59 for commands, logs and pending verification.
+Do not claim the screensaver is running until solar-tour-launch.log confirms it.
+
+
+## Shared tangent course update
+- Active gate: gates-todo/6.59-solar-flight/GATE.md; branch hdae/solar-flight.
+- Latest owner direction: choose arrival/departure tangent sides together to
+  favor the lit face, allowing longer viewing arcs, with straight transfers.
+- Implemented coupled route selection and exact common-tangent connections.
+  Host release suite: 55 passed, two ignored; strict Clippy passes. Native
+  approach frames and actual-route diagram inspected. Current longer viewing slots make a provisional 36:30 loop.
+- Next: owner review of selected-tangents-earth-moon preview and timing. Rocky deployment remains pending; no push.
+- Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+## Continuous solar flight
+- PR #23 merge verified at 5dce788. Dedicated branch: hdae/solar-flight.
+- Active gate: gates-todo/6.59-solar-flight/GATE.md. Approved scope is continuous
+  Sun skim, daylight planet encounters, moving moon flybys and smooth rolls.
+- Implemented continuous dated flight, moving moon passes and smooth attitude.
+  Rocky: 186 tests passed and strict Clippy passed. Host: 47 passed, one ignored.
+  Native sampled frame medians: 5.9-18.0 ms at 1280x800.
+- Deployment incomplete: SSH closed during RPM compilation before installation;
+  port 2222 now refuses connections and the review QEMU process is absent.
+  Cause is unknown; no compiler error was reported. Asked owner whether the VM
+  was intentionally closed or a fresh review VM should be launched.
+- Owner found a reversing Sun departure in the clip. Fixed dated skim alignment
+  toward Mercury; new departure regression, 48 host tests and strict Clippy pass.
+  Corrected preview: .cache/outpost-rpm/solar-flight-review/sun-departure-corrected.mp4.
+- Owner requested clearing the foreground before warp. Added moving sublight
+  clearance arcs, preserving the 20-second Sun transfer; 49 host tests pass.
+  Latest preview: .cache/outpost-rpm/solar-flight-review/clear-before-warp.mp4.
+- Owner requested a closer Sun skim showing curvature only. Changed solar
+  framing to 1.08 radii with a horizon-facing view; host regressions pass.
+  Latest preview: .cache/outpost-rpm/solar-flight-review/closer-solar-horizon.mp4.
+- Solar skim now looks along its orbital tangent with solar radial up.
+  Added actual-route export and top-view diagram with local insets.
+  50 host tests and strict Clippy pass; native horizon frame inspected.
+- Owner requested tangent arrivals. Added distant tangent alignment and bounded
+  interpolation to remove last-minute hooks; 52 host tests and Clippy pass.
+  Latest clip: .cache/outpost-rpm/solar-flight-review/tangent-moon-arrival.mp4.
+- Owner rejected the Moon arrival motion. Replaced staged braking and varying
+  orbit speed with a continuous tangent slowdown and steady lit-side arc. Camera
+  tracks the resolved subject instead of lagging then correcting. New framing
+  and speed regressions pass; host suite 54 passed, two ignored; Clippy passes.
+- Inspected new native 30fps Earth/Moon and Sun/Mercury clips. Latest preview:
+  .cache/outpost-rpm/solar-flight-review/planned-earth-moon.mp4. The late cruise
+  correction is removed; speed and camera framing checks cover the approach.
+- Next: owner visual review of the new course. VM restart question, Rocky rerun
+  and native deployment remain pending.
+  No push authorized. Evidence and clip: .cache/outpost-rpm/solar-flight-review/.
+- Skill: .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+
 ## RPM PR submitted
 - Owner authorized submitting `build/rpms`; PR #23 targets `main`:
   https://github.com/gmkurtzer/outpost/pull/23
