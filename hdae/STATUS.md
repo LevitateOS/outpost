@@ -1,5 +1,14 @@
 # Current checkpoint
 
+## Solar flight accepted
+- Owner accepted final visual review and authorized PR submission and merge.
+- Gate: gates-done/6.59-solar-flight/GATE.md. Branch: hdae/solar-flight.
+- Final host suite: 63 passed, two manual probes ignored; strict Clippy passed.
+- Real Sun/Moon sizes retained after numeric review. No new product changes.
+- Next: push flight branch, create PR (none exists), verify and merge to main.
+- No next implementation task selected. Earlier entries below are historical.
+- Skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
+
 ## Visibility-triggered tangent handoff
 - Active gate 6.59, branch hdae/solar-flight. Owner approved waiting for the next
   body to enter view and an eight-second look-ahead for awkward moon geometry.

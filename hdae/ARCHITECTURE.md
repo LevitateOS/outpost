@@ -117,8 +117,10 @@ If locking is due, the existing same-user OLM PAM path remains the sole unlock
 authority and failure keeps Workspace content covered.
 
 Solar Journey navigation uses one cached, dated flight plan for camera position,
-attitude, navigation labels and measured speed. Continuous curves join the Sun
-skim, daylight-biased planet encounters, moving moon flybys and final pullback.
+attitude, navigation labels and measured speed. Continuous viewing arcs and straight common-tangent transfers join head-on Sun
+viewing, planet and moon encounters, and the final pullback. The camera keeps
+the current body centered until the next destination enters view, with a brief
+in-orbit look-ahead for unsuitable moon geometry, then accelerates at tangent exit.
 Obstacle detours are planned before rendering rather than applied as per-frame
 camera corrections. The ephemeris remains frozen for each tour and refreshes
 at the next loop.

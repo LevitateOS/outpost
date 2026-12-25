@@ -435,3 +435,18 @@ frames: destination appears during orbit, gaze settles onto it before exit,
 acceleration follows the tangent and destination is centered on arrival.
 Source commits 627f0b5 and a901fb8. Subjective acceptance remains pending; no
 new native Rocky build/deployment or push performed in this preview iteration.
+
+## Owner acceptance and delivery
+Owner accepted the flight after preview and VM review and explicitly authorized
+pushing all flight work, creating/updating its PR, and merging to main.
+Final source verification: 63 host renderer tests passed, two manual probes
+ignored; strict Clippy and native previews are recorded above. Earlier Rocky
+suite/deployment evidence remains applicable to its named revision; a fresh
+final-revision Rocky suite was not run by the agent. Owner supplied the final
+VM review. No further rendering or size changes were requested: real Sun/Moon
+sizes were checked and retained.
+
+The final implementation supersedes the exploratory paths recorded above:
+common-tangent transfers, steady viewing arcs, visibility-triggered gaze handoff,
+smooth immediate outbound acceleration, retained approach braking, and corrected
+close-body perspective. Gate accepted and closed by explicit owner review.
