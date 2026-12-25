@@ -426,3 +426,12 @@ no warp while the outgoing body remains in view. Logs:
 A proposed complete transfer-speed replacement was rejected after short Saturn
 moon regressions; retained the validated approach law and changed only outbound
 acceleration. Final preview rendering is pending. VM has not been redeployed.
+
+Final preview evidence: `visible-tangent-sun-mercury.mp4` (42 seconds, tour
+42–84) and `visible-tangent-saturn-moon.mp4` (26 seconds, tour 1222–1248),
+both under `.cache/outpost-rpm/solar-flight-review/`, 960x600 at 30fps using
+the native renderer. Reviewed complete sampled transitions and denser Sun exit
+frames: destination appears during orbit, gaze settles onto it before exit,
+acceleration follows the tangent and destination is centered on arrival.
+Source commits 627f0b5 and a901fb8. Subjective acceptance remains pending; no
+new native Rocky build/deployment or push performed in this preview iteration.

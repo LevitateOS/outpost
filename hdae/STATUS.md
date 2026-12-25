@@ -6,7 +6,10 @@
 - Shared camera handoff and accelerating outbound segment implemented; existing
   tangent geometry and arrival braking retained.
 - Host suite: 63 passed, two ignored; strict all-target Clippy passes.
-- Next: review final Sun-to-Mercury native preview (tour 42–84), then owner review.
+- Reviewed 30 fps native previews: visible-tangent-sun-mercury.mp4 (tour 42–84)
+  and visible-tangent-saturn-moon.mp4 (1222–1248), in
+  .cache/outpost-rpm/solar-flight-review/. Next: owner visual review.
+- Source commits 627f0b5 and a901fb8.
 - VM not redeployed; no push or gate closure.
 - Skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
 
