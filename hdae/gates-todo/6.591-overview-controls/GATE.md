@@ -70,3 +70,37 @@ and same branch; no publishing or merging. Owner VM review remains the boundary.
   successfully through the isolated renderer. Owner interaction/visual review
   remains outstanding.
   Do not interpret non-GUI tests as native visual acceptance or latency evidence.
+
+## Owner-directed scope audit
+Owner requests a full settings ownership audit and separation. Confirmed theme
+and application appearance must become per Workspace, rather than leaving shared
+appearance controls global. Keep the same branch and review boundary.
+- Workspace: background, theme/accent, application dark/light appearance, window
+  layout/focus/placement, isolation/shares/capability policy, clipboard context.
+- Global: display zoom/application scale, input, host audio/network, date/time,
+  power, notifications, accessibility, screen lock/screensaver, Overview background,
+  application defaults information and About. Future biometrics belong here;
+  no biometric implementation or inactive controls are added.
+- Preserve stored choices through legacy-default migration; commands use caller
+  Workspace attribution. Reuse GTK pages and lazy status loading. Search must
+  route to the owning settings surface. Rail status shortcuts remain shortcuts.
+- Verify navigation ownership, preference round trips/isolation, scoped launch
+  inputs and shell refresh, strict lint/format and affected host/Rocky suites.
+- Audit existing controls honestly: date/time and power pages primarily report
+  status; full clock administration, power profiles and biometric enrollment
+  are not newly implemented by this reorganization.
+
+### Scope audit evidence
+- Ownership matrix and current capability limits: docs/SETTINGS-SCOPE.md.
+- Host: Shell 50 pass/1 native-display probe ignored; tokens 29 pass; strict
+  Shell Clippy passes. Workspace supervisor cannot compile on macOS because its
+  required Linux APIs are unavailable; verified on Rocky instead.
+- Rocky: compositor 203 pass/4 ignored, Shell 50 pass/1 ignored, Workspace
+  33 library +17 supervisor +1 compatibility pass. Strict all-target Clippy
+  passes for all three affected runtime crates. Formatting and diff checks pass.
+- Migration/round-trip checks preserve legacy defaults and distinct Workspace
+  appearance. Shell lookup tests prove Workspace isolation; navigation tests
+  enforce disjoint global/Workspace destinations. Search uses the shared global
+  destination registry to route into Overview.
+- Source revision not installed yet; retained VM still runs 6ad8fa4. Native
+  appearance, control routing and third-party toolkit review remain pending.

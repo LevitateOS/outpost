@@ -686,6 +686,9 @@ struct Preferences {
     theme: outpost_tokens::Theme,
     accent: outpost_tokens::Accent,
     workspace_backgrounds: Vec<String>,
+    workspace_appearances: Vec<Option<AppearanceMode>>,
+    workspace_themes: Vec<Option<outpost_tokens::Theme>>,
+    workspace_accents: Vec<Option<outpost_tokens::Accent>>,
     overview_background: String,
     application_scale_percent: u16,
     reduced_motion: bool,
@@ -720,6 +723,9 @@ impl Default for Preferences {
             theme: outpost_tokens::Theme::Horizon,
             accent: outpost_tokens::Accent::Amber,
             workspace_backgrounds: vec!["default".to_owned()],
+            workspace_appearances: vec![None],
+            workspace_themes: vec![None],
+            workspace_accents: vec![None],
             overview_background: "ember-reach".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
@@ -837,6 +843,47 @@ fn choose_workspace_background(
 }
 
 impl Preferences {
+    fn appearance_for(&self, workspace: usize) -> AppearanceMode {
+        self.workspace_appearances
+            .get(workspace)
+            .copied()
+            .flatten()
+            .unwrap_or(self.appearance)
+    }
+    fn theme_for(&self, workspace: usize) -> outpost_tokens::Theme {
+        self.workspace_themes
+            .get(workspace)
+            .copied()
+            .flatten()
+            .unwrap_or(self.theme)
+    }
+    fn accent_for(&self, workspace: usize) -> outpost_tokens::Accent {
+        self.workspace_accents
+            .get(workspace)
+            .copied()
+            .flatten()
+            .unwrap_or(self.accent)
+    }
+    fn palette_tint(
+        &self,
+        workspace: usize,
+        tint: outpost_tokens::WorkspaceTint,
+    ) -> Option<outpost_tokens::WorkspaceTint> {
+        if self
+            .workspace_themes
+            .get(workspace)
+            .is_some_and(Option::is_some)
+            || self
+                .workspace_accents
+                .get(workspace)
+                .is_some_and(Option::is_some)
+        {
+            None
+        } else {
+            Some(tint)
+        }
+    }
+
     fn fresh(entropy: u64) -> Self {
         let mut preferences = Self::default();
         preferences.workspace_backgrounds[0] = choose_workspace_background(
@@ -1002,6 +1049,36 @@ impl Preferences {
             self.layouts.len(),
         );
         for index in 0..self.layouts.len() {
+            for (field, value) in [
+                (
+                    "appearance",
+                    self.workspace_appearances
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .map(|v| v.label()),
+                ),
+                (
+                    "theme",
+                    self.workspace_themes
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .map(|v| v.id()),
+                ),
+                (
+                    "accent",
+                    self.workspace_accents
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .map(|v| v.id()),
+                ),
+            ] {
+                if let Some(value) = value {
+                    contents.push_str(&format!("workspace.{}.{field}={value}\n", index + 1));
+                }
+            }
             contents.push_str(&format!(
                 "workspace.{}.active={}\nworkspace.{}.name={}\nworkspace.{}.background={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\nworkspace.{}.profile={}\nworkspace.{}.root={}\nworkspace.{}.network={}\n",
                 index + 1,
@@ -1062,6 +1139,9 @@ impl Preferences {
             .cloned()
             .unwrap_or_else(|| "default".to_owned());
         self.workspace_backgrounds.resize(count, fallback);
+        self.workspace_appearances.resize(count, None);
+        self.workspace_themes.resize(count, None);
+        self.workspace_accents.resize(count, None);
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         while self.workspace_names.len() < count {
@@ -1089,6 +1169,9 @@ impl Preferences {
             .cloned()
             .unwrap_or_else(|| "default".to_owned());
         self.workspace_backgrounds.resize(count, fallback);
+        self.workspace_appearances.resize(count, None);
+        self.workspace_themes.resize(count, None);
+        self.workspace_accents.resize(count, None);
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         self.workspace_names.truncate(count);
@@ -1127,6 +1210,9 @@ impl Preferences {
         };
         self.ensure_workspace_count(index + 1);
         match field {
+            "appearance" => self.workspace_appearances[index] = AppearanceMode::parse(value),
+            "theme" => self.workspace_themes[index] = outpost_tokens::Theme::parse(value),
+            "accent" => self.workspace_accents[index] = outpost_tokens::Accent::parse(value),
             "active" => match value {
                 "enabled" => self.active_workspaces[index] = true,
                 "disabled" => self.active_workspaces[index] = false,
@@ -1470,15 +1556,15 @@ fn install_workspace_gtk_theme(
     tint: outpost_tokens::WorkspaceTint,
 ) -> io::Result<String> {
     let name = workspace_gtk_theme_name(workspace);
-    let appearance = match preferences.appearance {
+    let appearance = match preferences.appearance_for(workspace) {
         AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
         AppearanceMode::Light => outpost_tokens::Appearance::Light,
     };
     let stylesheet = outpost_tokens::gtk_theme_stylesheet_for_workspace(
         appearance,
-        preferences.theme,
-        preferences.accent,
-        Some(tint),
+        preferences.theme_for(workspace),
+        preferences.accent_for(workspace),
+        preferences.palette_tint(workspace, tint),
     );
     let root = outpost_tokens::gtk_theme_data_dir()
         .join("themes")
@@ -1544,7 +1630,9 @@ fn workspace_shell_command(
             .map(String::as_str)
             .unwrap_or("default"),
     );
-    publish_workspace_tint(index, tint)?;
+    if workspace > 0 {
+        publish_workspace_tint(index, tint)?;
+    }
     let mut shell_command = Command::new("outpost-shell");
     let allowed_screensavers = ScreensaverKind::ALL
         .into_iter()
@@ -1561,10 +1649,43 @@ fn workspace_shell_command(
         .env("WAYLAND_DISPLAY", wayland_display)
         .env("GDK_BACKEND", "wayland")
         .env("GSK_RENDERER", "cairo")
-        .env("OUTPOST_APPEARANCE", preferences.appearance.label())
-        .env("OUTPOST_THEME", preferences.theme.id())
-        .env("OUTPOST_ACCENT", preferences.accent.id())
-        .env("OUTPOST_WORKSPACE_TINT", tint.label())
+        .env(
+            "OUTPOST_APPEARANCE",
+            if workspace == 0 {
+                preferences.appearance
+            } else {
+                preferences.appearance_for(index)
+            }
+            .label(),
+        )
+        .env(
+            "OUTPOST_THEME",
+            if workspace == 0 {
+                preferences.theme
+            } else {
+                preferences.theme_for(index)
+            }
+            .id(),
+        )
+        .env(
+            "OUTPOST_ACCENT",
+            if workspace == 0 {
+                preferences.accent
+            } else {
+                preferences.accent_for(index)
+            }
+            .id(),
+        )
+        .env(
+            "OUTPOST_WORKSPACE_TINT",
+            if workspace == 0 {
+                None
+            } else {
+                preferences.palette_tint(index, tint)
+            }
+            .map(|v| v.label())
+            .unwrap_or_default(),
+        )
         .env(
             "OUTPOST_WORKSPACE_BACKGROUND",
             preferences
@@ -4769,12 +4890,17 @@ impl State {
         }
     }
 
-    fn refresh_workspace_gtk_themes(&self) -> Result<(), String> {
-        for (workspace, buffers) in self.workspace_buffers.iter().enumerate() {
-            install_workspace_gtk_theme(workspace, &self.preferences, buffers.tint).map_err(
-                |error| format!("Workspace application palette could not be applied: {error}"),
-            )?;
-        }
+    fn apply_workspace_appearance(&mut self, workspace: usize) -> Result<(), String> {
+        install_workspace_gtk_theme(
+            workspace,
+            &self.preferences,
+            self.workspace_buffers[workspace].tint,
+        )
+        .map_err(|error| format!("Workspace theme could not be applied: {error}"))?;
+        self.persist_preferences();
+        self.configure_workspace(workspace);
+        self.damage_workspace(workspace, true);
+        self.full_output_damage = true;
         Ok(())
     }
 
@@ -4798,9 +4924,9 @@ impl State {
             prepare_firefox_profile(
                 &profile,
                 percent,
-                self.preferences.appearance,
-                self.preferences.theme,
-                self.preferences.accent,
+                self.preferences.appearance_for(workspace - 1),
+                self.preferences.theme_for(workspace - 1),
+                self.preferences.accent_for(workspace - 1),
             )
             .map_err(|error| format!("Firefox scale could not be prepared: {error}"))?;
         }
@@ -5965,6 +6091,7 @@ impl State {
         }
         match words.as_slice() {
             ["v1", "system-settings"] => self.open_native_settings(),
+            ["v1", "system-settings", page] => self.open_native_settings_page(page),
             ["v1", "overview-background-for-login"] => {
                 if env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED").is_some() {
                     return Err("Login background is managed by administrator policy.".into());
@@ -6169,62 +6296,26 @@ impl State {
                 Err("The requested new-window placement is not available.".to_owned())
             }
             ["v1", "appearance", mode] => {
-                if let Some(mode) = AppearanceMode::parse(mode) {
-                    self.preferences.appearance = mode;
-                    self.refresh_workspace_gtk_themes()?;
-                    if let Err(error) = publish_desktop_settings(
-                        mode,
-                        self.preferences.application_scale_percent,
-                        self.preferences.theme,
-                        self.preferences.accent,
-                    ) {
-                        tracing::warn!(?error, "could not publish application appearance");
-                    }
-                    self.persist_preferences();
-                    for workspace in 0..self.workspace_models.len() {
-                        self.configure_workspace(workspace);
-                        self.damage_workspace(workspace, true);
-                    }
-                    self.full_output_damage = true;
-                    tracing::info!(?mode, "shell changed application appearance");
-                    Ok(())
-                } else {
-                    Err("The requested appearance is not available.".to_owned())
-                }
+                let workspace =
+                    requesting_workspace.ok_or("Application appearance requires a Workspace.")?;
+                let mode = AppearanceMode::parse(mode).ok_or("That appearance is unavailable.")?;
+                self.preferences.workspace_appearances[workspace] = Some(mode);
+                self.apply_workspace_appearance(workspace)
             }
             ["v1", "theme", theme] => {
-                let theme = outpost_tokens::Theme::parse(theme)
-                    .ok_or_else(|| "The requested theme is not available.".to_owned())?;
-                self.preferences.theme = theme;
-                self.refresh_workspace_gtk_themes()?;
-                publish_desktop_settings(
-                    self.preferences.appearance,
-                    self.preferences.application_scale_percent,
-                    theme,
-                    self.preferences.accent,
-                )
-                .map_err(|error| format!("Theme could not be applied: {error}"))?;
-                self.persist_preferences();
-                self.full_output_damage = true;
-                tracing::info!(theme = theme.id(), "shell changed Outpost theme");
-                Ok(())
+                let workspace = requesting_workspace.ok_or("Theme changes require a Workspace.")?;
+                let theme =
+                    outpost_tokens::Theme::parse(theme).ok_or("That theme is unavailable.")?;
+                self.preferences.workspace_themes[workspace] = Some(theme);
+                self.apply_workspace_appearance(workspace)
             }
             ["v1", "accent", accent] => {
-                let accent = outpost_tokens::Accent::parse(accent)
-                    .ok_or_else(|| "The requested accent is not available.".to_owned())?;
-                self.preferences.accent = accent;
-                self.refresh_workspace_gtk_themes()?;
-                publish_desktop_settings(
-                    self.preferences.appearance,
-                    self.preferences.application_scale_percent,
-                    self.preferences.theme,
-                    accent,
-                )
-                .map_err(|error| format!("Accent could not be applied: {error}"))?;
-                self.persist_preferences();
-                self.full_output_damage = true;
-                tracing::info!(accent = accent.id(), "shell changed Outpost accent");
-                Ok(())
+                let workspace =
+                    requesting_workspace.ok_or("Accent changes require a Workspace.")?;
+                let accent =
+                    outpost_tokens::Accent::parse(accent).ok_or("That accent is unavailable.")?;
+                self.preferences.workspace_accents[workspace] = Some(accent);
+                self.apply_workspace_appearance(workspace)
             }
             ["v1", "workspace-background", background] => {
                 let workspace = requesting_workspace.ok_or_else(|| {
@@ -6669,15 +6760,15 @@ impl State {
             prepare_firefox_profile(
                 &profile,
                 self.preferences.application_scale_percent,
-                self.preferences.appearance,
-                self.preferences.theme,
-                self.preferences.accent,
+                self.preferences.appearance_for(workspace),
+                self.preferences.theme_for(workspace),
+                self.preferences.accent_for(workspace),
             )?;
         }
         let request = LaunchRequest::new(
             application.supervisor_application(),
             self.preferences.application_scale_percent,
-            match self.preferences.appearance {
+            match self.preferences.appearance_for(workspace) {
                 AppearanceMode::Dark => ApplicationAppearance::Dark,
                 AppearanceMode::Light => ApplicationAppearance::Light,
             },
@@ -6714,7 +6805,7 @@ impl State {
         let request = DesktopLaunchRequest::new(
             application_id.to_owned(),
             self.preferences.application_scale_percent,
-            match self.preferences.appearance {
+            match self.preferences.appearance_for(workspace) {
                 AppearanceMode::Dark => ApplicationAppearance::Dark,
                 AppearanceMode::Light => ApplicationAppearance::Light,
             },
@@ -6743,7 +6834,7 @@ impl State {
         let request = OpenPathRequest::new(
             path,
             self.preferences.application_scale_percent,
-            match self.preferences.appearance {
+            match self.preferences.appearance_for(workspace) {
                 AppearanceMode::Dark => ApplicationAppearance::Dark,
                 AppearanceMode::Light => ApplicationAppearance::Light,
             },
@@ -6778,7 +6869,7 @@ impl State {
             path,
             application.supervisor_application(),
             self.preferences.application_scale_percent,
-            match self.preferences.appearance {
+            match self.preferences.appearance_for(workspace) {
                 AppearanceMode::Dark => ApplicationAppearance::Dark,
                 AppearanceMode::Light => ApplicationAppearance::Light,
             },
@@ -6811,7 +6902,7 @@ impl State {
             path,
             application_id.to_owned(),
             self.preferences.application_scale_percent,
-            match self.preferences.appearance {
+            match self.preferences.appearance_for(workspace) {
                 AppearanceMode::Dark => ApplicationAppearance::Dark,
                 AppearanceMode::Light => ApplicationAppearance::Light,
             },
@@ -6881,13 +6972,14 @@ impl State {
             let index = usize::try_from(workspace_id.0.saturating_sub(1))?;
             let workspace_render_started = Instant::now();
             let workspace_palette = outpost_tokens::workspace_palette(
-                self.preferences.theme,
-                self.preferences.accent,
-                match self.preferences.appearance {
+                self.preferences.theme_for(index),
+                self.preferences.accent_for(index),
+                match self.preferences.appearance_for(index) {
                     AppearanceMode::Dark => outpost_tokens::Appearance::Dark,
                     AppearanceMode::Light => outpost_tokens::Appearance::Light,
                 },
-                Some(self.workspace_buffers[index].tint),
+                self.preferences
+                    .palette_tint(index, self.workspace_buffers[index].tint),
             );
             render_workspace(
                 &mut self.renderer,
@@ -11060,17 +11152,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             loop {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
-                        let requesting_workspace = peer_process_id(&stream)
-                            .ok()
-                            .and_then(|pid| state.workspace_for_process(pid));
-                        let Some(requesting_workspace) = requesting_workspace else {
+                        let peer = peer_process_id(&stream).ok();
+                        let system_settings = peer.is_some_and(|pid| {
+                            state.native_settings.child.as_mut().is_some_and(|child| {
+                                child.id() == pid && matches!(child.try_wait(), Ok(None))
+                            })
+                        });
+                        let requesting_workspace =
+                            peer.and_then(|pid| state.workspace_for_process(pid));
+                        if requesting_workspace.is_none() && !system_settings {
                             tracing::warn!("rejected unattributed Outpost control-socket client");
                             continue;
+                        }
+                        let requesting_workspace = if system_settings {
+                            None
+                        } else {
+                            requesting_workspace
                         };
                         let mut command = String::new();
                         (&mut stream).take(16 * 1024).read_to_string(&mut command)?;
                         if let Some(result) =
-                            state.forward_file_query(&command, Some(requesting_workspace), &stream)
+                            state.forward_file_query(&command, requesting_workspace, &stream)
                         {
                             if let Err(message) = result
                                 && let Err(error) = stream.write_all(
@@ -11084,10 +11186,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 );
                             }
                         } else {
-                            let response = match state.apply_shell_command_for_workspace(
-                                &command,
-                                Some(requesting_workspace),
-                            ) {
+                            let response = match state
+                                .apply_shell_command_for_workspace(&command, requesting_workspace)
+                            {
                                 Ok(()) => "ok\n".to_owned(),
                                 Err(response) if response.starts_with("__response__") => {
                                     response.trim_start_matches("__response__").to_owned()
@@ -16953,11 +17054,36 @@ mod tests {
     }
 
     #[test]
+    fn workspace_appearance_migrates_legacy_defaults_without_cross_workspace_changes() {
+        let mut preferences = Preferences::parse(
+            "workspace-count=2\ntheme=aurora\nappearance=light\naccent=teal\nworkspace.1.appearance=dark\nworkspace.1.theme=horizon\n",
+        );
+        assert_eq!(preferences.appearance_for(0), AppearanceMode::Dark);
+        assert_eq!(preferences.appearance_for(1), AppearanceMode::Light);
+        assert_eq!(preferences.theme_for(0), outpost_tokens::Theme::Horizon);
+        assert_eq!(preferences.theme_for(1), outpost_tokens::Theme::Aurora);
+        preferences.workspace_accents[0] = Some(outpost_tokens::Accent::Amber);
+        assert_eq!(preferences.accent_for(1), outpost_tokens::Accent::Teal);
+        let restored = Preferences::parse(&preferences.serialize());
+        assert_eq!(restored.appearance_for(0), AppearanceMode::Dark);
+        assert_eq!(restored.appearance_for(1), AppearanceMode::Light);
+        assert_eq!(restored.accent_for(0), outpost_tokens::Accent::Amber);
+        assert_eq!(restored.accent_for(1), outpost_tokens::Accent::Teal);
+        assert_eq!(restored.workspace_themes[1], None);
+        preferences.ensure_workspace_count(3);
+        assert_eq!(preferences.appearance_for(2), AppearanceMode::Light);
+        assert_eq!(preferences.theme_for(2), outpost_tokens::Theme::Aurora);
+    }
+
+    #[test]
     fn preferences_round_trip_all_supported_settings() {
         let preferences = Preferences {
             appearance: AppearanceMode::Light,
             theme: outpost_tokens::Theme::Aurora,
             accent: outpost_tokens::Accent::Teal,
+            workspace_appearances: vec![None; 3],
+            workspace_themes: vec![None; 3],
+            workspace_accents: vec![None; 3],
             workspace_backgrounds: vec![
                 "aurora-fold".to_owned(),
                 "ember-reach".to_owned(),

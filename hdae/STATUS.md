@@ -1,5 +1,22 @@
 # Current checkpoint
 
+## Settings ownership audit checkpoint
+- Owner requested a full Workspace/global settings audit and explicitly chose
+  independent Workspace theme and application appearance.
+- Active gate remains 6.591 on fix/login-settings-polish; no push or merge.
+- Ownership matrix: docs/SETTINGS-SCOPE.md. Global pages moved out of Workspace
+  navigation; search routes to Overview. Scoped appearance persistence, launch
+  values, shell refresh and private GTK stylesheets implemented.
+- Host Shell: 50 passed, 1 native-display test ignored; strict Clippy passes.
+  Tokens: 29 passed. Workspace supervisor is Linux-only; validate in Rocky.
+- Rocky: compositor 203 passed/4 ignored; Shell 50 passed/1 ignored; Workspace
+  33 library, 17 supervisor and 1 compatibility tests passed. Strict all-target
+  Clippy passed for all three. Logs /tmp/scope-outpost-*.log. Formatting passed.
+- Audit changes are source-only so far. Installed review RPM remains 6ad8fa4.
+- Next: review audit findings, then deploy and perform native interaction review.
+  No biometric feature added; no publication authorized.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
+
 ## Overview control fixes
 - Active gate: gates-todo/6.591-overview-controls/GATE.md (partial; native VM
   interaction and owner visual review pending).

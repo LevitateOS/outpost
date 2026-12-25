@@ -4,6 +4,23 @@
 
 use std::{env, ffi::OsString, path::PathBuf};
 
+/// Destinations owned by session-wide Settings, shared by navigation and routing.
+pub const GLOBAL_SETTINGS_PAGES: &[&str] = &[
+    "about",
+    "overview-background",
+    "display",
+    "audio",
+    "network",
+    "date-time",
+    "input",
+    "power",
+    "notifications",
+    "accessibility",
+    "screen-lock",
+    "applications",
+];
+pub const WORKSPACE_SETTINGS_PAGES: &[&str] = &["appearance", "workspace", "privacy"];
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Color(pub u8, pub u8, pub u8, pub u8);
 

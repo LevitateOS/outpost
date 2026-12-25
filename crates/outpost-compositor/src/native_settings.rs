@@ -40,7 +40,31 @@ impl State {
             && self.session_lock.is_none()
     }
     pub fn open_native_settings(&mut self) -> Result<(), String> {
+        self.open_native_settings_page("about")
+    }
+    pub fn open_native_settings_page(&mut self, page: &str) -> Result<(), String> {
+        if !outpost_tokens::GLOBAL_SETTINGS_PAGES.contains(&page) {
+            return Err("That global settings page is unavailable.".into());
+        }
+        fs::write(
+            outpost_tokens::runtime_path("outpost-system-settings-page"),
+            page,
+        )
+        .map_err(|error| format!("Settings could not open: {error}"))?;
+        self.set_view_mode(ViewMode::Overview, Instant::now());
         if self.native_settings.child.is_some() {
+            let focus = self
+                .native_settings
+                .windows
+                .last()
+                .map(|(window, _)| window.wl_surface().clone());
+            if self.native_settings_visible()
+                && let Some(keyboard) = self.seat.get_keyboard()
+            {
+                keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+            }
+            self.output_dirty = true;
+            self.full_output_damage = true;
             return Ok(());
         }
         self.native_settings.child = Some(

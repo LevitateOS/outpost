@@ -2,19 +2,34 @@
 use super::*;
 
 pub const NAVIGATION: &[(&str, &str, &str)] = &[
-    ("outpost-display-symbolic", "Appearance", "appearance"),
+    ("outpost-about-symbolic", "About", "about"),
     (
         "outpost-display-symbolic",
         "Background",
         "overview-background",
     ),
-    ("outpost-keyboard-symbolic", "Mouse & scrolling", "input"),
+    ("outpost-display-symbolic", "Display", "display"),
+    ("outpost-audio-symbolic", "Audio", "audio"),
+    ("outpost-network-symbolic", "Network", "network"),
+    ("outpost-time-symbolic", "Date & Time", "date-time"),
+    ("outpost-keyboard-symbolic", "Keyboard & Input", "input"),
+    ("outpost-battery-symbolic", "Power", "power"),
+    (
+        "outpost-notifications-symbolic",
+        "Notifications",
+        "notifications",
+    ),
     (
         "outpost-accessibility-symbolic",
         "Accessibility",
         "accessibility",
     ),
     ("outpost-privacy-symbolic", "Screen Lock", "screen-lock"),
+    (
+        "outpost-applications-symbolic",
+        "Applications",
+        "applications",
+    ),
 ];
 
 pub fn present(app: &Application) {
@@ -49,7 +64,26 @@ pub fn present(app: &Application) {
         .and_then(|v| v.parse::<i32>().ok())
         .unwrap_or(700);
     surface.set_size_request(width, height);
-    let (panel, _) = settings_panel_for(1, true);
+    let (panel, select_page) = settings_panel_for(1, true);
+    let request =
+        gtk::gio::File::for_path(outpost_tokens::runtime_path("outpost-system-settings-page"));
+    let select_requested: Rc<dyn Fn()> = Rc::new(move || {
+        if let Ok(page) =
+            fs::read_to_string(outpost_tokens::runtime_path("outpost-system-settings-page"))
+        {
+            select_page(page.trim());
+        }
+    });
+    select_requested();
+    if let Ok(monitor) =
+        request.monitor_file(gio::FileMonitorFlags::NONE, None::<&gio::Cancellable>)
+    {
+        let keep = monitor.clone();
+        monitor.connect_changed(move |_, _, _, _| {
+            let _ = &keep;
+            select_requested();
+        });
+    }
     panel.set_size_request(0, 0);
     panel.set_hexpand(true);
     panel.set_vexpand(true);
@@ -330,13 +364,7 @@ mod tests {
                 .iter()
                 .map(|(_, _, page)| *page)
                 .collect::<Vec<_>>(),
-            [
-                "appearance",
-                "overview-background",
-                "input",
-                "accessibility",
-                "screen-lock"
-            ]
+            outpost_tokens::GLOBAL_SETTINGS_PAGES
         );
         assert_eq!(SAVERS.len(), 6);
     }
@@ -368,7 +396,7 @@ mod tests {
             let page = stack.visible_child().unwrap();
             assert!(page.width() > 0 && page.height() > 0);
             let children = descendants(&page);
-            if name == "appearance" {
+            if name == "display" {
                 assert!(children.iter().any(|w| w.is::<gtk::MenuButton>()));
             }
             if name == "input" {
