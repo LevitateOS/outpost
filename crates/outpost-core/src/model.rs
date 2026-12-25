@@ -73,6 +73,7 @@ pub struct Workspace {
     focused: Option<WindowId>,
     popups: Vec<(SurfaceId, WindowId, Rect)>,
     overlays: Vec<(SurfaceId, Rect)>,
+    modal_overlay_owners: BTreeMap<SurfaceId, SurfaceId>,
     modal: Option<(SurfaceId, Rect)>,
     revision: u64,
 }
@@ -95,6 +96,7 @@ impl Workspace {
             focused: None,
             popups: Vec::new(),
             overlays: Vec::new(),
+            modal_overlay_owners: BTreeMap::new(),
             modal: None,
             revision: 0,
         }
@@ -421,6 +423,15 @@ impl Workspace {
         self.bump();
     }
 
+    pub fn add_modal_overlay(&mut self, surface: SurfaceId, owner: SurfaceId, geometry: Rect) {
+        self.modal_overlay_owners.insert(surface, owner);
+        self.add_overlay(surface, geometry);
+    }
+
+    pub(crate) fn overlay_modal_owner(&self, surface: SurfaceId) -> Option<SurfaceId> {
+        self.modal_overlay_owners.get(&surface).copied()
+    }
+
     pub fn update_overlay(
         &mut self,
         surface: SurfaceId,
@@ -441,6 +452,7 @@ impl Workspace {
     }
 
     pub fn remove_overlay(&mut self, surface: SurfaceId) -> Result<(), WorkspaceError> {
+        self.modal_overlay_owners.remove(&surface);
         let previous_len = self.overlays.len();
         self.overlays.retain(|(candidate, _)| *candidate != surface);
         if self.overlays.len() == previous_len {
@@ -500,7 +512,7 @@ impl Workspace {
         &self.overlays
     }
 
-    pub(crate) const fn modal(&self) -> Option<(SurfaceId, Rect)> {
+    pub const fn modal(&self) -> Option<(SurfaceId, Rect)> {
         self.modal
     }
 

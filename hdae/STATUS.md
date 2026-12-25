@@ -1,5 +1,13 @@
 # Current checkpoint
 
+## Lock-screen Settings repair
+- Active gate 6.591, branch fix/login-settings-polish. Owner authorizes repair
+  and restart of the frozen review session.
+- Modal popup placement was missing; repair uses existing scene/input path.
+- Core 20 tests and strict Clippy pass. Rocky regression running.
+- Next: finish Rocky tests, signed commit, RPM redeploy and verify restart.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload required.
+
 ## Settings ownership audit checkpoint
 - Owner requested a full Workspace/global settings audit and explicitly chose
   independent Workspace theme and application appearance.

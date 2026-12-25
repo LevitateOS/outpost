@@ -104,3 +104,17 @@ appearance controls global. Keep the same branch and review boundary.
   destination registry to route into Overview.
 - Source revision not installed yet; retained VM still runs 6ad8fa4. Native
   appearance, control routing and third-party toolkit review remain pending.
+
+## Lock-screen Settings freeze
+Owner reported a frozen lock screen after opening its Settings button and
+requested diagnosis, repair and restart with the fix. Same branch and gate.
+- Live journal shows the lock client mapped; compositor and greeter remain alive.
+- Modal parents were excluded from popup placement, leaving GTK's settings
+  popup unconfigured while its input grab was active.
+- Add modal-owned popups to the existing scene, configuration, rendering and
+  hit-test path. Nested popups retain their modal owner; owner replacement or
+  removal hides them. Background overlays stay below the modal.
+- Core regression covers popup/nested-popup targeting, dismissal and owner
+  replacement/removal. Host core: 20 passed; strict Clippy passed.
+- Rocky compositor regression and RPM redeploy pending. Native owner review
+  remains required; no push or merge authorized.

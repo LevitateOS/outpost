@@ -2428,6 +2428,7 @@ struct SurfaceRecord {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PopupRole {
     Client(WindowId),
+    Modal(SurfaceId),
     Overlay,
 }
 
@@ -5329,7 +5330,7 @@ impl State {
             .find(|popup| popup.surface == root)
             .and_then(|popup| match popup.role {
                 PopupRole::Client(window) => Some((popup.workspace, window)),
-                PopupRole::Overlay => None,
+                PopupRole::Overlay | PopupRole::Modal(_) => None,
             })
     }
 
@@ -5367,7 +5368,15 @@ impl State {
                     0.0,
                 ),
             )),
-            SurfaceRole::Pending | SurfaceRole::Modal(_) => None,
+            SurfaceRole::Modal(owner) => {
+                let (_, geometry) = self.workspace_models[record.workspace].modal()?;
+                Some((
+                    record.workspace,
+                    PopupRole::Modal(owner),
+                    CorePoint::new(f64::from(geometry.x), f64::from(geometry.y)),
+                ))
+            }
+            SurfaceRole::Pending => None,
         }
     }
 
@@ -5384,7 +5393,7 @@ impl State {
             PopupRole::Client(_) => {
                 let _ = self.workspace_models[popup.workspace].remove_popup(popup.id);
             }
-            PopupRole::Overlay => {
+            PopupRole::Overlay | PopupRole::Modal(_) => {
                 let _ = self.workspace_models[popup.workspace].remove_overlay(popup.id);
             }
         }
@@ -5961,6 +5970,9 @@ impl State {
                 }
             }
             PopupRole::Overlay => self.workspace_models[workspace].add_overlay(id, geometry),
+            PopupRole::Modal(owner) => {
+                self.workspace_models[workspace].add_modal_overlay(id, owner, geometry)
+            }
         }
         self.popups.push(PopupRecord {
             surface: popup.wl_surface().clone(),
@@ -6013,7 +6025,9 @@ impl State {
         let id = self.popups[record_index].id;
         let result = match role {
             PopupRole::Client(_) => self.workspace_models[workspace].update_popup(id, geometry),
-            PopupRole::Overlay => self.workspace_models[workspace].update_overlay(id, geometry),
+            PopupRole::Overlay | PopupRole::Modal(_) => {
+                self.workspace_models[workspace].update_overlay(id, geometry)
+            }
         };
         if result.is_err() {
             return;
@@ -7171,7 +7185,9 @@ impl State {
                                     owner,
                                 }
                         }
-                        PopupRole::Overlay => entry.target == SceneTarget::Overlay(popup.id),
+                        PopupRole::Overlay | PopupRole::Modal(_) => {
+                            entry.target == SceneTarget::Overlay(popup.id)
+                        }
                     })
             }) {
                 self.metrics.frame_callbacks += send_frames(&popup.surface, elapsed) as u64;
@@ -11527,9 +11543,11 @@ fn render_workspace(
             )?
         };
         let scene = workspace.scene_plan();
-        let has_panel_backdrop = popups
-            .iter()
-            .any(|popup| popup.workspace == index && popup.workflow_panel);
+        let modal_present = workspace.modal().is_some();
+        let has_panel_backdrop = !modal_present
+            && popups
+                .iter()
+                .any(|popup| popup.workspace == index && popup.workflow_panel);
         let elements = scene_entries_front_to_back(&scene)
             .filter_map(|entry| match entry.target {
                 SceneTarget::Client(window) => surfaces
@@ -11562,7 +11580,8 @@ fn render_workspace(
                             &popup.surface,
                             entry.geometry,
                             None,
-                            popup.role == PopupRole::Overlay,
+                            matches!(popup.role, PopupRole::Modal(_))
+                                || (popup.role == PopupRole::Overlay && !modal_present),
                             false,
                         )
                     }),
@@ -11617,10 +11636,6 @@ fn render_workspace(
                 })
                 .map(|record| (&record.surface, entry.geometry))
         });
-        let modal_present = scene
-            .entries()
-            .iter()
-            .any(|entry| matches!(entry.target, SceneTarget::Modal(_)));
         let modal_elements = modal
             .map(|(surface, geometry)| {
                 let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));

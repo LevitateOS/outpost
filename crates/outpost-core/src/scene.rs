@@ -86,6 +86,7 @@ impl Workspace {
         entries.extend(
             self.overlays()
                 .iter()
+                .filter(|(surface, _)| self.overlay_modal_owner(*surface).is_none())
                 .map(|(surface, geometry)| SceneEntry {
                     target: SceneTarget::Overlay(*surface),
                     geometry: *geometry,
@@ -103,6 +104,15 @@ impl Workspace {
                 geometry,
                 accepts_pointer: true,
             });
+        }
+        if let Some((modal, _)) = self.modal() {
+            entries.extend(self.overlays().iter().filter_map(|(surface, geometry)| {
+                (self.overlay_modal_owner(*surface) == Some(modal)).then_some(SceneEntry {
+                    target: SceneTarget::Overlay(*surface),
+                    geometry: *geometry,
+                    accepts_pointer: true,
+                })
+            }));
         }
         ScenePlan { entries }
     }

@@ -507,3 +507,43 @@ fn output_resize_reflows_managed_placements_and_clamps_floating_windows() {
     assert!(first.x + first.width <= work_area.x + work_area.width);
     assert!(first.y + first.height <= work_area.y + work_area.height);
 }
+
+#[test]
+fn modal_popups_receive_input_above_their_owner_and_disappear_with_it() {
+    let mut workspace = workspace();
+    let modal = SurfaceId(100);
+    let popup = SurfaceId(101);
+    let nested = SurfaceId(102);
+    workspace.add_overlay(SurfaceId(99), Rect::new(0, 0, 1200, 800));
+    workspace.set_modal(Some((modal, Rect::new(0, 0, 1200, 800))));
+    workspace.add_modal_overlay(popup, modal, Rect::new(600, 400, 300, 200));
+    workspace.add_modal_overlay(nested, modal, Rect::new(650, 450, 100, 100));
+    let plan = workspace.scene_plan();
+    assert_eq!(
+        plan.hit_test(Point::new(675.0, 475.0)),
+        Some(SceneTarget::Overlay(nested))
+    );
+    assert_eq!(
+        plan.hit_test(Point::new(610.0, 410.0)),
+        Some(SceneTarget::Overlay(popup))
+    );
+    assert_eq!(
+        plan.hit_test(Point::new(300.0, 300.0)),
+        Some(SceneTarget::Modal(modal))
+    );
+    workspace.remove_overlay(nested).unwrap();
+    assert_eq!(
+        workspace.scene_plan().hit_test(Point::new(675.0, 475.0)),
+        Some(SceneTarget::Overlay(popup))
+    );
+    for replacement in [Some((SurfaceId(103), Rect::new(0, 0, 1200, 800))), None] {
+        workspace.set_modal(replacement);
+        assert!(
+            !workspace
+                .scene_plan()
+                .entries()
+                .iter()
+                .any(|entry| entry.target == SceneTarget::Overlay(popup))
+        );
+    }
+}
