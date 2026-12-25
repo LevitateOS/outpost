@@ -191,3 +191,30 @@ fix/login-settings-polish and target main; do not merge. Runtime validation and
 VM evidence remain as recorded above. Ignore local macOS Finder metadata.
 - Submitted PR #25: https://github.com/gmkurtzer/outpost/pull/25.
   Branch pushed; gate remains open for review. No merge performed.
+
+## First hardware review follow-up
+Owner reports Overview pointer stutter, short rail, incomplete panel dimming and
+uneven screensaver motion on 192.168.0.151 (Rocky 10.3 ARM64, NVIDIA GB20B,
+2880x1800). Explicitly requests all four repairs and redeployment to that host.
+Continue on the open settings polish branch; no merge authorized.
+- Rail and empty shell surfaces must accept the compositor's output size rather
+  than constrain GTK to the initial 800-pixel request.
+- Panel backdrop must use the same logical-to-physical rectangle helper as
+  modal scrims, including fractional zoom.
+- Preserve Pixman and the scene path: blend in cached RAM per scanout and copy
+  only damaged rows to DRM memory. Avoid reading GPU-mapped memory for blends.
+- Avoid compositing covered desktop layers beneath opaque screensavers; poll
+  in-flight child results promptly while retaining isolated rendering and idle
+  behavior. No changes to scene content, quality or lock authority.
+- Verify padded scanout pitch/clipped damage, 1280x800/2880x1800/4K backdrop
+  coverage at every supported zoom, Shell tests, Rocky regression and Clippy.
+- Hardware metrics and owner review remain required for smoothness acceptance.
+  SSH currently times out; do not claim hardware performance or deployment yet.
+- Plan signed runtime-fix commit followed by deployment evidence. Next: finish
+  Linux checks, package and redeploy once host SSH is restored.
+- Validation: Rocky compositor 210 passed/4 ignored and strict Clippy passed;
+  Shell 50 passed/1 ignored and strict Clippy passed.
+- SSH restored after owner firewall adjustment. Baseline: logical 1920x1200 at
+  150% on 2880x1800; 12209 frames, total rendering 579992132 us, 8137 frames
+  over 33 ms, max output render 241240 us. This is a mixed-workload diagnostic,
+  not a controlled before/after benchmark.

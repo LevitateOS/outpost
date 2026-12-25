@@ -1,5 +1,14 @@
 # Current checkpoint
 
+## First hardware follow-up
+- Owner requests four layout/motion fixes and redeployment to gmk@192.168.0.151.
+- Active gate 6.591, branch fix/login-settings-polish. Layout scaling and
+  Pixman scanout-memory fixes implemented; Linux tests running.
+- SSH restored; baseline recorded. Rocky 210 pass/4 ignored; Shell 50 pass/1
+  ignored, strict Clippy passed. Hardware redeploy and validation next.
+- Next: complete checks, package, restore SSH access and redeploy for review.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload required.
+
 ## PR delivery
 - Owner authorizes committing all work, pushing fix/login-settings-polish and
   opening a PR against main. Merge is not authorized.

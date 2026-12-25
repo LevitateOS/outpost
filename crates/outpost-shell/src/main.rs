@@ -531,7 +531,7 @@ fn build_ui(application: &Application, workspace: usize) {
         .default_width(RAIL_WIDTH)
         .default_height(800)
         .decorated(false)
-        .resizable(false)
+        .resizable(true)
         .build();
     let rail = GtkBox::new(Orientation::Vertical, 8);
     rail.add_css_class("outpost-rail");
@@ -5037,7 +5037,7 @@ fn build_empty_state(application: &Application, workspace: usize) {
         .default_width(1200)
         .default_height(800)
         .decorated(false)
-        .resizable(false)
+        .resizable(true)
         .build();
     let content = GtkBox::new(Orientation::Vertical, 0);
     content.add_css_class("outpost-empty");

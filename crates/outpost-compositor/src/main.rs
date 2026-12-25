@@ -2586,6 +2586,8 @@ struct Metrics {
 struct ScanoutBuffer {
     framebuffer: control::framebuffer::Handle,
     buffer: control::dumbbuffer::DumbBuffer,
+    // Pixman blends in cached RAM, never by reading slow GPU scanout memory.
+    pixels: Vec<u8>,
 }
 
 struct DirectOutput {
@@ -3765,10 +3767,9 @@ impl DirectOutput {
         {
             let scanout = &mut self.scanouts[back];
             let pitch = scanout.buffer.pitch() as usize;
-            let mut mapping = self.device.map_dumb_buffer(&mut scanout.buffer)?;
-            let bytes = mapping.as_mut();
-            // SAFETY: the Pixman image is dropped before the DRM mapping.
-            // The pitch and dimensions come from this dumb buffer allocation.
+            let bytes = &mut scanout.pixels;
+            // SAFETY: the Pixman image is dropped before these owned pixels
+            // can be resized or copied into the scanout. Pitch matches allocation.
             let mut image: pixman::Image<'static, 'static> = unsafe {
                 pixman::Image::from_raw_mut(
                     pixman::FormatCode::X8R8G8B8,
@@ -3869,39 +3870,41 @@ impl DirectOutput {
             // Overview intentionally leaves background around its Workspace
             // cards, so cursor-only damage must restore those uncovered pixels
             // before the visible elements are composited.
-            frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), &damage)?;
-            if let Some(chrome) = overview_chrome {
-                draw_render_elements(&mut frame, self.scale, &[chrome], &damage)?;
-            }
-            draw_render_elements(&mut frame, self.scale, &elements, &damage)?;
-            if let Some(overlay) = overview_hover {
-                draw_render_elements(&mut frame, self.scale, &[overlay], &damage)?;
-            }
-            if let Some(menu) = overview_menu {
-                draw_render_elements(&mut frame, self.scale, &[menu], &damage)?;
-            }
-            if let Some(confirmation) = confirmation {
-                draw_render_elements(&mut frame, self.scale, &[confirmation], &damage)?;
-            }
-            if let Some(power) = overview_power {
-                draw_render_elements(&mut frame, self.scale, &[power], &damage)?;
-            }
-            if let Some(creation) = workspace_creation {
-                draw_render_elements(&mut frame, self.scale, &[creation], &damage)?;
-            }
+            if screensaver.is_none() {
+                frame.clear(Color32F::new(0.035, 0.028, 0.025, 1.0), &damage)?;
+                if let Some(chrome) = overview_chrome {
+                    draw_render_elements(&mut frame, self.scale, &[chrome], &damage)?;
+                }
+                draw_render_elements(&mut frame, self.scale, &elements, &damage)?;
+                if let Some(overlay) = overview_hover {
+                    draw_render_elements(&mut frame, self.scale, &[overlay], &damage)?;
+                }
+                if let Some(menu) = overview_menu {
+                    draw_render_elements(&mut frame, self.scale, &[menu], &damage)?;
+                }
+                if let Some(confirmation) = confirmation {
+                    draw_render_elements(&mut frame, self.scale, &[confirmation], &damage)?;
+                }
+                if let Some(power) = overview_power {
+                    draw_render_elements(&mut frame, self.scale, &[power], &damage)?;
+                }
+                if let Some(creation) = workspace_creation {
+                    draw_render_elements(&mut frame, self.scale, &[creation], &damage)?;
+                }
 
-            draw_render_elements(&mut frame, self.scale, &native_elements, &damage)?;
-            if let Some(notice) = zoom_notice {
-                draw_render_elements(&mut frame, self.scale, &[notice], &damage)?;
+                draw_render_elements(&mut frame, self.scale, &native_elements, &damage)?;
+                if let Some(notice) = zoom_notice {
+                    draw_render_elements(&mut frame, self.scale, &[notice], &damage)?;
+                }
+                if let Some(toasts) = notification_toasts {
+                    draw_render_elements(&mut frame, self.scale, &[toasts], &damage)?;
+                }
+                if let Some(cursor) = named_cursor {
+                    draw_render_elements(&mut frame, self.scale, &[cursor], &damage)?;
+                }
+                draw_render_elements(&mut frame, self.scale, &dnd_icon, &damage)?;
+                draw_render_elements(&mut frame, self.scale, &surface_cursor, &damage)?;
             }
-            if let Some(toasts) = notification_toasts {
-                draw_render_elements(&mut frame, self.scale, &[toasts], &damage)?;
-            }
-            if let Some(cursor) = named_cursor {
-                draw_render_elements(&mut frame, self.scale, &[cursor], &damage)?;
-            }
-            draw_render_elements(&mut frame, self.scale, &dnd_icon, &damage)?;
-            draw_render_elements(&mut frame, self.scale, &surface_cursor, &damage)?;
             if let Some(screensaver) = screensaver {
                 draw_render_elements(&mut frame, self.scale, &[screensaver], &damage)?;
             }
@@ -3910,6 +3913,17 @@ impl DirectOutput {
             }
             frame.finish()?.wait()?;
         }
+        let scanout = &mut self.scanouts[back];
+        let pitch = scanout.buffer.pitch() as usize;
+        let mut mapping = self.device.map_dumb_buffer(&mut scanout.buffer)?;
+        copy_scanout_damage(
+            &scanout.pixels,
+            mapping.as_mut(),
+            pitch,
+            self.physical_size,
+            &damage,
+        );
+        drop(mapping);
         self.device.page_flip(
             self.crtc,
             self.scanouts[back].framebuffer,
@@ -5468,7 +5482,7 @@ impl State {
     fn render_timeout(&self) -> Duration {
         let timeout = self.render_timeout_base();
         if screensaver_worker::pending() {
-            timeout.min(SCREENSAVER_FRAME_INTERVAL)
+            timeout.min(Duration::from_millis(2))
         } else {
             timeout
         }
@@ -12095,15 +12109,7 @@ fn render_workspace(
             let mut target = renderer.bind(&mut image)?;
             let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
             let backdrop_color = PANEL_BACKDROP_COLOR.as_srgba_f32();
-            let backdrop_buffer =
-                SolidColorBuffer::new((backdrop.width, backdrop.height), backdrop_color);
-            let backdrop = SolidColorRenderElement::from_buffer(
-                &backdrop_buffer,
-                (backdrop.x, backdrop.y),
-                1.0,
-                1.0,
-                Kind::Unspecified,
-            );
+            let backdrop = solid_color_rect_element(backdrop, scale, backdrop_color);
             draw_render_elements::<PixmanRenderer, _, _>(
                 &mut frame,
                 scale,
@@ -15813,6 +15819,25 @@ fn draw_overview_actions(
     context.stroke()
 }
 
+fn copy_scanout_damage(
+    pixels: &[u8],
+    scanout: &mut [u8],
+    pitch: usize,
+    size: Size<i32, Physical>,
+    damage: &[Rectangle<i32, Physical>],
+) {
+    let bounds = Rectangle::from_size(size);
+    for rect in damage.iter().filter_map(|rect| rect.intersection(bounds)) {
+        let start_x = rect.loc.x as usize * 4;
+        let row_bytes = rect.size.w as usize * 4;
+        for y in rect.loc.y..rect.loc.y + rect.size.h {
+            let start = y as usize * pitch + start_x;
+            let end = start + row_bytes;
+            scanout[start..end].copy_from_slice(&pixels[start..end]);
+        }
+    }
+}
+
 fn create_scanout_buffer(
     device: &drm::DrmDevice,
     width: u16,
@@ -15823,15 +15848,18 @@ fn create_scanout_buffer(
         DrmFourcc::Xrgb8888,
         32,
     )?;
+    let pitch = buffer.pitch() as usize;
+    let mut pixels = vec![0; pitch * usize::from(height)];
+    paint_startup_canvas(&mut pixels, pitch, width.into(), height.into());
     {
-        let pitch = buffer.pitch() as usize;
         let mut mapping = device.map_dumb_buffer(&mut buffer)?;
-        paint_startup_canvas(mapping.as_mut(), pitch, width.into(), height.into());
+        mapping.as_mut()[..pixels.len()].copy_from_slice(&pixels);
     }
     let framebuffer = device.add_framebuffer(&buffer, 24, 32)?;
     Ok(ScanoutBuffer {
         framebuffer,
         buffer,
+        pixels,
     })
 }
 
@@ -16389,6 +16417,55 @@ mod tests {
             window_border_color(true, palette),
             outpost_tokens::FOCUS_BORDER
         );
+    }
+
+    #[test]
+    fn scanout_damage_copy_preserves_padding_and_untouched_pixels() {
+        let size = Size::<i32, Physical>::from((5, 4));
+        let pitch = 32; // Hardware rows can be padded beyond width * 4.
+        let pixels = (0..pitch * 4).map(|n| n as u8).collect::<Vec<_>>();
+        let mut scanout = vec![255; pixels.len()];
+        copy_scanout_damage(
+            &pixels,
+            &mut scanout,
+            pitch,
+            size,
+            &[
+                Rectangle::new((-2, 1).into(), (4, 2).into()),
+                Rectangle::new((4, 3).into(), (8, 8).into()),
+            ],
+        );
+        for y in 0..4 {
+            for x in 0..pitch {
+                let copied = ((y == 1 || y == 2) && x < 8) || (y == 3 && (16..20).contains(&x));
+                assert_eq!(
+                    scanout[y * pitch + x],
+                    if copied { pixels[y * pitch + x] } else { 255 }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn panel_backdrop_reaches_physical_output_edges_at_all_zoom_levels() {
+        for (width, height) in [(1280, 800), (2880, 1800), (3840, 2160)] {
+            for zoom in ZOOM_STEPS {
+                let size = logical_output_size((width, height).into(), zoom);
+                let area = CoreRect::new(
+                    outpost_tokens::RAIL_WIDTH,
+                    0,
+                    size.w - outpost_tokens::RAIL_WIDTH,
+                    size.h,
+                );
+                let scale = f64::from(zoom) / 100.0;
+                let backdrop =
+                    solid_color_rect_element(area, scale, PANEL_BACKDROP_COLOR.as_srgba_f32());
+                let actual = backdrop.geometry(scale.into());
+                assert_eq!(actual, smithay_rect(area).to_physical_precise_round(scale));
+                assert!((actual.loc.x + actual.size.w - width).abs() <= 2);
+                assert!((actual.size.h - height).abs() <= 2);
+            }
+        }
     }
 
     #[test]
