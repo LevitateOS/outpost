@@ -65,7 +65,7 @@ use smithay::{
             pixman::PixmanRenderer,
             utils::{draw_render_elements, on_commit_buffer_handler},
         },
-        session::{Session, SessionEvent, libseat::LibSeatSession},
+        session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::primary_gpu,
     },
     delegate_compositor, delegate_data_device, delegate_fractional_scale, delegate_output,
@@ -3889,7 +3889,9 @@ impl DirectOutput {
 
 impl Drop for DirectOutput {
     fn drop(&mut self) {
-        let _ = self.device.set_crtc(self.crtc, None, (0, 0), &[], None);
+        if self.device.is_active() {
+            let _ = self.device.set_crtc(self.crtc, None, (0, 0), &[], None);
+        }
         for scanout in &self.scanouts {
             let _ = self.device.destroy_framebuffer(scanout.framebuffer);
         }
@@ -5431,34 +5433,28 @@ impl State {
     }
 
     fn recover_stalled_output(&mut self) {
-        let now = Instant::now();
-        if !self.output.device.is_active()
-            || !self.output.flip_pending
-            || self
-                .output
-                .flip_deadline
-                .is_none_or(|deadline| now < deadline)
-        {
-            return;
-        }
-        // A dropped vblank must not leave the desktop permanently waiting.
-        // Re-establish scanout before releasing either buffer for rendering.
-        self.output.flip_deadline = Some(now + Duration::from_secs(1));
-        match self.output.device.set_crtc(
-            self.output.crtc,
-            Some(self.output.scanouts[self.output.front].framebuffer),
-            (0, 0),
-            &[self.output.connector],
-            Some(self.output.mode),
-        ) {
-            Ok(()) => {
-                self.output.flip_pending = false;
-                self.output.flip_deadline = None;
+        let device = &self.output.device;
+        let crtc = self.output.crtc;
+        let framebuffer = self.output.scanouts[self.output.front].framebuffer;
+        let connector = self.output.connector;
+        let mode = self.output.mode;
+        let recovery = recover_pending_flip(
+            device.is_active(),
+            &mut self.output.flip_pending,
+            &mut self.output.flip_deadline,
+            Instant::now(),
+            || device.set_crtc(crtc, Some(framebuffer), (0, 0), &[connector], Some(mode)),
+        );
+        match recovery {
+            Some(Ok(())) => {
                 self.full_output_damage = true;
                 self.output_dirty = true;
                 tracing::warn!("restored scanout after seat activation or missing page flip");
             }
-            Err(error) => tracing::warn!(?error, "scanout recovery failed; retrying in one second"),
+            Some(Err(error)) => {
+                tracing::warn!(?error, "scanout recovery failed; retrying in one second")
+            }
+            None => {}
         }
     }
 
@@ -11828,6 +11824,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
+// Re-establish scanout before releasing either buffer for rendering. A failed
+// modeset retains the pending state and gets a bounded retry, never a busy loop.
+fn recover_pending_flip<E>(
+    active: bool,
+    pending: &mut bool,
+    deadline: &mut Option<Instant>,
+    now: Instant,
+    restore: impl FnOnce() -> Result<(), E>,
+) -> Option<Result<(), E>> {
+    if !active || !*pending || deadline.is_none_or(|at| now < at) {
+        return None;
+    }
+    *deadline = Some(now + Duration::from_secs(1));
+    let result = restore();
+    if result.is_ok() {
+        *pending = false;
+        *deadline = None;
+    }
+    Some(result)
+}
+
 // Blocked outputs cannot consume frame/animation deadlines until DRM can render.
 fn blocked_output_wait(
     active: bool,
@@ -11849,6 +11866,94 @@ fn blocked_output_wait(
 #[cfg(test)]
 mod resume_scheduling_tests {
     use super::*;
+    #[test]
+    fn lost_flip_recovers_once_and_releases_rendering() {
+        let now = Instant::now();
+        let mut pending = true;
+        let mut deadline = Some(now + Duration::from_secs(1));
+        assert!(
+            recover_pending_flip::<()>(true, &mut pending, &mut deadline, now, || panic!(
+                "too early"
+            ))
+            .is_none()
+        );
+        assert_eq!(
+            recover_pending_flip(
+                true,
+                &mut pending,
+                &mut deadline,
+                now + Duration::from_secs(2),
+                || Ok::<_, ()>(())
+            ),
+            Some(Ok(()))
+        );
+        assert!(!pending && deadline.is_none());
+        assert!(
+            recover_pending_flip::<()>(
+                true,
+                &mut pending,
+                &mut deadline,
+                now + Duration::from_secs(3),
+                || panic!("already recovered")
+            )
+            .is_none()
+        );
+    }
+    #[test]
+    fn failed_modeset_preserves_buffers_and_delays_retry() {
+        let now = Instant::now();
+        let mut pending = true;
+        let mut deadline = Some(now);
+        assert_eq!(
+            recover_pending_flip(true, &mut pending, &mut deadline, now, || Err(
+                "device unavailable"
+            )),
+            Some(Err("device unavailable"))
+        );
+        assert!(pending);
+        assert_eq!(
+            blocked_output_wait(true, pending, deadline, now),
+            Some(Duration::from_secs(1))
+        );
+        assert!(
+            recover_pending_flip::<()>(
+                true,
+                &mut pending,
+                &mut deadline,
+                now + Duration::from_millis(500),
+                || panic!("retry too soon")
+            )
+            .is_none()
+        );
+        assert_eq!(
+            recover_pending_flip(
+                true,
+                &mut pending,
+                &mut deadline,
+                now + Duration::from_secs(1),
+                || Ok::<_, ()>(())
+            ),
+            Some(Ok(()))
+        );
+        assert!(!pending);
+    }
+    #[test]
+    fn inactive_seat_never_modesets() {
+        let now = Instant::now();
+        let mut pending = true;
+        let mut deadline = Some(now);
+        assert!(
+            recover_pending_flip::<()>(
+                false,
+                &mut pending,
+                &mut deadline,
+                now + Duration::from_secs(60),
+                || panic!("inactive seat")
+            )
+            .is_none()
+        );
+        assert!(pending);
+    }
     #[test]
     fn paused_output_does_not_spin_on_expired_frame() {
         let now = Instant::now();
