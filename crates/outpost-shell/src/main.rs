@@ -39,21 +39,6 @@ const APPLICATION_SCALE_STEPS: [u16; 3] = [85, 100, 115];
 const APPLICATION_SCALE_LABELS: [&str; 3] = ["Small", "Comfortable", "Large"];
 const ZOOM_STEPS: [u16; 7] = [100, 125, 150, 175, 200, 225, 250];
 const APPEARANCE_CHOICES: [(&str, &str); 2] = [("Light", "light"), ("Dark", "dark")];
-const THEME_CHOICES: [(&str, &str); 5] = [
-    ("Horizon", "horizon"),
-    ("Aurora", "aurora"),
-    ("Ember", "ember"),
-    ("Moonstone", "moonstone"),
-    ("Graphite", "graphite"),
-];
-const ACCENT_CHOICES: [(&str, &str); 6] = [
-    ("Amber", "amber"),
-    ("Teal", "teal"),
-    ("Sky", "sky"),
-    ("Violet", "violet"),
-    ("Rose", "rose"),
-    ("Lime", "lime"),
-];
 const LAYOUT_CHOICES: [(&str, &str); 2] = [("Tiled", "tiled"), ("Floating", "floating")];
 const FOCUS_CHOICES: [(&str, &str); 2] = [("Click", "click"), ("Pointer", "pointer")];
 const PLACEMENT_CHOICES: [(&str, &str); 2] = [("Stacked", "stacked"), ("Efficient", "efficient")];
@@ -190,8 +175,6 @@ enum FileBrowserRequest {
 #[derive(Clone, Copy)]
 enum PreferenceCommand {
     Appearance(&'static str),
-    Theme(&'static str),
-    Accent(&'static str),
     ApplicationScale(u16),
     ReducedMotion(bool),
     HighContrast(bool),
@@ -210,8 +193,6 @@ impl PreferenceCommand {
     fn encode(self) -> String {
         match self {
             Self::Appearance(mode) => format!("v1 appearance {mode}\n"),
-            Self::Theme(theme) => format!("v1 theme {theme}\n"),
-            Self::Accent(accent) => format!("v1 accent {accent}\n"),
             Self::ApplicationScale(percent) => format!("v1 application-scale {percent}\n"),
             Self::ReducedMotion(enabled) => format!(
                 "v1 reduced-motion {}\n",
@@ -925,24 +906,6 @@ fn shell_customization(
     )
 }
 
-fn scoped_palette_tint(
-    workspace: usize,
-    tint: Option<outpost_tokens::WorkspaceTint>,
-) -> Option<outpost_tokens::WorkspaceTint> {
-    let contents = fs::read_to_string(preferences_path()).unwrap_or_default();
-    let prefix = format!("workspace.{workspace}.");
-    if workspace > 0
-        && contents
-            .lines()
-            .filter_map(|line| line.split_once('='))
-            .any(|(key, _)| key == format!("{prefix}theme") || key == format!("{prefix}accent"))
-    {
-        None
-    } else {
-        tint
-    }
-}
-
 fn watch_shell_appearance(
     workspace: usize,
     settings: &gtk::Settings,
@@ -961,7 +924,7 @@ fn watch_shell_appearance(
             accessibility.boolean("high-contrast"),
             theme,
             accent,
-            scoped_palette_tint(workspace, tint.get()),
+            tint.get(),
         );
         let desktop = gtk::gio::Settings::new("org.gnome.desktop.interface");
         settings.set_gtk_enable_animations(desktop.boolean("enable-animations"));
@@ -1030,7 +993,7 @@ fn watch_workspace_tint(
             accessibility.boolean("high-contrast"),
             theme,
             accent,
-            scoped_palette_tint(workspace, tint.get()),
+            tint.get(),
         );
     });
 }
@@ -3185,8 +3148,6 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
     let navigation = GtkBox::new(Orientation::Vertical, 6);
     navigation.set_size_request(180, -1);
     let appearance = env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned());
-    let theme = env::var("OUTPOST_THEME").unwrap_or_else(|_| "horizon".to_owned());
-    let accent = env::var("OUTPOST_ACCENT").unwrap_or_else(|_| "amber".to_owned());
     let workspace_background =
         env::var("OUTPOST_WORKSPACE_BACKGROUND").unwrap_or_else(|_| "default".to_owned());
     let overview_background =
@@ -3227,7 +3188,10 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
         adjustment: detail_adjustment.clone(),
     };
 
-    let appearance_page = settings_page("Appearance", "Changes are saved automatically.");
+    let appearance_page = settings_page(
+        "Appearance",
+        "Colors follow this Workspace’s background automatically. Changes are saved automatically.",
+    );
     appearance_page.append(&setting_choice_row(
         "Application appearance",
         "Choose dark or light mode for supported applications in this Workspace. Reopen applications to apply changes.",
@@ -3243,28 +3207,6 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
                 appearance == APPEARANCE_CHOICES[1].1,
             ),
         ],
-    ));
-    appearance_page.append(&setting_dropdown_row(
-        "Theme",
-        "Choose the palette for this Workspace.",
-        THEME_CHOICES.map(|(label, value)| {
-            (
-                label,
-                PreferenceCommand::Theme(value).encode(),
-                theme == value,
-            )
-        }),
-    ));
-    appearance_page.append(&setting_dropdown_row(
-        "Accent color",
-        "Choose the highlight used for focus, selection, and primary actions.",
-        ACCENT_CHOICES.map(|(label, value)| {
-            (
-                label,
-                PreferenceCommand::Accent(value).encode(),
-                accent == value,
-            )
-        }),
     ));
     let workspace_background_selection = Rc::new(std::cell::RefCell::new(workspace_background));
     let overview_background_selection = Rc::new(std::cell::RefCell::new(overview_background));
@@ -5155,10 +5097,10 @@ fn parse_command_response(response: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ACCENT_CHOICES, APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS,
-        ClockFormat, FOCUS_CHOICES, FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES,
-        PreferenceCommand, RunningWindow, SETTINGS_NAVIGATION, THEME_CHOICES,
-        appearance_from_label, application_notification_command, begin_file_open, bounded_utf8,
+        APPEARANCE_CHOICES, APPLICATION_SCALE_LABELS, APPLICATION_SCALE_STEPS, ClockFormat,
+        FOCUS_CHOICES, FileClipboardOperation, LAYOUT_CHOICES, PLACEMENT_CHOICES,
+        PreferenceCommand, RunningWindow, SETTINGS_NAVIGATION, appearance_from_label,
+        application_notification_command, begin_file_open, bounded_utf8,
         clock_format_from_preferences, completion_directory, decode_hex_bytes, decode_hex_preview,
         ellipsize_clipboard_preview, file_drag_uri_list, file_operation_error_notification,
         finish_file_open, format_bytes, format_rail_time, image_kind,
@@ -5362,14 +5304,6 @@ mod tests {
             "v1 appearance light\n"
         );
         assert_eq!(
-            PreferenceCommand::Theme("aurora").encode(),
-            "v1 theme aurora\n"
-        );
-        assert_eq!(
-            PreferenceCommand::Accent("teal").encode(),
-            "v1 accent teal\n"
-        );
-        assert_eq!(
             PreferenceCommand::ScrollSpeed("slow").encode(),
             "v1 scroll-speed slow\n"
         );
@@ -5419,8 +5353,6 @@ mod tests {
     #[test]
     fn binary_preference_defaults_share_the_right_hand_position() {
         assert_eq!(APPEARANCE_CHOICES[1], ("Dark", "dark"));
-        assert_eq!(THEME_CHOICES[0], ("Horizon", "horizon"));
-        assert_eq!(ACCENT_CHOICES[0], ("Amber", "amber"));
         assert_eq!(LAYOUT_CHOICES[1], ("Floating", "floating"));
         assert_eq!(FOCUS_CHOICES[1], ("Pointer", "pointer"));
         assert_eq!(PLACEMENT_CHOICES[1], ("Efficient", "efficient"));
@@ -5749,7 +5681,7 @@ mod tests {
             ui::STATUS_CONTRACT,
             ui::StatusContract {
                 target: 28,
-                icon_size: 12,
+                icon_size: 20,
                 spacing: 2,
                 has_backdrop: false,
                 autohide: false,

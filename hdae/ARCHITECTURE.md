@@ -93,14 +93,14 @@ socket paths rather than large ordinary D-Bus messages. D-Bus is reserved for
 versioned control operations.
 
 Workspace appearance uses one semantic palette path. Each persisted Workspace
-background supplies a bounded color sample (catalog metadata for bundled
-artwork, bounded analysis for managed imports), which is converted into dark
+background supplies a bounded color sample from the actual bundled or imported
+image pixels, which is converted into dark
 canvas, rail, surface, accent, and focus tokens with a neutral fallback. The
 compositor, Shell, generated GTK themes, dialogs, titlebars, borders, and panels
-consume those same tokens. Each Workspace owns its theme, accent and application
-appearance. Background tint supplies the default palette until an explicit
-Workspace theme or accent is chosen. Legacy session values remain migration
-defaults and the Overview palette. Workspace changes do not write session-wide
+consume those same tokens. Each Workspace owns its background and application
+appearance. Its background always determines the palette and accent. Old
+Workspace theme/accent overrides are ignored and removed on save. Legacy session
+appearance remains a migration default; legacy theme/accent serve Overview only. Workspace changes do not write session-wide
 appearance GSettings; launch requests and generated GTK themes carry the scoped
 choice. Existing applications may require reopening to adopt a changed theme. Login and Overview share Ember Reach only as a fresh-install
 default; their persisted selections remain independent. Bright bundled artwork

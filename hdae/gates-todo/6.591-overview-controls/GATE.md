@@ -252,3 +252,21 @@ Continue on the open settings polish branch; no merge authorized.
 - Remaining: owner signs in and reviews pointer motion, rail bottom alignment,
   full-size dimming and screensaver smoothness. Gate remains open; no Git push
   or merge performed for this follow-up.
+
+## Hardware appearance follow-up
+Owner requests restoring a larger rail and bright theme-colored application
+borders. Confirmed always following the Workspace background and removing Theme
+and Accent overrides. Same branch and hardware review boundary.
+- Restore original 72 logical pixel rail (from 52), status icons 20 (from 12).
+- Inactive borders use accent at 210/255 opacity, focused borders remain full.
+- Remove Workspace Theme/Accent controls, commands and persisted overrides.
+  Preserve dark/light application mode and global legacy Overview choices.
+- Sample the actual bundled/imported wallpaper pixels through the existing
+  bounded sampler; dark and light palettes ignore old manual colors.
+- Verify migration, sampled artwork, palette independence, rail sizing and
+  border color, then build/redeploy to hardware for owner visual acceptance.
+- Validation: tokens 31 passed; Shell 50 passed/1 ignored; strict Clippy
+  passed for both. Rocky compositor 212 passed/4 ignored; the only failure
+  was the old floating-window expected position for a 52-pixel rail. Updated
+  expected centers/available width for 72 pixels; that regression now passes.
+  Compositor strict Clippy passed. Formatting and diff checks clean.

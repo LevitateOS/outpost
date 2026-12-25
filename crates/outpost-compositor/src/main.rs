@@ -687,8 +687,6 @@ struct Preferences {
     accent: outpost_tokens::Accent,
     workspace_backgrounds: Vec<String>,
     workspace_appearances: Vec<Option<AppearanceMode>>,
-    workspace_themes: Vec<Option<outpost_tokens::Theme>>,
-    workspace_accents: Vec<Option<outpost_tokens::Accent>>,
     overview_background: String,
     application_scale_percent: u16,
     reduced_motion: bool,
@@ -726,8 +724,6 @@ impl Default for Preferences {
             accent: outpost_tokens::Accent::Amber,
             workspace_backgrounds: vec!["default".to_owned()],
             workspace_appearances: vec![None],
-            workspace_themes: vec![None],
-            workspace_accents: vec![None],
             overview_background: "ember-reach".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
@@ -854,38 +850,18 @@ impl Preferences {
             .flatten()
             .unwrap_or(self.appearance)
     }
-    fn theme_for(&self, workspace: usize) -> outpost_tokens::Theme {
-        self.workspace_themes
-            .get(workspace)
-            .copied()
-            .flatten()
-            .unwrap_or(self.theme)
+    fn theme_for(&self, _workspace: usize) -> outpost_tokens::Theme {
+        outpost_tokens::Theme::default()
     }
-    fn accent_for(&self, workspace: usize) -> outpost_tokens::Accent {
-        self.workspace_accents
-            .get(workspace)
-            .copied()
-            .flatten()
-            .unwrap_or(self.accent)
+    fn accent_for(&self, _workspace: usize) -> outpost_tokens::Accent {
+        outpost_tokens::Accent::default()
     }
     fn palette_tint(
         &self,
-        workspace: usize,
+        _workspace: usize,
         tint: outpost_tokens::WorkspaceTint,
     ) -> Option<outpost_tokens::WorkspaceTint> {
-        if self
-            .workspace_themes
-            .get(workspace)
-            .is_some_and(Option::is_some)
-            || self
-                .workspace_accents
-                .get(workspace)
-                .is_some_and(Option::is_some)
-        {
-            None
-        } else {
-            Some(tint)
-        }
+        Some(tint)
     }
 
     fn fresh(entropy: u64) -> Self {
@@ -1099,35 +1075,12 @@ impl Preferences {
                 .join(",")
         ));
         for index in 0..self.layouts.len() {
-            for (field, value) in [
-                (
-                    "appearance",
-                    self.workspace_appearances
-                        .get(index)
-                        .copied()
-                        .flatten()
-                        .map(|v| v.label()),
-                ),
-                (
-                    "theme",
-                    self.workspace_themes
-                        .get(index)
-                        .copied()
-                        .flatten()
-                        .map(|v| v.id()),
-                ),
-                (
-                    "accent",
-                    self.workspace_accents
-                        .get(index)
-                        .copied()
-                        .flatten()
-                        .map(|v| v.id()),
-                ),
-            ] {
-                if let Some(value) = value {
-                    contents.push_str(&format!("workspace.{}.{field}={value}\n", index + 1));
-                }
+            if let Some(mode) = self.workspace_appearances.get(index).copied().flatten() {
+                contents.push_str(&format!(
+                    "workspace.{}.appearance={}\n",
+                    index + 1,
+                    mode.label()
+                ));
             }
             contents.push_str(&format!(
                 "workspace.{}.active={}\nworkspace.{}.name={}\nworkspace.{}.background={}\nworkspace.{}.layout={}\nworkspace.{}.focus={}\nworkspace.{}.placement={}\nworkspace.{}.profile={}\nworkspace.{}.root={}\nworkspace.{}.network={}\n",
@@ -1190,8 +1143,6 @@ impl Preferences {
             .unwrap_or_else(|| "default".to_owned());
         self.workspace_backgrounds.resize(count, fallback);
         self.workspace_appearances.resize(count, None);
-        self.workspace_themes.resize(count, None);
-        self.workspace_accents.resize(count, None);
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         while self.workspace_names.len() < count {
@@ -1220,8 +1171,6 @@ impl Preferences {
             .unwrap_or_else(|| "default".to_owned());
         self.workspace_backgrounds.resize(count, fallback);
         self.workspace_appearances.resize(count, None);
-        self.workspace_themes.resize(count, None);
-        self.workspace_accents.resize(count, None);
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         self.workspace_names.truncate(count);
@@ -1261,8 +1210,6 @@ impl Preferences {
         self.ensure_workspace_count(index + 1);
         match field {
             "appearance" => self.workspace_appearances[index] = AppearanceMode::parse(value),
-            "theme" => self.workspace_themes[index] = outpost_tokens::Theme::parse(value),
-            "accent" => self.workspace_accents[index] = outpost_tokens::Accent::parse(value),
             "active" => match value {
                 "enabled" => self.active_workspaces[index] = true,
                 "disabled" => self.active_workspaces[index] = false,
@@ -2040,7 +1987,7 @@ fn window_border_color(focused: bool, palette: outpost_tokens::Palette) -> outpo
     if focused {
         palette.focus
     } else {
-        outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 72)
+        outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 210)
     }
 }
 
@@ -6581,20 +6528,8 @@ impl State {
                 self.preferences.workspace_appearances[workspace] = Some(mode);
                 self.apply_workspace_appearance(workspace)
             }
-            ["v1", "theme", theme] => {
-                let workspace = requesting_workspace.ok_or("Theme changes require a Workspace.")?;
-                let theme =
-                    outpost_tokens::Theme::parse(theme).ok_or("That theme is unavailable.")?;
-                self.preferences.workspace_themes[workspace] = Some(theme);
-                self.apply_workspace_appearance(workspace)
-            }
-            ["v1", "accent", accent] => {
-                let workspace =
-                    requesting_workspace.ok_or("Accent changes require a Workspace.")?;
-                let accent =
-                    outpost_tokens::Accent::parse(accent).ok_or("That accent is unavailable.")?;
-                self.preferences.workspace_accents[workspace] = Some(accent);
-                self.apply_workspace_appearance(workspace)
+            ["v1", "theme" | "accent", _] => {
+                Err("Workspace colors follow the background automatically.".to_owned())
             }
             ["v1", "workspace-background", background] => {
                 let workspace = requesting_workspace.ok_or_else(|| {
@@ -12356,22 +12291,11 @@ fn sample_surface_tint(
 
 fn workspace_tint(selection: &str) -> outpost_tokens::WorkspaceTint {
     const FALLBACK: outpost_tokens::WorkspaceTint = outpost_tokens::WorkspaceTint(27, 91, 83);
-    if let Some(background) = outpost_tokens::background(selection) {
-        return background.tint;
-    }
-    if let Some(name) = selection.strip_prefix("imported:")
-        && outpost_tokens::valid_imported_background_name(name)
-    {
-        for path in [
-            outpost_tokens::background_cache_dir().join(name),
-            outpost_tokens::background_library_dir().join(name),
-        ] {
-            if let Ok(mut file) = File::open(path)
-                && let Ok(mut surface) = cairo::ImageSurface::create_from_png(&mut file)
-            {
-                return sample_surface_tint(&mut surface, FALLBACK);
-            }
-        }
+    if let Ok(mut surface) = load_background_surface(
+        selection,
+        include_bytes!("../../../design/backgrounds/workspace-wallpaper.png"),
+    ) {
+        return sample_surface_tint(&mut surface, FALLBACK);
     }
     FALLBACK
 }
@@ -16513,7 +16437,7 @@ mod tests {
         assert_eq!(window_border_color(true, palette), palette.focus);
         assert_eq!(
             window_border_color(false, palette),
-            outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 72)
+            outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 210)
         );
         assert_ne!(
             window_border_color(true, palette),
@@ -17088,6 +17012,25 @@ mod tests {
         assert_eq!(
             overview_power_action(size, (640.0, 541.0).into(), 0x110),
             Some(OverviewPowerAction::Close)
+        );
+    }
+
+    #[test]
+    fn bundled_workspace_tint_comes_from_actual_artwork() {
+        for selection in ["frostline-station", "ember-reach", "default"] {
+            let mut image = load_background_surface(
+                selection,
+                include_bytes!("../../../design/backgrounds/workspace-wallpaper.png"),
+            )
+            .unwrap();
+            assert_eq!(
+                workspace_tint(selection),
+                sample_surface_tint(&mut image, outpost_tokens::WorkspaceTint(27, 91, 83))
+            );
+        }
+        assert_ne!(
+            workspace_tint("frostline-station"),
+            workspace_tint("ember-reach")
         );
     }
 
@@ -17692,23 +17635,30 @@ mod tests {
     #[test]
     fn workspace_appearance_migrates_legacy_defaults_without_cross_workspace_changes() {
         let mut preferences = Preferences::parse(
-            "workspace-count=2\ntheme=aurora\nappearance=light\naccent=teal\nworkspace.1.appearance=dark\nworkspace.1.theme=horizon\n",
+            "workspace-count=2\ntheme=aurora\nappearance=light\naccent=teal\nworkspace.1.appearance=dark\nworkspace.1.theme=horizon\nworkspace.1.accent=rose\n",
         );
         assert_eq!(preferences.appearance_for(0), AppearanceMode::Dark);
         assert_eq!(preferences.appearance_for(1), AppearanceMode::Light);
-        assert_eq!(preferences.theme_for(0), outpost_tokens::Theme::Horizon);
-        assert_eq!(preferences.theme_for(1), outpost_tokens::Theme::Aurora);
-        preferences.workspace_accents[0] = Some(outpost_tokens::Accent::Amber);
-        assert_eq!(preferences.accent_for(1), outpost_tokens::Accent::Teal);
-        let restored = Preferences::parse(&preferences.serialize());
+        let tint = outpost_tokens::WorkspaceTint(34, 85, 121);
+        for workspace in 0..2 {
+            assert_eq!(preferences.palette_tint(workspace, tint), Some(tint));
+            assert_eq!(
+                preferences.theme_for(workspace),
+                outpost_tokens::Theme::default()
+            );
+            assert_eq!(
+                preferences.accent_for(workspace),
+                outpost_tokens::Accent::default()
+            );
+        }
+        let serialized = preferences.serialize();
+        assert!(!serialized.contains("workspace.1.theme="));
+        assert!(!serialized.contains("workspace.1.accent="));
+        let restored = Preferences::parse(&serialized);
         assert_eq!(restored.appearance_for(0), AppearanceMode::Dark);
         assert_eq!(restored.appearance_for(1), AppearanceMode::Light);
-        assert_eq!(restored.accent_for(0), outpost_tokens::Accent::Amber);
-        assert_eq!(restored.accent_for(1), outpost_tokens::Accent::Teal);
-        assert_eq!(restored.workspace_themes[1], None);
         preferences.ensure_workspace_count(3);
-        assert_eq!(preferences.appearance_for(2), AppearanceMode::Light);
-        assert_eq!(preferences.theme_for(2), outpost_tokens::Theme::Aurora);
+        assert_eq!(preferences.palette_tint(2, tint), Some(tint));
     }
 
     #[test]
@@ -17718,8 +17668,6 @@ mod tests {
             theme: outpost_tokens::Theme::Aurora,
             accent: outpost_tokens::Accent::Teal,
             workspace_appearances: vec![None; 3],
-            workspace_themes: vec![None; 3],
-            workspace_accents: vec![None; 3],
             workspace_backgrounds: vec![
                 "aurora-fold".to_owned(),
                 "ember-reach".to_owned(),
@@ -19778,10 +19726,10 @@ mod tests {
             1280 - outpost_tokens::RAIL_WIDTH,
             800,
         );
-        assert_eq!(outpost_tokens::RAIL_WIDTH, 52);
+        assert_eq!(outpost_tokens::RAIL_WIDTH, 72);
         assert_eq!(
             default_floating_rect(work_area),
-            CoreRect::new(210, 100, 912, 600)
+            CoreRect::new(220, 100, 912, 600)
         );
         assert_eq!(
             default_floating_rect(CoreRect::new(
@@ -19790,7 +19738,7 @@ mod tests {
                 2194 - outpost_tokens::RAIL_WIDTH,
                 1234,
             )),
-            CoreRect::new(667, 317, 912, 600)
+            CoreRect::new(677, 317, 912, 600)
         );
         assert_eq!(
             default_floating_rect(CoreRect::new(
@@ -19799,7 +19747,7 @@ mod tests {
                 800 - outpost_tokens::RAIL_WIDTH,
                 480,
             )),
-            CoreRect::new(84, 32, 684, 416)
+            CoreRect::new(104, 32, 664, 416)
         );
     }
 

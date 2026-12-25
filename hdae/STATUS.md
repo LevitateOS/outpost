@@ -1,5 +1,12 @@
 # Current checkpoint
 
+## Hardware appearance follow-up
+- Owner requests original larger rail and bright application borders; confirms
+  background-only Workspace colors with Theme/Accent removed. Gate 6.591,
+  fix/login-settings-polish; implementation and tests in progress.
+- Next: validate migration/layout/palette, package and redeploy for review.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload required.
+
 ## First hardware follow-up
 - Owner requests four layout/motion fixes and redeployment to gmk@192.168.0.151.
 - Active gate 6.591, branch fix/login-settings-polish. Layout scaling, cached-RAM
