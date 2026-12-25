@@ -135,7 +135,10 @@ retain the last opaque frame or a compositor-owned opaque cover. No automatic
 restart loop runs after failure; closing the preview/session view resets it.
 The child has a 2 GiB address-space limit and no inherited compositor device or
 authentication descriptors. Close Earth views use at most four row workers
-within that child, sharing immutable textures; no GPU dependency is introduced.
+within that child, sharing immutable textures. Large landscape and Gravity frames
+use at most eight clipped row workers in the same renderer, retaining native
+resolution. Scene changes release their artwork caches; allocator arenas stay
+bounded under the existing address-space limit. No GPU dependency is introduced.
 
 Session-wide controls, including input, audio, host networking, display scaling,
 clock, power, notifications, accessibility, screensaver selection and lock timing,

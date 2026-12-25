@@ -2,11 +2,12 @@
 
 ## First hardware follow-up
 - Owner requests four layout/motion fixes and redeployment to gmk@192.168.0.151.
-- Active gate 6.591, branch fix/login-settings-polish. Layout scaling and
-  Pixman scanout-memory fixes implemented; Linux tests running.
-- SSH restored; baseline recorded. Rocky 210 pass/4 ignored; Shell 50 pass/1
-  ignored, strict Clippy passed. Hardware redeploy and validation next.
-- Next: complete checks, package, restore SSH access and redeploy for review.
+- Active gate 6.591, branch fix/login-settings-polish. Layout scaling, cached-RAM
+  scanout, prepared Overview wallpaper and bounded parallel scene rows fixed.
+- SSH restored. Compositor 212 pass/4 ignored, Shell 50 pass/1 ignored; strict
+  Clippy passed. Hardware scene benchmark improved landscapes from 70-125 ms
+  to 16-23 ms at native 2880x1800; Gravity 12 ms, Solar 15 ms.
+- Next: final worker checks, build RPM, deploy and restart OLM for owner review.
 - Active skill .agents/skills/hdae-development/SKILL.md; reload required.
 
 ## PR delivery

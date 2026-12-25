@@ -222,3 +222,14 @@ Continue on the open settings polish branch; no merge authorized.
   Cache only that immutable prepared artwork; live Workspace buffers remain
   authoritative. Full suite 210 passed/4 ignored; added wallpaper-cache
   regression passed separately, strict Clippy passed.
+
+- Native-resolution renderer benchmark on hardware (2880x1800, 14 warmed
+  frames per scene): original landscapes 70-125 ms and Gravity 31 ms.
+  Clipped parallel rows now produce landscapes 16/23/21/19 ms, Gravity 12 ms,
+  Solar 15 ms. Same pixels within two channel levels in regression coverage.
+- Worker pool releases scene caches on scene changes. Initial stress exposed
+  allocator arena reservations exhausting the unchanged 2 GiB limit; bounding
+  glibc arenas to two passed all six scenes plus repeated Grid/Solar switches.
+- Full Rocky compositor suite 212 passed/4 ignored, strict Clippy passed; final
+  tile lifecycle/Gravity parity test and strict Clippy passed again. Native
+  deployment and interactive acceptance remain pending.

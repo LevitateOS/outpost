@@ -11348,33 +11348,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if env::args().nth(1).as_deref() == Some("--screensaver-renderer") {
-        return screensaver_worker::run(|request| {
-            let mut surface = cairo::ImageSurface::create(
-                cairo::Format::ARgb32,
-                request.width as i32,
-                request.height as i32,
-            )
-            .map_err(|e| io::Error::other(e.to_string()))?;
-            {
-                let context =
-                    cairo::Context::new(&surface).map_err(|e| io::Error::other(e.to_string()))?;
-                draw_screensaver_scene(
-                    &context,
-                    CoreRect::new(0, 0, request.width as i32, request.height as i32),
-                    ScreensaverKind::ALL[request.kind as usize],
-                    Duration::from_millis(request.millis),
-                    request.reduced,
-                )
-                .map_err(|e| io::Error::other(e.to_string()))?;
-            }
-            surface.flush();
-            let data = surface
-                .data()
-                .map_err(|e| io::Error::other(e.to_string()))?;
-            Ok(data.to_vec())
-        })
-        .map_err(Into::into);
+        let mut renderer = ScreensaverTileRenderer::default();
+        return screensaver_worker::run(|request| renderer.render(request)).map_err(Into::into);
     }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -12627,6 +12604,116 @@ fn create_session_transition_overlay(
             (physical_size.w, physical_size.h).into(),
         )]),
     ))
+}
+
+fn render_screensaver_rows(
+    request: screensaver_worker::Request,
+    first_row: u32,
+    rows: u32,
+) -> io::Result<Vec<u8>> {
+    let render = || -> Result<Vec<u8>, cairo::Error> {
+        let mut surface =
+            cairo::ImageSurface::create(cairo::Format::ARgb32, request.width as i32, rows as i32)?;
+        {
+            let context = cairo::Context::new(&surface)?;
+            context.translate(0.0, -f64::from(first_row));
+            draw_screensaver_scene(
+                &context,
+                CoreRect::new(0, 0, request.width as i32, request.height as i32),
+                ScreensaverKind::ALL[request.kind as usize],
+                Duration::from_millis(request.millis),
+                request.reduced,
+            )?;
+        }
+        surface.flush();
+        let data = surface.data().map_err(|_| cairo::Error::ReadError)?;
+        Ok(data.to_vec())
+    };
+    render().map_err(|error| io::Error::other(error.to_string()))
+}
+
+type ScreensaverTileJob = (screensaver_worker::Request, u32, u32);
+struct ScreensaverTileWorker {
+    jobs: std::sync::mpsc::Sender<ScreensaverTileJob>,
+    frames: std::sync::mpsc::Receiver<io::Result<Vec<u8>>>,
+    thread: std::thread::JoinHandle<()>,
+}
+#[derive(Default)]
+struct ScreensaverTileRenderer {
+    workers: Vec<ScreensaverTileWorker>,
+    kind: Option<u32>,
+}
+impl ScreensaverTileRenderer {
+    fn start(&mut self, count: usize) -> io::Result<()> {
+        for index in 0..count.clamp(1, 8) {
+            let (jobs, incoming) = std::sync::mpsc::channel::<ScreensaverTileJob>();
+            let (finished, frames) = std::sync::mpsc::channel();
+            let thread = std::thread::Builder::new()
+                .name(format!("scene-tile-{index}"))
+                .spawn(move || {
+                    while let Ok((request, first, rows)) = incoming.recv() {
+                        if finished
+                            .send(render_screensaver_rows(request, first, rows))
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                })?;
+            self.workers.push(ScreensaverTileWorker {
+                jobs,
+                frames,
+                thread,
+            });
+        }
+        Ok(())
+    }
+
+    fn render(&mut self, request: screensaver_worker::Request) -> io::Result<Vec<u8>> {
+        // Release per-thread artwork before changing scenes, keeping the child
+        // inside its existing memory limit even after previewing every scene.
+        if self.kind.is_some_and(|kind| kind != request.kind) {
+            for worker in self.workers.drain(..) {
+                drop(worker.jobs);
+                let _ = worker.thread.join();
+            }
+        }
+        self.kind = Some(request.kind);
+        let scenic = matches!(
+            ScreensaverKind::ALL[request.kind as usize],
+            ScreensaverKind::OutpostDrift
+                | ScreensaverKind::OutpostTide
+                | ScreensaverKind::OutpostAurora
+                | ScreensaverKind::OutpostRelay
+                | ScreensaverKind::EmberField
+        );
+        // Solar Journey already parallelizes expensive planet shading. Small
+        // thumbnails and reduced-motion stills do not need a tile worker pool.
+        if !scenic || request.width * request.height < 1_000_000 || request.reduced {
+            return render_screensaver_rows(request, 0, request.height);
+        }
+        if self.workers.is_empty() {
+            self.start(std::thread::available_parallelism().map_or(1, |count| count.get()))?;
+        }
+        let count = self.workers.len() as u32;
+        for (index, worker) in self.workers.iter().enumerate() {
+            let first = request.height * index as u32 / count;
+            let last = request.height * (index as u32 + 1) / count;
+            worker
+                .jobs
+                .send((request, first, last - first))
+                .map_err(|_| io::Error::other("scene tile worker exited"))?;
+        }
+        let mut pixels = Vec::with_capacity(request.width as usize * request.height as usize * 4);
+        for worker in &self.workers {
+            let tile = worker
+                .frames
+                .recv()
+                .map_err(|_| io::Error::other("scene tile unavailable"))??;
+            pixels.extend_from_slice(&tile);
+        }
+        Ok(pixels)
+    }
 }
 
 fn screensaver_pixels(
@@ -16432,6 +16519,34 @@ mod tests {
             window_border_color(true, palette),
             outpost_tokens::FOCUS_BORDER
         );
+    }
+
+    #[test]
+    fn parallel_scenic_tiles_match_the_single_frame_renderer() {
+        let mut tiled = ScreensaverTileRenderer::default();
+        tiled.start(3).unwrap();
+        for kind in 0..5 {
+            let request = screensaver_worker::Request {
+                width: 1280,
+                height: 801,
+                kind,
+                millis: 12345,
+                reduced: false,
+            };
+            let expected = render_screensaver_rows(request, 0, request.height).unwrap();
+            let actual = tiled.render(request).unwrap();
+            assert_eq!(actual.len(), expected.len());
+            let worst = actual
+                .iter()
+                .zip(&expected)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(
+                worst <= 2,
+                "scene {kind} tile seam or rendering mismatch: {worst}"
+            );
+        }
     }
 
     #[test]

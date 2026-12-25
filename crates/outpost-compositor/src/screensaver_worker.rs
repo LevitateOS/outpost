@@ -148,6 +148,8 @@ impl Worker {
             .env_clear()
             .env("LANG", "C.UTF-8")
             .env("HOME", "/nonexistent")
+            // Bound glibc arena reservations when the renderer uses row workers.
+            .env("MALLOC_ARENA_MAX", "2")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
