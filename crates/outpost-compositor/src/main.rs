@@ -2727,6 +2727,7 @@ struct OverviewWorkspaceSummary {
     workspace: usize,
     title: String,
     editing_title: bool,
+    title_selection: Option<(usize, usize)>,
     profile: WorkspaceProfile,
     root_access: RootAccess,
     network_access: NetworkAccess,
@@ -3033,6 +3034,122 @@ struct WorkspaceCloseConfirmation {
 struct WorkspaceTitleEdit {
     workspace: usize,
     input: String,
+    caret: usize,
+    anchor: usize,
+    dragging: bool,
+}
+
+impl WorkspaceTitleEdit {
+    fn selection(&self) -> std::ops::Range<usize> {
+        self.anchor.min(self.caret)..self.anchor.max(self.caret)
+    }
+    fn move_to(&mut self, caret: usize, extend: bool) {
+        self.caret = caret;
+        if !extend {
+            self.anchor = caret;
+        }
+    }
+    fn key(&mut self, key: u32, text: Option<char>, ctrl: bool, shift: bool) {
+        let previous = self.input[..self.caret]
+            .char_indices()
+            .last()
+            .map_or(0, |(i, _)| i);
+        let next = self.input[self.caret..]
+            .chars()
+            .next()
+            .map_or(self.caret, |ch| self.caret + ch.len_utf8());
+        let selection = self.selection();
+        match key {
+            keysyms::KEY_a | keysyms::KEY_A if ctrl => {
+                self.anchor = 0;
+                self.caret = self.input.len();
+            }
+            keysyms::KEY_Left => self.move_to(
+                if !shift && !selection.is_empty() {
+                    selection.start
+                } else {
+                    previous
+                },
+                shift,
+            ),
+            keysyms::KEY_Right => self.move_to(
+                if !shift && !selection.is_empty() {
+                    selection.end
+                } else {
+                    next
+                },
+                shift,
+            ),
+            keysyms::KEY_Home => self.move_to(0, shift),
+            keysyms::KEY_End => self.move_to(self.input.len(), shift),
+            keysyms::KEY_BackSpace | keysyms::KEY_Delete => {
+                let range = if !selection.is_empty() {
+                    selection
+                } else if key == keysyms::KEY_BackSpace {
+                    previous..self.caret
+                } else {
+                    self.caret..next
+                };
+                self.input.replace_range(range.clone(), "");
+                self.move_to(range.start, false);
+            }
+            _ if !ctrl => {
+                if let Some(ch) = text.filter(|ch| !ch.is_control()) {
+                    let mut value = self.input.clone();
+                    value.replace_range(selection.clone(), &ch.to_string());
+                    if value.chars().count() <= MAX_WORKSPACE_TITLE_CHARS
+                        && value.len() <= MAX_WORKSPACE_TITLE_BYTES
+                    {
+                        self.input = value;
+                        self.move_to(selection.start + ch.len_utf8(), false);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn shell_retry_due(deadline: Option<Instant>, now: Instant) -> bool {
+    deadline.is_none_or(|deadline| now >= deadline)
+}
+
+fn title_font(context: &cairo::Context) {
+    context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+    context.set_font_size(14.0);
+}
+
+fn title_scroll(context: &cairo::Context, text: &str, caret: usize, width: i32) -> f64 {
+    (context
+        .text_extents(&text[..caret])
+        .map_or(0.0, |e| e.x_advance())
+        - f64::from(width - 28))
+    .max(0.0)
+}
+
+fn title_position_at(text: &str, caret: usize, width: i32, x: f64) -> usize {
+    let Ok(surface) = cairo::ImageSurface::create(cairo::Format::ARgb32, 1, 1) else {
+        return caret;
+    };
+    let Ok(context) = cairo::Context::new(&surface) else {
+        return caret;
+    };
+    title_font(&context);
+    let target = x - 12.0 + title_scroll(&context, text, caret, width);
+    text.char_indices()
+        .map(|(i, _)| i)
+        .chain(std::iter::once(text.len()))
+        .min_by(|a, b| {
+            let distance = |i| {
+                (context
+                    .text_extents(&text[..i])
+                    .map_or(0.0, |e| e.x_advance())
+                    - target)
+                    .abs()
+            };
+            distance(*a).total_cmp(&distance(*b))
+        })
+        .unwrap_or(0)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3876,6 +3993,8 @@ struct State {
     workspace_supervisors: Vec<Option<WorkspaceSupervisor>>,
     workspace_runtime_policies: Vec<Option<SealedWorkspacePolicy>>,
     workspace_shells: Vec<Option<std::process::Child>>,
+    next_shell_check: Instant,
+    shell_retry_after: HashMap<usize, Instant>,
     preferences: Preferences,
     preferences_path: PathBuf,
     machine_policy: MachinePolicy,
@@ -4155,10 +4274,7 @@ impl State {
                 match child.try_wait() {
                     Ok(None) if child.id() == pid => Some(workspace),
                     Ok(None) => None,
-                    Ok(Some(_)) | Err(_) => {
-                        *shell = None;
-                        None
-                    }
+                    Ok(Some(_)) | Err(_) => None,
                 }
             })
     }
@@ -4392,6 +4508,11 @@ impl State {
                 .workspace_title_edit
                 .as_ref()
                 .is_some_and(|edit| edit.workspace == workspace),
+            title_selection: self
+                .workspace_title_edit
+                .as_ref()
+                .filter(|edit| edit.workspace == workspace)
+                .map(|edit| (edit.caret, edit.anchor)),
             profile: self.preferences.workspace_profiles[workspace],
             root_access: self.preferences.workspace_root_access[workspace],
             network_access: self.preferences.workspace_network_access[workspace],
@@ -4402,6 +4523,9 @@ impl State {
         self.workspace_title_edit = Some(WorkspaceTitleEdit {
             workspace,
             input: self.preferences.workspace_names[workspace].clone(),
+            caret: self.preferences.workspace_names[workspace].len(),
+            anchor: 0,
+            dragging: false,
         });
         self.overview_hover_animation = None;
         self.output_dirty = true;
@@ -4653,6 +4777,64 @@ impl State {
         );
         self.output_dirty = true;
         self.full_output_damage = true;
+    }
+
+    fn recover_workspace_shells(&mut self, now: Instant) {
+        if self.greeter_mode || self.session_lock.is_some() || now < self.next_shell_check {
+            return;
+        }
+        self.next_shell_check = now + Duration::from_secs(1);
+        for workspace in 0..self.workspace_shells.len() {
+            if !self.workspace_active[workspace] {
+                continue;
+            }
+            if let Some(child) = self.workspace_shells[workspace].as_mut() {
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        tracing::warn!(workspace = workspace + 1, %status, "Workspace Shell exited; restoring rail");
+                        self.workspace_shells[workspace] = None;
+                    }
+                    Ok(None) => continue,
+                    Err(error) => {
+                        tracing::warn!(
+                            workspace = workspace + 1,
+                            ?error,
+                            "could not inspect Workspace Shell"
+                        );
+                        continue;
+                    }
+                }
+            }
+            if !shell_retry_due(self.shell_retry_after.get(&workspace).copied(), now) {
+                continue;
+            }
+            self.shell_retry_after
+                .insert(workspace, now + Duration::from_secs(3));
+            match spawn_workspace_shell(
+                workspace + 1,
+                &self.wayland_display,
+                &self.preferences,
+                self.effective_screensaver_settings(),
+                &self.machine_policy,
+                self.legacy_lock_idle_seconds,
+            ) {
+                Ok(child) => {
+                    tracing::info!(
+                        workspace = workspace + 1,
+                        pid = child.id(),
+                        "restored Workspace Shell"
+                    );
+                    self.workspace_shells[workspace] = Some(child);
+                    self.damage_workspace(workspace, true);
+                    self.full_output_damage = true;
+                }
+                Err(error) => tracing::error!(
+                    workspace = workspace + 1,
+                    ?error,
+                    "could not restore Workspace Shell; retrying"
+                ),
+            }
+        }
     }
 
     fn restart_workspace_shells_for_policy(&mut self) {
@@ -7606,6 +7788,25 @@ impl State {
     }
 
     fn update_overview_hover(&mut self) {
+        if let Some(edit) = self.workspace_title_edit.as_mut() {
+            if edit.dragging
+                && let Some((viewport, _)) =
+                    overview_layout(self.output.size, &self.workspace_active)
+                        .into_iter()
+                        .find(|(_, index)| *index == edit.workspace)
+            {
+                let rect = overview_title_editor_rect(viewport);
+                edit.caret = title_position_at(
+                    &edit.input,
+                    edit.caret,
+                    rect.width,
+                    self.pointer_location.x - f64::from(rect.x),
+                );
+                self.output_dirty = true;
+                self.full_output_damage = true;
+            }
+            return;
+        }
         if self.native_settings_visible() {
             self.set_overview_hovered(None);
             return;
@@ -8584,11 +8785,13 @@ impl State {
                                     || modified.raw() == keysyms::KEY_Tab
                                 {
                                     state.finish_workspace_title_edit(true);
-                                } else if edit_workspace_title_input(
-                                    &mut edit.input,
-                                    modified.raw(),
-                                    modified.key_char(),
-                                ) {
+                                } else {
+                                    edit.key(
+                                        modified.raw(),
+                                        modified.key_char(),
+                                        modifiers.ctrl,
+                                        modifiers.shift,
+                                    );
                                     state.output_dirty = true;
                                     state.full_output_damage = true;
                                 }
@@ -8831,6 +9034,37 @@ impl State {
                         self.full_output_damage = true;
                     }
                     return;
+                }
+                if event.button_code() == 0x110 && self.workspace_title_edit.is_some() {
+                    let edit = self.workspace_title_edit.as_mut().unwrap();
+                    if event.state() == ButtonState::Released {
+                        edit.dragging = false;
+                        self.overview_click_intercepted = false;
+                        return;
+                    }
+                    let rect = overview_layout(self.output.size, &self.workspace_active)
+                        .into_iter()
+                        .find(|(_, index)| *index == edit.workspace)
+                        .map(|(viewport, _)| overview_title_editor_rect(viewport));
+                    if let Some(rect) = rect
+                        && rect.contains(CorePoint::new(
+                            self.pointer_location.x,
+                            self.pointer_location.y,
+                        ))
+                    {
+                        let caret = title_position_at(
+                            &edit.input,
+                            edit.caret,
+                            rect.width,
+                            self.pointer_location.x - f64::from(rect.x),
+                        );
+                        edit.move_to(caret, false);
+                        edit.dragging = true;
+                        self.output_dirty = true;
+                        self.full_output_damage = true;
+                        return;
+                    }
+                    self.finish_workspace_title_edit(true);
                 }
                 let serial = SERIAL_COUNTER.next_serial();
                 match event.state() {
@@ -10168,6 +10402,16 @@ fn overview_title_hit(
         })
 }
 
+fn overview_title_editor_rect(viewport: CoreRect) -> CoreRect {
+    let width = 330.min(viewport.width.saturating_sub(40));
+    CoreRect::new(
+        viewport.x + (viewport.width - width) / 2,
+        viewport.y + viewport.height / 2 - 103,
+        width,
+        38,
+    )
+}
+
 fn overview_summary_title_rect(viewport: CoreRect) -> CoreRect {
     CoreRect::new(
         viewport.x + viewport.width / 2 - 165,
@@ -11474,6 +11718,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         workspace_supervisors: (0..workspace_count).map(|_| None).collect(),
         workspace_runtime_policies: (0..workspace_count).map(|_| None).collect(),
         workspace_shells: (0..workspace_count).map(|_| None).collect(),
+        next_shell_check: Instant::now(),
+        shell_retry_after: HashMap::new(),
         preferences,
         preferences_path,
         machine_policy,
@@ -11578,6 +11824,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.advance_screensaver(Instant::now());
         state.advance_session_lock();
         state.advance_native_settings();
+        state.recover_workspace_shells(Instant::now());
         state.reload_machine_policy_if_needed(Instant::now());
         state.advance_wheel_animation();
         state.begin_pending_clipboard_capture();
@@ -14155,7 +14402,12 @@ fn create_overview_hover_overlay(
             let panel_width = f64::from(viewport.width.saturating_sub(40).min(330));
             let panel_left = center_x - panel_width / 2.0;
             let panel_right = center_x + panel_width / 2.0;
-            let first_row_y = center_y - 45.0;
+            let first_row_y = center_y
+                - if frame.summary.editing_title {
+                    25.0
+                } else {
+                    45.0
+                };
 
             context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
             context.set_source_rgba(0.98, 0.97, 0.94, opacity);
@@ -14165,15 +14417,12 @@ fn create_overview_hover_overlay(
                 center_x - extents.width() / 2.0 - extents.x_bearing(),
                 center_y - 78.0,
             );
-            context.show_text(&title)?;
+            if !frame.summary.editing_title {
+                context.show_text(&title)?;
+            }
 
             if frame.summary.editing_title {
-                let edit = CoreRect::new(
-                    (center_x - panel_width / 2.0) as i32,
-                    (center_y - 103.0) as i32,
-                    panel_width as i32,
-                    38,
-                );
+                let edit = overview_title_editor_rect(viewport);
                 rounded_rectangle(&context, edit, 7.0);
                 context.set_source_rgba(0.05, 0.07, 0.07, opacity * 0.96);
                 context.fill()?;
@@ -14181,15 +14430,42 @@ fn create_overview_hover_overlay(
                 context.set_source_rgba(0.97, 0.69, 0.28, opacity * 0.92);
                 context.set_line_width(1.4);
                 context.stroke()?;
-                context.select_font_face(
-                    "Sans",
-                    cairo::FontSlant::Normal,
-                    cairo::FontWeight::Normal,
+                context.save()?;
+                context.rectangle(
+                    f64::from(edit.x + 8),
+                    f64::from(edit.y + 3),
+                    f64::from(edit.width - 16),
+                    f64::from(edit.height - 6),
                 );
-                context.set_font_size(14.0);
+                context.clip();
+                title_font(&context);
+                let (caret, anchor) = frame
+                    .summary
+                    .title_selection
+                    .unwrap_or((title.len(), title.len()));
+                let origin =
+                    f64::from(edit.x + 12) - title_scroll(&context, &title, caret, edit.width);
+                let text_x = |index| {
+                    context
+                        .text_extents(&title[..index])
+                        .map_or(0.0, |e| e.x_advance())
+                };
+                if caret != anchor {
+                    let left = text_x(caret.min(anchor));
+                    let right = text_x(caret.max(anchor));
+                    context.rectangle(origin + left, f64::from(edit.y + 8), right - left, 23.0);
+                    context.set_source_rgba(0.65, 0.43, 0.13, opacity);
+                    context.fill()?;
+                }
                 context.set_source_rgba(0.98, 0.97, 0.94, opacity);
-                context.move_to(f64::from(edit.x + 12), f64::from(edit.y + 25));
+                context.move_to(origin, f64::from(edit.y + 25));
                 context.show_text(&title)?;
+                let x = origin + text_x(caret);
+                context.set_line_width(1.4);
+                context.move_to(x, f64::from(edit.y + 8));
+                context.line_to(x, f64::from(edit.y + 30));
+                context.stroke()?;
+                context.restore()?;
                 context.set_font_size(11.0);
                 context.set_source_rgba(0.76, 0.76, 0.73, opacity);
                 context.move_to(f64::from(edit.x), f64::from(edit.bottom() + 16));
@@ -16329,6 +16605,7 @@ mod tests {
             workspace,
             title: "Workspace 2".to_owned(),
             editing_title: false,
+            title_selection: None,
             profile: WorkspaceProfile::HostAccess,
             root_access: RootAccess::Allowed,
             network_access: NetworkAccess::Enabled,
@@ -17364,6 +17641,60 @@ mod tests {
         assert_eq!(
             removed.choose_screensaver(&restricted, 0),
             ScreensaverKind::OutpostAurora
+        );
+    }
+
+    #[test]
+    fn workspace_title_editor_selects_replaces_and_deletes_utf8_text() {
+        let mut edit = WorkspaceTitleEdit {
+            workspace: 0,
+            input: "Aé中Z".into(),
+            caret: 7,
+            anchor: 7,
+            dragging: false,
+        };
+        edit.key(keysyms::KEY_Left, None, false, true);
+        edit.key(keysyms::KEY_Left, None, false, true);
+        assert_eq!(&edit.input[edit.selection()], "中Z");
+        edit.key(keysyms::KEY_x, Some('x'), false, false);
+        assert_eq!(edit.input, "Aéx");
+        edit.key(keysyms::KEY_Home, None, false, false);
+        edit.key(keysyms::KEY_Delete, None, false, false);
+        assert_eq!(edit.input, "éx");
+        edit.key(keysyms::KEY_End, None, false, false);
+        edit.key(keysyms::KEY_BackSpace, None, false, false);
+        assert_eq!(edit.input, "é");
+        edit.key(keysyms::KEY_a, None, true, false);
+        edit.key(keysyms::KEY_q, Some('q'), false, false);
+        assert_eq!(edit.input, "q");
+        assert_eq!(edit.caret, 1);
+        assert!(edit.selection().is_empty());
+    }
+
+    #[test]
+    fn title_pointer_positions_use_shared_font_and_utf8_boundaries() {
+        let text = "Workspace é中";
+        assert_eq!(title_position_at(text, 0, 330, -20.0), 0);
+        assert_eq!(title_position_at(text, 0, 330, 500.0), text.len());
+        for x in 0..330 {
+            assert!(text.is_char_boundary(title_position_at(text, 0, 330, f64::from(x))));
+        }
+        let rect = overview_title_editor_rect(CoreRect::new(50, 60, 240, 300));
+        assert_eq!(rect.x + rect.width / 2, 170);
+    }
+
+    #[test]
+    fn shell_recovery_retries_immediately_then_respects_backoff() {
+        let now = Instant::now();
+        assert!(shell_retry_due(None, now));
+        assert!(!shell_retry_due(Some(now + Duration::from_secs(3)), now));
+        assert!(shell_retry_due(
+            Some(now + Duration::from_secs(3)),
+            now + Duration::from_secs(3)
+        ));
+        assert_eq!(
+            navigation_shortcut(ViewMode::Workspace(0), 1, keysyms::KEY_space, true, true),
+            Some(ViewMode::Overview)
         );
     }
 

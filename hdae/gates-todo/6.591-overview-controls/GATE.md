@@ -147,3 +147,22 @@ screensaver starts, not periodic switching. Same settings branch and review.
   RPM 3e5162a93b85. rpm -V clean; login manager active and greeter running after
   restart. Includes lock-screen Settings removal. Evidence:
   .cache/outpost-rpm/overview-review/random-redeploy.log. Native review pending.
+
+## Sidebar recovery and Workspace title editing
+Owner reports an absent rail after entering a Workspace and missing caret/text
+selection in Overview rename. Both repairs stay on this settings polish branch.
+- VM journal: new shell PID 442052 activated the prior compositor 433075's GTK
+  application; old compositor exited after mapping rail/empty surfaces. New
+  compositor 441992 had no shell process and no automatic shell restart.
+- Make compositor-owned GTK shell/settings instances NON_UNIQUE so a new
+  session cannot activate old session surfaces. Poll/reap and restart exited
+  active Workspace shells, at most once per three seconds; skip while locked
+  or in greeter mode. Ctrl+Shift+Space remains compositor-owned escape route.
+- Overview title editor: caret, pointer placement/drag selection, Shift+arrows,
+  Home/End, Ctrl+A, UTF-8-safe insertion/deletion, clipped horizontal scrolling.
+  Remove duplicate title beneath field and separate help from statistics.
+- Verify editing boundaries, retry delay, navigation fallback, full Rocky suite,
+  strict lint and VM redeploy. Native interaction review remains pending.
+- Fresh evidence: Rocky compositor 208 passed/4 ignored, strict all-target
+  compositor and Shell Clippy passed. Host Shell 50 passed/1 ignored. Formatting
+  and diff checks passed. Log /tmp/rail-title-check.log. Deployment next.

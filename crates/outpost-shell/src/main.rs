@@ -266,13 +266,19 @@ fn main() -> glib::ExitCode {
     if argument.as_deref() == Some("--system-settings") {
         let app = Application::builder()
             .application_id("org.resf.outpost.SystemSettings")
+            .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.connect_activate(|app| build_ui(app, 0));
         return app.run_with_args(&["outpost-shell"]);
     }
     let workspace = workspace_argument(argument.as_deref());
     let app_id = format!("org.resf.outpost.Shell.Workspace{workspace}");
-    let application = Application::builder().application_id(app_id).build();
+    // These surfaces belong to the spawning compositor, never another
+    // session's D-Bus application with the same Workspace number.
+    let application = Application::builder()
+        .application_id(app_id)
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
     application.connect_activate(move |application| build_ui(application, workspace));
     let _notification_owner = (workspace == 1).then(own_notification_service);
     application.run_with_args(&["outpost-shell"])

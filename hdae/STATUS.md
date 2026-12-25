@@ -1,5 +1,14 @@
 # Current checkpoint
 
+## Sidebar and title editor repair
+- Owner reports missing sidebar and unusable name selection. Same gate 6.591
+  and fix/login-settings-polish branch.
+- Live logs show new shell activated an older session GTK instance and exited;
+  compositor had no shell recovery. NON_UNIQUE shells/settings and bounded
+  shell restart added. Title caret/selection added in existing rendering path.
+- Next: Rocky tests/lint, signed commit and VM deployment; native review pending.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload required.
+
 ## Random screensaver settings
 - Owner requested Random with per-scene checkboxes; confirmed one choice per
   idle activation. Same gate 6.591 and fix/login-settings-polish branch.
