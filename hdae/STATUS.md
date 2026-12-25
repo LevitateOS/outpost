@@ -6,9 +6,15 @@ Owner requests general-purpose controls and display handling; 192.168.0.151 is
 only the test machine. Initial scope: configurable built-in shortcuts, transparent sidebar
 surroundings, measured Solar Journey performance. No push/merge or restart.
 Active skill .agents/skills/hdae-development/SKILL.md; reload required after
-context shift. Sidebar tests passed (215/4 ignored). Shortcut recorder implementation and isolated GTK interaction test pass.
-Solar bounds/parallelism improved close frames but remains 47-96 ms. Owner authorized optional GPU acceleration with CPU fallback for NVIDIA/AMD;
-implementation pending. Next: implement portable optional GPU rendering; preserve the existing installed hardware build.
+context shift. Sidebar and shortcut changes are committed; recorder interaction
+test passed in isolated GTK. Optional GPU shading, sky and ring filtering now
+pass NVIDIA image comparisons and production child lifecycle tests. CPU fallback
+passed in QEMU; compositor 221 tests pass, 8 ignored; strict Clippy passes.
+Final offscreen means: 7.2–17.9 ms at 2880x1800, 17.1–33.3 ms at 3840x2160.
+This is a large improvement, not a guarantee of 60 fps at 4K. All tests retained
+the 2 GiB child limit. AMD hardware, physical shortcut actuation and on-screen
+motion review remain unverified. No installation/restart/push occurred.
+Next: owner reviews the candidate and chooses when to deploy for physical testing.
 
 # Combined hardware fixes PR submitted
 

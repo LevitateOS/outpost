@@ -128,7 +128,7 @@ camera corrections. The ephemeris remains frozen for each tour and refreshes
 at the next loop.
 
 Solar Journey contains only natural bodies. Archived spacecraft assets are not
-loaded. The same CPU renderer serves full-screen output and settings thumbnails
+loaded. The same scene renderer serves full-screen output and settings thumbnails
 in the child process. A bounded shared frame and nonblocking reply transfer only
 scene pixels, never Workspace contents. Invalid replies, child exit and timeouts
 retain the last opaque frame or a compositor-owned opaque cover. No automatic
@@ -139,7 +139,21 @@ workers within that child, sharing immutable textures. Worker count is bounded
 by available CPUs; neither display dimensions nor device models are hard-coded. Large landscape and Gravity frames
 use at most eight clipped row workers in the same renderer, retaining native
 resolution. Scene changes release their artwork caches; allocator arenas stay
-bounded under the existing address-space limit. No GPU dependency is introduced.
+bounded under the existing address-space limit. Optional starfield and close-body shading use Smithay's pristine EGL/GLES bindings in that
+same child, with capability detection and CPU fallback. It shares the dated
+scene, camera, prepared photographic maps, compositing and labels. No GPU context
+is created in the compositor. The child retains its 2 GiB address-space limit,
+no-new-privileges setting, bounded pixel IPC and existing failure cover. GPU map
+storage is bounded to two close bodies and uploads only mip levels reachable at
+the current viewing distance; photographic source resolution is unchanged.
+NVIDIA and Mesa AMD use the same GLES 3 shader. Device absence, unsupported
+texture limits and GL errors select the CPU shader. The sky retains the original diffuse
+sampling grid and world-space star catalog; point coverage is antialiased. Hardware validation is
+recorded in the active gate; API compatibility alone is not hardware evidence.
+This enables the EGL/GLES feature of the already pinned pristine Smithay 0.7
+package (generated bindings plus dynamic library loading), owned and updated
+with the compositor dependency. Removal consists of disabling that feature and
+removing the optional shader module; scene and CPU rendering remain intact.
 
 Built-in global shortcuts use one catalog and persisted binding format shared
 by the compositor and native Global Settings. The compositor owns dispatch;

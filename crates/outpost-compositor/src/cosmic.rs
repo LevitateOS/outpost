@@ -1,7 +1,9 @@
-//! CPU-only solar travel and softened Newtonian gravity, shared by previews and output.
+//! Solar travel and softened Newtonian gravity, shared by previews and output.
 use cairo::{Context, Error, Format, ImageSurface};
 #[path = "solar_ephemeris.rs"]
 mod ephemeris;
+#[path = "solar_gpu.rs"]
+mod gpu;
 use std::{
     cell::RefCell,
     f64::consts::{PI, TAU},
@@ -938,6 +940,20 @@ fn sky_view(
     assets: &SolarAssets,
     bend: f64,
 ) -> Result<(), Error> {
+    if let Some(image) = gpu::sky(assets, camera, w as usize, h as usize, bend) {
+        c.set_source_surface(&image, 0.0, 0.0)?;
+        return c.paint();
+    }
+    sky_view_cpu(c, w, h, camera, assets, bend)
+}
+fn sky_view_cpu(
+    c: &Context,
+    w: f64,
+    h: f64,
+    camera: Camera,
+    assets: &SolarAssets,
+    bend: f64,
+) -> Result<(), Error> {
     let exposure = SKY_EXPOSURE;
     let sw = 384;
     let sh = (384.0 * h / w).round() as usize;
@@ -1425,7 +1441,7 @@ fn photo_sphere(
     image.mark_dirty();
     Ok(image)
 }
-fn viewport_rays(sw: usize, sh: usize, aspect: f64, zoom: f64) -> std::rc::Rc<Vec<V>> {
+fn viewport_rays(sw: usize, sh: usize, aspect: f64, zoom: f64) -> Option<std::rc::Rc<Vec<V>>> {
     type Rays = Option<((usize, usize, u64, u64), std::rc::Rc<Vec<V>>)>;
     thread_local! {static RAYS:RefCell<Rays>=const {RefCell::new(None)};}
     RAYS.with(|cache| {
@@ -1434,25 +1450,29 @@ fn viewport_rays(sw: usize, sh: usize, aspect: f64, zoom: f64) -> std::rc::Rc<Ve
         if let Some((old, rays)) = cache.as_ref()
             && *old == key
         {
-            return rays.clone();
+            return Some(rays.clone());
         }
-        let rays = std::rc::Rc::new(
-            (0..sh)
-                .flat_map(|y| {
-                    (0..sw).map(move |x| {
-                        V::new(
-                            ((x as f64 + 0.5) / sw as f64 - 0.5) * aspect / (0.95 * zoom),
-                            (0.5 - (y as f64 + 0.5) / sh as f64) / (0.95 * zoom),
-                            1.0,
-                        )
-                        .unit()
-                    })
-                })
-                .collect(),
-        );
+        *cache = None;
+        let count = sw.checked_mul(sh)?;
+        let mut storage = Vec::new();
+        storage.try_reserve_exact(count).ok()?;
+        for y in 0..sh {
+            for x in 0..sw {
+                storage.push(viewport_ray(x, y, sw, sh, aspect, zoom));
+            }
+        }
+        let rays = std::rc::Rc::new(storage);
         *cache = Some((key, std::rc::Rc::clone(&rays)));
-        rays
+        Some(rays)
     })
+}
+fn viewport_ray(x: usize, y: usize, sw: usize, sh: usize, aspect: f64, zoom: f64) -> V {
+    V::new(
+        ((x as f64 + 0.5) / sw as f64 - 0.5) * aspect / (0.95 * zoom),
+        (0.5 - (y as f64 + 0.5) / sh as f64) / (0.95 * zoom),
+        1.0,
+    )
+    .unit()
 }
 fn uses_viewport_projection(body: &SolarBody, cam: Camera) -> bool {
     let delta = body.p.sub(cam.eye);
@@ -1508,13 +1528,27 @@ fn draw_close_body(
     w: f64,
     h: f64,
 ) -> Result<(), Error> {
+    if let Some((image, x, y)) = gpu::shade(assets, body, cam, w as usize, h as usize) {
+        c.set_source_surface(&image, x as f64, y as f64)?;
+        return c.paint();
+    }
+    draw_close_body_cpu(c, assets, body, cam, w, h)
+}
+fn draw_close_body_cpu(
+    c: &Context,
+    assets: &SolarAssets,
+    body: &SolarBody,
+    cam: Camera,
+    w: f64,
+    h: f64,
+) -> Result<(), Error> {
     let sw = w.ceil() as usize;
     let sh = (sw as f64 * h / w).ceil() as usize;
     let mut image = ImageSurface::create(Format::ARgb32, sw as i32, sh as i32)?;
     let stride = image.stride() as usize;
     let eye = cam.eye.sub(body.p).mul(1.0 / body.radius);
     let ray_storage = viewport_rays(sw, sh, w / h, cam.zoom);
-    let rays = ray_storage.as_slice();
+    let rays = ray_storage.as_deref();
     let apparent =
         (sh as f64 * 1.9 * cam.zoom / (eye.dot(eye) - 1.0).max(1e-12).sqrt()).ceil() as usize;
     let mut shading = BodyShading::new(assets, body, apparent.max(1));
@@ -1534,7 +1568,10 @@ fn draw_close_body(
             for (row, bytes) in data.chunks_mut(stride).enumerate() {
                 let y = first_row + row;
                 for x in x0..x1 {
-                    let local = rays[y * sw + x];
+                    let local = rays.map_or_else(
+                        || viewport_ray(x, y, sw, sh, w / h, cam.zoom),
+                        |r| r[y * sw + x],
+                    );
                     let ray = cam
                         .right
                         .mul(local.x)
@@ -1631,14 +1668,7 @@ fn ring_intersection(eye: V, axis: V, ray: V) -> Option<f64> {
 fn shadow_coverage(signed_distance: f64, footprint: f64) -> f64 {
     1.0 - smooth((0.5 + signed_distance / footprint).clamp(0.0, 1.0))
 }
-fn saturn_rings(
-    c: &Context,
-    body: &SolarBody,
-    cam: Camera,
-    w: f64,
-    h: f64,
-    texture: &Texture,
-) -> Result<(), Error> {
+fn saturn_ring_view(body: &SolarBody, cam: Camera, w: f64, h: f64) -> Option<gpu::RingView> {
     let axis = V::new(0.0, -body.tilt.sin(), body.tilt.cos());
     let u = V::new(1.0, 0.0, 0.0);
     let v = axis.cross(u);
@@ -1666,11 +1696,46 @@ fn saturn_rings(
     let width = right - left;
     let height = bottom - top;
     if width < 1.0 || height < 1.0 {
-        return Ok(());
+        return None;
     }
     let factor = (640.0 / width.max(height)).min(1.0);
     let sw = (width * factor).ceil() as usize;
     let sh = (height * factor).ceil() as usize;
+    Some(gpu::RingView {
+        left,
+        top,
+        width,
+        height,
+        sw,
+        sh,
+        viewport: (w, h),
+    })
+}
+fn saturn_rings(
+    c: &Context,
+    body: &SolarBody,
+    cam: Camera,
+    w: f64,
+    h: f64,
+    texture: &Texture,
+) -> Result<(), Error> {
+    let Some(view) = saturn_ring_view(body, cam, w, h) else {
+        return Ok(());
+    };
+    let gpu::RingView {
+        left,
+        top,
+        width,
+        height,
+        sw,
+        sh,
+        ..
+    } = view;
+    if let Some((image, x, y)) = gpu::rings(texture, body, cam, view) {
+        c.set_source_surface(&image, x as f64, y as f64)?;
+        return c.paint();
+    }
+    let axis = V::new(0.0, -body.tilt.sin(), body.tilt.cos());
     let mut image = ImageSurface::create(Format::ARgb32, sw as i32, sh as i32)?;
     let stride = image.stride() as usize;
     // Work in planet radii to avoid subtracting nearly equal AU coordinates.
@@ -2446,7 +2511,8 @@ mod tests {
     fn natural_bodies_only_and_close_ray_cache_preserve_scene_geometry() {
         assert!(flight::BODIES.iter().all(|body| *body < 29));
         assert_eq!(solar_bodies(0.0).len(), 29);
-        let rays = viewport_rays(64, 40, 1.6, 1.0);
+        assert!(viewport_rays(usize::MAX, 2, 1.6, 1.0).is_none());
+        let rays = viewport_rays(64, 40, 1.6, 1.0).unwrap();
         let cam = Camera::new(V::new(1.0, 2.0, 3.0), V::default());
         for y in 0..40 {
             for x in 0..64 {

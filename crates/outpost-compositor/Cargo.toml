@@ -15,6 +15,6 @@ outpost-platform = { path = "../outpost-platform" }
 outpost-tokens = { path = "../outpost-tokens" }
 outpost-workspace = { path = "../outpost-workspace" }
 pixman = { version = "=0.2.1", features = ["drm-fourcc", "sync"] }
-smithay = { version = "=0.7.0", default-features = false, features = ["backend_drm", "backend_libinput", "backend_session_libseat", "backend_udev", "desktop", "renderer_pixman", "wayland_frontend"] }
+smithay = { version = "=0.7.0", default-features = false, features = ["backend_drm", "backend_libinput", "backend_session_libseat", "backend_udev", "desktop", "renderer_pixman", "renderer_gl", "wayland_frontend"] }
 tracing = "0.1.41"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter"] }
