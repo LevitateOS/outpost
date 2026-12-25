@@ -81,3 +81,16 @@ physical display/input checks plus bounded CPU, unchanged boot/compositor PID,
 and logs of restoration/no spin. Hardware success is not yet claimed.
 Branch includes all original fixes through f2e7018. Final PR is intended, but
 review boundary remains before push/merge; nothing pushed or merged here.
+
+## Hardware deployment
+Owner explicitly authorized redeployment and will return to validate. Installed
+outpost-0.1.0-0.1.git57174d25ad6d.el10.aarch64 on 192.168.0.151, then restarted
+OLM at 2026-12-25 21:54 UTC. rpm -V clean. OLM active, NRestarts=0. New
+compositor PID24274 matched /usr/local/bin/outpost-compositor byte-for-byte;
+SHA256 6527ab9de244c95a8ebe4083c2d1747e13a4f7fed6468f0dfe25fb5e9f53109a.
+Logs confirm 2880x1800 scanout and Wayland socket initialization. A five-second
+post-start sample measured 0.0% compositor CPU. Boot ID unchanged; no reboot.
+Installation log on host: kernel-backport/logs/outpost-resume-install.txt.
+Retained prior RPM remains in outpost-enablement/outpost-resume-rpms.
+No suspend test performed after deployment. Owner physical validation and
+repeated sleep tests remain pending. Gate remains open, no push or merge.

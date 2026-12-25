@@ -1,3 +1,15 @@
+# Suspend/resume: deployed for owner validation
+
+Gate 6.592 on fix/suspend-resume; combined RPM git57174d25ad6d installed on
+192.168.0.151 with explicit owner authorization. rpm -V clean; OLM restarted,
+active, zero restarts. Running compositor matches installed binary, scanout
+2880x1800, sampled CPU 0.0%. No reboot. Existing fixes through f2e7018 included.
+Release tests 219 pass/4 ignored, strict Clippy and RPM verification passed.
+Owner will return to validate. Next: physical UI and repeated sleep tests;
+no post-deployment suspend test or claim of hardware fix yet. Retain fallback.
+No push/merge. See gate for evidence. Active skill:
+.agents/skills/hdae-development/SKILL.md; reload after context shift.
+
 # Suspend/resume: awaiting logout for hardware validation
 
 Gate 6.592, branch fix/suspend-resume, includes prior fixes through f2e7018.
