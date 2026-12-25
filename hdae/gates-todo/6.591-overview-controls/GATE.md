@@ -181,3 +181,6 @@ through the existing shared palette/customization/tint path. Preserve geometry
 apart from matching field borders/corners. Dark/light and tinted theme checks:
 tokens 30 pass; Shell 50 pass/1 ignored; strict token Clippy and diff check pass.
 VM deployment and owner visual review follow; no push or merge authorized.
+- Deployment succeeded: RPM 6ca1076bb543 installed, rpm -V clean and login
+  manager active. Log .cache/outpost-rpm/overview-review/files-theme-redeploy.log.
+  Owner visual review remains pending.

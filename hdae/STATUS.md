@@ -4,7 +4,8 @@
 - Owner requests Workspace-matched Files colors on the existing branch/gate.
 - Inner GTK listview, fields and Places selection now use shared palette tokens.
 - Tokens 30 pass; Shell 50 pass/1 ignored; token strict Clippy passes.
-- Next: RPM deployment and owner visual review. No push/merge.
+- RPM 6ca1076bb543 installed and verified; rpm -V clean, login manager active.
+- Next: owner visual review. No push/merge.
 - Active skill .agents/skills/hdae-development/SKILL.md; reload required.
 
 ## Sidebar and title editor repair
