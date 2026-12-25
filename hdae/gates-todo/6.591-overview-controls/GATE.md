@@ -116,5 +116,9 @@ requested diagnosis, repair and restart with the fix. Same branch and gate.
   removal hides them. Background overlays stay below the modal.
 - Core regression covers popup/nested-popup targeting, dismissal and owner
   replacement/removal. Host core: 20 passed; strict Clippy passed.
-- Rocky compositor regression and RPM redeploy pending. Native owner review
-  remains required; no push or merge authorized.
+- Fix committed as 57ad674. Rocky compositor: 203 passed, 4 ignored; strict
+  all-target Clippy passed. Host core: 20 passed and strict Clippy passed.
+- RPM 57ad674a1609 installed and verified; rpm -V reported no differences.
+  Login manager restarted successfully and is active. Deployment log:
+  .cache/outpost-rpm/overview-review/lock-popup-redeploy.log.
+- Native lock-screen interaction remains owner review; no push or merge.

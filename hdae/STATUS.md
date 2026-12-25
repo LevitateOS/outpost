@@ -4,8 +4,10 @@
 - Active gate 6.591, branch fix/login-settings-polish. Owner authorizes repair
   and restart of the frozen review session.
 - Modal popup placement was missing; repair uses existing scene/input path.
-- Core 20 tests and strict Clippy pass. Rocky regression running.
-- Next: finish Rocky tests, signed commit, RPM redeploy and verify restart.
+- Core 20 tests, Rocky compositor 203 tests (4 ignored), strict Clippy pass.
+- Fix 57ad674 installed as RPM 57ad674a1609; rpm -V clean. Login manager
+  restarted and active. This deployment includes the settings ownership audit.
+- Next: owner checks lock-screen Settings interaction. No push/merge.
 - Active skill .agents/skills/hdae-development/SKILL.md; reload required.
 
 ## Settings ownership audit checkpoint
@@ -20,8 +22,8 @@
 - Rocky: compositor 203 passed/4 ignored; Shell 50 passed/1 ignored; Workspace
   33 library, 17 supervisor and 1 compatibility tests passed. Strict all-target
   Clippy passed for all three. Logs /tmp/scope-outpost-*.log. Formatting passed.
-- Audit changes are source-only so far. Installed review RPM remains 6ad8fa4.
-- Next: review audit findings, then deploy and perform native interaction review.
+- Audit changes are now installed with lock-popup fix 57ad674.
+- Next: review audit findings and perform native interaction review.
   No biometric feature added; no publication authorized.
 - Active skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
 
