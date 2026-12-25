@@ -3,18 +3,19 @@
 ## Overview control fixes
 - Active gate: gates-todo/6.591-overview-controls/GATE.md (partial; native VM
   interaction and owner visual review pending).
-- Branch fix/login-settings-polish. Native GTK replacement committed in92dbe2d;
+- Branch fix/login-settings-polish. Native GTK replacement committed in 92dbe2d;
   final focus guards preserve lock-screen focus during Settings lifecycle events.
 - Overview Settings reuses Workspace navigation, widgets, theme and background
   helpers in a centered native GTK dialog. Image-heavy pages load lazily and
   scene thumbnails render outside the compositor. Old Cairo settings removed.
-- Host Shell:49 passed,1 ignored; Rocky compositor:202 passed,4 ignored.
+- Host Shell: 49 passed, 1 ignored; Rocky compositor: 202 passed, 4 ignored.
   Strict all-target Clippy and formatting passed. Native widget screenshot test
   could not run from SSH (correct client attribution rejection) or macOS test
   worker (GTK main-thread requirement). QEMU is unavailable to the CUA tool.
-- RPM redeploy in progress; log .cache/outpost-rpm/overview-review/native-redeploy.log.
-  First package92dbe2d excludes final focus guards; redeploy final commit next.
-- Next: verify final RPM installation; owner signs in and reviews shared native
+- Final RPM 6ad8fa452627 installed and verified successfully; login manager
+  restarted to greeter. Log: .cache/outpost-rpm/overview-review/native-final-redeploy.log.
+  All six isolated scene thumbnails generated successfully at320x180.
+- Next: owner signs in and reviews shared native
   controls, dropdowns, dismissal and responsiveness. No push, PR or merge.
 - Active skill .agents/skills/hdae-development/SKILL.md; reload skill, required
   references and checkpoint after context shifts.
