@@ -1,3 +1,14 @@
+# Suspend/resume: awaiting logout for hardware validation
+
+Gate 6.592, branch fix/suspend-resume, includes prior fixes through f2e7018.
+Release tests 219 pass/4 existing ignored; six recovery tests pass; strict
+Clippy and RPM checks pass. Package git57174d25ad6d is staged and verified on
+192.168.0.151, not installed. Existing e0198f6ae6f7 RPM retained for rollback.
+Owner has a signed-in session; waiting for save/logout confirmation before
+install/restart and physical suspend tests. See gate for paths and checksums.
+No push/merge. Active skill .agents/skills/hdae-development/SKILL.md; reload
+required after context shift. Next action: install only after confirmation.
+
 # Suspend/resume recovery
 
 Owner approved gate 6.592 on fix/suspend-resume, retaining all login-settings-polish

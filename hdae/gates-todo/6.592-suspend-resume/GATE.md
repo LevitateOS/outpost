@@ -53,3 +53,31 @@ combined package on 192.168.0.151, notify before greeter restart and sleep tests
 Physical display/input confirmation and no spin are mandatory. Do not infer
 successful desktop resume from SSH/CUDA alone. Never promise overnight reliability
 from shorter tests. Owner asked to include existing branch fixes in final PR.
+
+## Ready for hardware validation
+Full release suite passed: 219 passed, 0 failed, 4 existing manual tests ignored,
+18.64 seconds. Six targeted recovery tests passed in debug mode. Strict Clippy
+all-targets passed. The initial full debug suite was intentionally interrupted
+(SIGTERM) because graphics tests were disproportionately slow; do not count
+that run as a pass. It was superseded by the complete release suite.
+
+RPM 0.1.git57174d25ad6d built successfully, with source/payload/architecture/helper
+mode checks passing. Both RPMs are retained in this worktree (ignored); logs in
+.cache/resume-evidence. Binary SHA256:
+4fa7048e3aa61526331a3ff0983eb7102ea3f83610cfbcf73628cc8062b39ea8.
+Source SHA256:
+eba9e8f34c72aeacd45ce5b649a849def77cd408485802b9964ff18d4bf4c793.
+Binary staged and checksum verified on laptop in
+/home/gmk/outpost-enablement/outpost-resume-rpms/, alongside the retained
+installed e0198f6ae6f7 fallback RPM. dnf --assumeno downgrade previews changing
+only Outpost (Git-hash ordering requires downgrade despite newer source).
+No laptop installation or session restart has occurred for this change.
+
+Owner has an authenticated local session. Async question asks them to save work
+and log out before installation/restart and sleep testing; reply pending.
+Next: on confirmation, install exact staged RPM, verify package and executable,
+notify and restart OLM, then test repeated short/long lid and button wakes with
+physical display/input checks plus bounded CPU, unchanged boot/compositor PID,
+and logs of restoration/no spin. Hardware success is not yet claimed.
+Branch includes all original fixes through f2e7018. Final PR is intended, but
+review boundary remains before push/merge; nothing pushed or merged here.
