@@ -1,5 +1,13 @@
 # Current checkpoint
 
+## Overview control fixes
+- Active gate: gates-todo/6.591-overview-controls/GATE.md.
+- Branch fix/login-settings-polish; owner confirmed scope and VM review boundary.
+- Session selector moved into login settings (9af8153); Power/settings work underway.
+- Next: implement release-based controls and centered category settings; verify.
+- No push or merge. Active skill .agents/skills/hdae-development/SKILL.md.
+- Reload skill and checkpoint after context shifts.
+
 ## Solar flight accepted
 - Owner accepted final visual review and authorized PR submission and merge.
 - Gate: gates-done/6.59-solar-flight/GATE.md. Branch: hdae/solar-flight.
