@@ -94,3 +94,12 @@ Installation log on host: kernel-backport/logs/outpost-resume-install.txt.
 Retained prior RPM remains in outpost-enablement/outpost-resume-rpms.
 No suspend test performed after deployment. Owner physical validation and
 repeated sleep tests remain pending. Gate remains open, no push or merge.
+
+## PR authorization
+Owner explicitly requested submitting the combined PR after deployment. Publish
+fix/suspend-resume against main with all remaining branch fixes included. This
+authorizes branch push and PR creation, not merge or gate closure. Physical
+post-deployment sleep/resume validation remains pending and must be stated in
+PR evidence. Refreshed main is 6721470 (PR25 merge); merge-tree reports no
+conflicts. Earlier settings changes already merged in PR25 are excluded from
+the new PR diff automatically.
