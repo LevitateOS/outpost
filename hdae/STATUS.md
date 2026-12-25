@@ -7,7 +7,10 @@
 - SSH restored. Compositor 212 pass/4 ignored, Shell 50 pass/1 ignored; strict
   Clippy passed. Hardware scene benchmark improved landscapes from 70-125 ms
   to 16-23 ms at native 2880x1800; Gravity 12 ms, Solar 15 ms.
-- Next: final worker checks, build RPM, deploy and restart OLM for owner review.
+- Deployed RPM e0198f6ae6f7 to hardware; checksum/rpm verification passed.
+  OLM restarted, active, zero restarts; greeter at 2880x1800. Final worker
+  isolation and all-scene production tests passed.
+- Next: owner signs in and reviews all four reported issues. No push or merge.
 - Active skill .agents/skills/hdae-development/SKILL.md; reload required.
 
 ## PR delivery

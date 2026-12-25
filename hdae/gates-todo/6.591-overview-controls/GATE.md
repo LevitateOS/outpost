@@ -233,3 +233,22 @@ Continue on the open settings polish branch; no merge authorized.
 - Full Rocky compositor suite 212 passed/4 ignored, strict Clippy passed; final
   tile lifecycle/Gravity parity test and strict Clippy passed again. Native
   deployment and interactive acceptance remain pending.
+
+### Hardware deployment evidence
+- Commits cbe5a39 (layout/scanout), c5f0930 (Overview wallpaper), e0198f6
+  (parallel screensaver rendering) are installed on 192.168.0.151 as
+  outpost-0.1.0-0.1.gite0198f6ae6f7.el10.aarch64. SHA-256 matched before
+  installation: 4cfe5725d2cdf03b48ba6c35893c337bb3feec12ffae296fa1c6dfe212fa3680.
+- rpm -V clean. OLM restarted 2026-12-25 06:27:18 UTC; active, NRestarts=0,
+  compositor 30004 and greeter 30066 running. GDM remains disabled. Native
+  framebuffer confirmed 2880x1800. No firewall configuration changed by agent.
+- Greeter sample: 345 frames, 3203212 us total rendering (9.3 ms average),
+  one frame over 16 ms and none over 33 ms. Different workload from the old
+  mixed-session sample; this does not establish Overview input latency.
+- Final worker tests 6 passed/1 ignored; explicit production renderer test
+  passed for all six scenes and containment after child loss. Strict Clippy
+  passed. Build logs /tmp/hardware-rpm-deploy.log and
+  /tmp/hardware-process-check.log in build VM.
+- Remaining: owner signs in and reviews pointer motion, rail bottom alignment,
+  full-size dimming and screensaver smoothness. Gate remains open; no Git push
+  or merge performed for this follow-up.
