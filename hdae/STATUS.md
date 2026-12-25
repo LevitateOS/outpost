@@ -1,19 +1,21 @@
 # Current checkpoint
 
 ## Overview control fixes
-- Active gate: gates-todo/6.591-overview-controls/GATE.md (owner review pending).
-- Branch fix/login-settings-polish. Implementation: 9af8153, d291d48, 3543350.
-- Session moved into Login settings; Overview Power has release/cancel feedback;
-  System Settings uses fixed centered categories and explicit controls.
-- Rocky full compositor suite: 204 passed, 4 ignored; final focused suite:
-  18 passed; strict all-target Clippy passed. Greeter: 3 pass, one pre-existing
-  background-catalog expectation failure; strict Clippy passed.
-- Native render evidence: .cache/outpost-rpm/overview-review/ (ignored).
-- RPM redeployed successfully; installed release
-  0.1.git35433504a9b3.worktree.071946f669e0.el10; rpm verification clean,
-  login-manager active and greeter running.
-- Next: owner signs in for live button, keyboard, settings and login review.
-  No push, PR or merge yet. Keep gate open pending review.
+- Active gate: gates-todo/6.591-overview-controls/GATE.md (partial; native VM
+  interaction and owner visual review pending).
+- Branch fix/login-settings-polish. Native GTK replacement committed in92dbe2d;
+  final focus guards preserve lock-screen focus during Settings lifecycle events.
+- Overview Settings reuses Workspace navigation, widgets, theme and background
+  helpers in a centered native GTK dialog. Image-heavy pages load lazily and
+  scene thumbnails render outside the compositor. Old Cairo settings removed.
+- Host Shell:49 passed,1 ignored; Rocky compositor:202 passed,4 ignored.
+  Strict all-target Clippy and formatting passed. Native widget screenshot test
+  could not run from SSH (correct client attribution rejection) or macOS test
+  worker (GTK main-thread requirement). QEMU is unavailable to the CUA tool.
+- RPM redeploy in progress; log .cache/outpost-rpm/overview-review/native-redeploy.log.
+  First package92dbe2d excludes final focus guards; redeploy final commit next.
+- Next: verify final RPM installation; owner signs in and reviews shared native
+  controls, dropdowns, dismissal and responsiveness. No push, PR or merge.
 - Active skill .agents/skills/hdae-development/SKILL.md; reload skill, required
   references and checkpoint after context shifts.
 

@@ -98,7 +98,9 @@ impl State {
         self.native_settings
             .windows
             .push((surface.clone(), geometry));
-        if let Some(keyboard) = self.seat.get_keyboard() {
+        if self.native_settings_visible()
+            && let Some(keyboard) = self.seat.get_keyboard()
+        {
             keyboard.set_focus(
                 self,
                 Some(surface.wl_surface().clone()),
@@ -163,8 +165,9 @@ impl State {
             .as_mut()
             .is_some_and(|child| child.try_wait().ok().flatten().is_some());
         if exited {
+            let owned_focus = self.native_settings_visible();
             self.native_settings = NativeSettings::default();
-            if let Some(keyboard) = self.seat.get_keyboard() {
+            if owned_focus && let Some(keyboard) = self.seat.get_keyboard() {
                 keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
             }
             self.output_dirty = true;

@@ -10680,7 +10680,9 @@ impl XdgShellHandler for State {
                 .windows
                 .last()
                 .map(|(window, _)| window.wl_surface().clone());
-            if let Some(keyboard) = self.seat.get_keyboard() {
+            if self.native_settings_visible()
+                && let Some(keyboard) = self.seat.get_keyboard()
+            {
                 keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
             }
             self.output_dirty = true;

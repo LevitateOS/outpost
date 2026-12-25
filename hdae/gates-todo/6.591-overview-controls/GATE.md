@@ -56,3 +56,14 @@ thumbnails outside the compositor through the existing isolated renderer.
 Verify native widget trees, dropdown/input routing, dismissal and failed-client
 cleanup, plus native screenshots and strict checks. Keep the centered modal
 and same branch; no publishing or merging. Owner VM review remains the boundary.
+
+## Native implementation checkpoint
+-92dbe2d replaces the previous Cairo Settings UI with shared GTK controls.
+  Native focus guards also preserve lock-screen ownership during child events.
+- Host Shell:49 passed,1 ignored; Rocky compositor:202 passed,4 ignored.
+  Strict all-target Clippy and formatting passed.
+- Native widget snapshot test remains unverified: SSH clients correctly fail
+  Workspace attribution, host GTK requires the main thread, and the CUA tool
+  cannot select the QEMU window. No authorization boundary was relaxed.
+- Final RPM installation and owner interaction/visual review remain outstanding.
+  Do not interpret non-GUI tests as native visual acceptance or latency evidence.
