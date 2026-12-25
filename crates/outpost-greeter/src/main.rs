@@ -164,18 +164,6 @@ fn build_ui(application: &Application) {
     session.set_selected(default_session_index(&sessions) as u32);
     session.set_hexpand(true);
     session.set_tooltip_text(Some("Desktop session"));
-    session.add_css_class("line-dropdown");
-    let session_row = GtkBox::new(Orientation::Horizontal, 26);
-    session_row.add_css_class("session-row");
-    let session_label = Label::new(Some("Session"));
-    session_label.add_css_class("field-label");
-    session_label.set_width_chars(9);
-    session_label.set_halign(Align::Start);
-    session_label.set_xalign(0.0);
-    session_row.append(&session_label);
-    session_row.append(&session);
-    session_row.set_visible(!lock_mode);
-    card.append(&session_row);
 
     let actions = GtkBox::new(Orientation::Vertical, 8);
     actions.set_margin_top(31);
@@ -412,7 +400,7 @@ fn build_ui(application: &Application) {
     settings.set_tooltip_text(Some(if lock_mode {
         "Accessibility"
     } else {
-        "Login appearance and accessibility"
+        "Login settings"
     }));
     settings.add_css_class("footer-icon");
     let settings_popover = Popover::new();
@@ -434,6 +422,8 @@ fn build_ui(application: &Application) {
     settings_content.append(&settings_title);
 
     if !lock_mode {
+        settings_content.append(&login_setting_row("Session", &session));
+
         let background_names = std::iter::once("Current background")
             .chain(std::iter::once("Outpost Horizon"))
             .chain(
@@ -685,8 +675,6 @@ fn stylesheet() -> String {
          .line-entry image, .line-dropdown arrow {{ color: {text}; opacity: 1; }}\n\
          .line-dropdown {{ font-size: 17px; padding-left: 0; }}\n\
          .line-dropdown button {{ min-height: 32px; padding: 0 5px; }}\n\
-         .session-row {{ min-height: 34px; }}\n\
-         .session-row > .field-label {{ margin-bottom: 0; }}\n\
          .login-status {{ color: {muted}; font-size: 13px; }}\n\
          button.suggested-action {{ min-height: 44px; padding: 0 24px; border: none; border-radius: 6px; background: {accent}; color: #17130e; font-size: 18px; font-weight: 750; box-shadow: 0 12px 28px rgba(0,0,0,0.28); }}\n\
          button.suggested-action:hover {{ background: #ffb943; }}\n\
