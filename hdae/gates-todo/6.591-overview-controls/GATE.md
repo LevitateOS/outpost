@@ -44,3 +44,15 @@ Active skill .agents/skills/hdae-development/SKILL.md; reload after context shif
 - Next: owner signs in and reviews Session settings, Power press/drag/release,
   keyboard interaction and centered settings. Gate remains partial pending that
   live review and the separately tracked pre-existing greeter test failure.
+
+## Owner-directed native settings revision
+Owner reported lag and explicitly approved using the existing Workspace GTK
+widgets, theme and design, including moving dialog rendering to the shell.
+Replace the Cairo settings overlay with one native GTK surface composed above
+Overview; preserve the compositor's policy, preference and lock authority.
+Reuse Workspace row/navigation/background helpers and stylesheet. Remove the
+old settings renderer/hit testing. Load image-heavy pages lazily; generate scene
+thumbnails outside the compositor through the existing isolated renderer.
+Verify native widget trees, dropdown/input routing, dismissal and failed-client
+cleanup, plus native screenshots and strict checks. Keep the centered modal
+and same branch; no publishing or merging. Owner VM review remains the boundary.

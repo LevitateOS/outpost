@@ -805,29 +805,6 @@ fn valid_background_selection(value: &str) -> bool {
             .is_some_and(outpost_tokens::valid_imported_background_name)
 }
 
-fn background_choices() -> Vec<String> {
-    let mut choices = vec!["default".to_owned()];
-    choices.extend(
-        outpost_tokens::BACKGROUNDS
-            .iter()
-            .map(|background| background.id.to_owned()),
-    );
-    let mut imported = fs::read_dir(outpost_tokens::background_library_dir())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            (entry.file_type().is_ok_and(|kind| kind.is_file())
-                && outpost_tokens::valid_imported_background_name(&name))
-            .then(|| format!("imported:{name}"))
-        })
-        .collect::<Vec<_>>();
-    imported.sort();
-    choices.extend(imported);
-    choices
-}
-
 fn choose_workspace_background(
     selections: &[String],
     active: &[bool],
@@ -1540,6 +1517,25 @@ fn spawn_workspace_shell(
     machine_policy: &MachinePolicy,
     legacy_lock_idle_seconds: Option<u32>,
 ) -> io::Result<std::process::Child> {
+    workspace_shell_command(
+        workspace,
+        wayland_display,
+        preferences,
+        effective_screensaver,
+        machine_policy,
+        legacy_lock_idle_seconds,
+    )?
+    .spawn()
+}
+
+fn workspace_shell_command(
+    workspace: usize,
+    wayland_display: &OsStr,
+    preferences: &Preferences,
+    effective_screensaver: ScreensaverSettings,
+    machine_policy: &MachinePolicy,
+    legacy_lock_idle_seconds: Option<u32>,
+) -> io::Result<Command> {
     let index = workspace.saturating_sub(1);
     let tint = workspace_tint(
         preferences
@@ -1557,7 +1553,11 @@ fn spawn_workspace_shell(
         .collect::<Vec<_>>()
         .join(",");
     shell_command
-        .arg(workspace.to_string())
+        .arg(if workspace == 0 {
+            "--system-settings".to_owned()
+        } else {
+            workspace.to_string()
+        })
         .env("WAYLAND_DISPLAY", wayland_display)
         .env("GDK_BACKEND", "wayland")
         .env("GSK_RENDERER", "cairo")
@@ -1674,8 +1674,13 @@ fn spawn_workspace_shell(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    if workspace == 0 {
+        shell_command
+            .env("OUTPOST_SETTINGS_WIDTH", "1000")
+            .env("OUTPOST_SETTINGS_HEIGHT", "680");
+    }
     configure_gtk_theme(&mut shell_command);
-    shell_command.spawn()
+    Ok(shell_command)
 }
 
 fn spawn_greeter(wayland_display: &OsStr) -> io::Result<std::process::Child> {
@@ -2434,8 +2439,6 @@ struct DirectOutput {
     overview_power_state: Option<OverviewInteraction>,
     workspace_creation_buffer: Option<MemoryRenderBuffer>,
     workspace_creation_state: Option<WorkspaceCreationState>,
-    overview_system_settings_buffer: Option<MemoryRenderBuffer>,
-    overview_system_settings_state: Option<OverviewSystemSettingsState>,
     zoom_notice: Option<MemoryRenderBuffer>,
     notification_toasts: Option<MemoryRenderBuffer>,
     session_transition_overlay: MemoryRenderBuffer,
@@ -2480,7 +2483,6 @@ enum OverviewPowerAction {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum OverviewControl {
     Power(OverviewPowerAction),
-    Setting(OverviewSystemSettingAction),
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -2516,40 +2518,6 @@ impl OverviewInteraction {
     fn active(self, action: OverviewControl) -> bool {
         self.pressed == Some(action) && self.hovered == Some(action)
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum OverviewSystemSettingAction {
-    OpenPage(OverviewSystemSettingsPage),
-    SetAppearance(AppearanceMode),
-    SetApplicationScale(u16),
-    SetScrollSpeed(ScrollSpeed),
-    ToggleNaturalScroll,
-    ToggleReducedMotion,
-    ToggleHighContrast,
-    OpenScreensavers,
-    SelectScreensaver(ScreensaverKind),
-    PreviewScreensaver,
-    ChangeScreensaverIdle(i8),
-    ChangeScreensaverLockDelay(i8),
-    SelectBackground(usize),
-    ImportBackground,
-    ToggleLoginBackground,
-    PreviousBackgroundPage,
-    NextBackgroundPage,
-    Back,
-    Close,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-enum OverviewSystemSettingsPage {
-    #[default]
-    Main,
-    Input,
-    Accessibility,
-    ScreenLock,
-    Screensavers,
-    Backgrounds,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3146,27 +3114,6 @@ fn toggled_share_access(access: ShareAccess) -> ShareAccess {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct OverviewSystemSettingsState {
-    interaction: OverviewInteraction,
-    page: OverviewSystemSettingsPage,
-    appearance: AppearanceMode,
-    application_scale_percent: u16,
-    scroll_speed: ScrollSpeed,
-    natural_scroll: bool,
-    reduced_motion: bool,
-    high_contrast: bool,
-    screensaver: ScreensaverSettings,
-    allowed_screensavers: Vec<ScreensaverKind>,
-    screensaver_idle_locked: bool,
-    screensaver_lock_delay_locked: bool,
-    overview_background: String,
-    background_choices: Vec<String>,
-    background_page: usize,
-    use_for_login: bool,
-    login_background_locked: bool,
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum WorkspaceCloseAction {
     Cancel,
@@ -3205,8 +3152,6 @@ impl DirectOutput {
         self.overview_power_state = None;
         self.workspace_creation_buffer = None;
         self.workspace_creation_state = None;
-        self.overview_system_settings_buffer = None;
-        self.overview_system_settings_state = None;
         self.notification_toasts = None;
         for pending in &mut self.pending_damage {
             pending.push(Rectangle::from_size(self.physical_size));
@@ -3280,7 +3225,7 @@ impl DirectOutput {
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
         overview_power_open: Option<OverviewInteraction>,
         workspace_creation: Option<WorkspaceCreationState>,
-        overview_system_settings: Option<OverviewSystemSettingsState>,
+        native_settings: &[(WlSurface, CoreRect)],
         screensaver: Option<&MemoryRenderBuffer>,
         session_fade_alpha: f32,
         damage: &[Rectangle<i32, Physical>],
@@ -3293,7 +3238,7 @@ impl DirectOutput {
                 && workspace_close_confirmation.is_none()
                 && overview_power_open.is_none()
                 && workspace_creation.is_none()
-                && overview_system_settings.is_none())
+                && native_settings.is_empty())
             .then(|| overview_footer_action_at(self.size, pointer_location))
             .flatten(),
         };
@@ -3471,35 +3416,7 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
-        if self.overview_system_settings_state != overview_system_settings {
-            self.overview_system_settings_buffer = overview_system_settings
-                .clone()
-                .map(|settings| {
-                    create_overview_system_settings(
-                        self.physical_size,
-                        self.size,
-                        self.scale,
-                        settings,
-                    )
-                })
-                .transpose()?;
-            self.overview_system_settings_state = overview_system_settings;
-        }
-        let system_settings = self
-            .overview_system_settings_buffer
-            .as_ref()
-            .map(|buffer| {
-                MemoryRenderBufferRenderElement::from_buffer(
-                    renderer,
-                    (0.0, 0.0),
-                    buffer,
-                    None,
-                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
-                    Some(self.size.to_logical(1)),
-                    Kind::Unspecified,
-                )
-            })
-            .transpose()?;
+
         let zoom_notice = self
             .zoom_notice
             .as_ref()
@@ -3644,6 +3561,20 @@ impl DirectOutput {
                     )
                 })
                 .unwrap_or_default();
+            let native_elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = native_settings
+                .iter()
+                .flat_map(|(surface, geometry)| {
+                    let origin = surface_tree_origin(*geometry, xdg_window_geometry(surface));
+                    render_elements_from_surface_tree(
+                        renderer,
+                        surface,
+                        Point::<i32, Logical>::from(origin).to_physical_precise_round(self.scale),
+                        self.scale,
+                        1.0,
+                        Kind::Unspecified,
+                    )
+                })
+                .collect();
             let mut target = renderer.bind(&mut image)?;
             let mut frame = renderer.render(&mut target, self.physical_size, Transform::Normal)?;
             // Overview intentionally leaves background around its Workspace
@@ -3669,9 +3600,8 @@ impl DirectOutput {
             if let Some(creation) = workspace_creation {
                 draw_render_elements(&mut frame, self.scale, &[creation], &damage)?;
             }
-            if let Some(settings) = system_settings {
-                draw_render_elements(&mut frame, self.scale, &[settings], &damage)?;
-            }
+
+            draw_render_elements(&mut frame, self.scale, &native_elements, &damage)?;
             if let Some(notice) = zoom_notice {
                 draw_render_elements(&mut frame, self.scale, &[notice], &damage)?;
             }
@@ -3715,7 +3645,11 @@ impl Drop for DirectOutput {
     }
 }
 
+mod native_settings;
+use native_settings::NativeSettings;
+
 struct State {
+    native_settings: NativeSettings,
     greeter_mode: bool,
     session_lock: Option<SessionLock>,
     screensaver: screensaver::Controller,
@@ -3793,11 +3727,6 @@ struct State {
     overview_interaction: OverviewInteraction,
     workspace_creation: Option<WorkspaceCreationState>,
     workspace_title_edit: Option<WorkspaceTitleEdit>,
-    overview_system_settings_open: bool,
-    overview_system_settings_page: OverviewSystemSettingsPage,
-    overview_background_use_for_login: bool,
-    overview_background_page: usize,
-    overview_background_importer: Option<std::process::Child>,
     interactive_action: Option<InteractiveAction>,
     snap_preview: Option<SnapPreview>,
     compositor_resize_intercepted: bool,
@@ -4019,6 +3948,14 @@ impl State {
     }
 
     fn shell_workspace_for_pid(&mut self, pid: u32) -> Option<usize> {
+        if self
+            .native_settings
+            .child
+            .as_mut()
+            .is_some_and(|child| child.id() == pid && matches!(child.try_wait(), Ok(None)))
+        {
+            return Some(0);
+        }
         self.workspace_shells
             .iter_mut()
             .enumerate()
@@ -5605,6 +5542,9 @@ impl State {
     }
 
     fn classify_toplevel(&mut self, surface: &ToplevelSurface) {
+        if self.classify_native_settings(surface) {
+            return;
+        }
         let Some(record_index) = self
             .surfaces
             .iter()
@@ -5867,6 +5807,9 @@ impl State {
     }
 
     fn register_popup(&mut self, popup: &PopupSurface, positioner: PositionerState) {
+        if self.native_popup(popup, positioner) {
+            return;
+        }
         let Some(parent) = popup.get_parent_surface() else {
             return;
         };
@@ -5917,6 +5860,10 @@ impl State {
     }
 
     fn reposition_popup(&mut self, popup: &PopupSurface, positioner: PositionerState, token: u32) {
+        if self.native_popup(popup, positioner) {
+            popup.send_repositioned(token);
+            return;
+        }
         let Some(parent) = popup.get_parent_surface() else {
             return;
         };
@@ -5953,10 +5900,6 @@ impl State {
         });
         popup.send_repositioned(token);
         self.damage_workspace(workspace, true);
-    }
-
-    fn apply_shell_command(&mut self, command: &str) -> Result<(), String> {
-        self.apply_shell_command_for_workspace(command, None)
     }
 
     fn forward_file_query(
@@ -6021,6 +5964,26 @@ impl State {
             }
         }
         match words.as_slice() {
+            ["v1", "system-settings"] => self.open_native_settings(),
+            ["v1", "overview-background-for-login"] => {
+                if env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED").is_some() {
+                    return Err("Login background is managed by administrator policy.".into());
+                }
+                update_login_background(&self.preferences.overview_background)
+            }
+            ["v1", "screensaver-preview"] => {
+                let now = Instant::now();
+                let settings = self.effective_screensaver_settings();
+                let _ = self.screensaver.input(now, settings);
+                self.screensaver_preview = Some(ScreensaverPreview {
+                    kind: settings.kind,
+                    started_at: now,
+                    exit_button_pressed: false,
+                });
+                self.output_dirty = true;
+                self.full_output_damage = true;
+                Ok(())
+            }
             ["v1", "overview"] => {
                 self.set_view_mode(ViewMode::Overview, Instant::now());
                 Ok(())
@@ -6290,6 +6253,9 @@ impl State {
             ["v1", "screensaver", screensaver] => {
                 let screensaver = ScreensaverKind::parse(screensaver)
                     .ok_or_else(|| "The requested screensaver is not available.".to_owned())?;
+                if !self.machine_policy.screensaver_allowed(screensaver) {
+                    return Err("That screensaver is disabled by administrator policy.".into());
+                }
                 self.preferences.screensaver = screensaver;
                 self.persist_preferences();
                 self.output_dirty = true;
@@ -6304,6 +6270,14 @@ impl State {
                 let seconds = parse_screensaver_idle_seconds(seconds).ok_or_else(|| {
                     "The requested screensaver idle delay is not available.".to_owned()
                 })?;
+                if self
+                    .machine_policy
+                    .maximum_screensaver_idle_seconds()
+                    .is_some()
+                    || self.legacy_lock_idle_seconds.is_some()
+                {
+                    return Err("The idle delay is managed by administrator policy.".into());
+                }
                 self.preferences.screensaver_idle_seconds = seconds;
                 self.persist_preferences();
                 tracing::info!(seconds, "shell changed screensaver idle delay");
@@ -6313,6 +6287,15 @@ impl State {
                 let delay = parse_screensaver_lock_delay(delay).ok_or_else(|| {
                     "The requested screen lock delay is not available.".to_owned()
                 })?;
+                if self.machine_policy.require_screen_lock()
+                    || self
+                        .machine_policy
+                        .maximum_screensaver_lock_delay_seconds()
+                        .is_some()
+                    || self.legacy_lock_idle_seconds.is_some()
+                {
+                    return Err("The lock delay is managed by administrator policy.".into());
+                }
                 self.preferences.screensaver_lock_delay_seconds = delay;
                 self.persist_preferences();
                 tracing::info!(?delay, "shell changed post-screensaver lock delay");
@@ -6841,13 +6824,9 @@ impl State {
     }
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.screensaver_preview.is_none()
-            && !self.screensaver.is_covering()
-            && !self.overview_system_settings_open
-        {
+        if self.screensaver_preview.is_none() && !self.screensaver.is_covering() {
             screensaver_worker::reset();
         } else if screensaver_worker::poll() {
-            self.output.overview_system_settings_state = None;
             self.output_dirty = true;
             self.full_output_damage = true;
         }
@@ -6983,42 +6962,11 @@ impl State {
             .transpose()?;
         if !output_damage.is_empty() || self.output.has_pending_damage() {
             let output_render_started = Instant::now();
-            let overview_system_settings =
-                self.overview_system_settings_open
-                    .then(|| OverviewSystemSettingsState {
-                        interaction: self.overview_interaction,
-                        page: self.overview_system_settings_page,
-                        appearance: self.preferences.appearance,
-                        application_scale_percent: self.preferences.application_scale_percent,
-                        scroll_speed: self.preferences.scroll_speed,
-                        natural_scroll: self.preferences.natural_scroll,
-                        reduced_motion: self.preferences.reduced_motion,
-                        high_contrast: self.preferences.high_contrast,
-                        screensaver: self.effective_screensaver_settings(),
-                        allowed_screensavers: ScreensaverKind::ALL
-                            .into_iter()
-                            .filter(|screensaver| {
-                                self.machine_policy.screensaver_allowed(*screensaver)
-                            })
-                            .collect(),
-                        screensaver_idle_locked: self
-                            .machine_policy
-                            .maximum_screensaver_idle_seconds()
-                            .is_some()
-                            || self.legacy_lock_idle_seconds.is_some(),
-                        screensaver_lock_delay_locked: self.machine_policy.require_screen_lock()
-                            || self
-                                .machine_policy
-                                .maximum_screensaver_lock_delay_seconds()
-                                .is_some()
-                            || self.legacy_lock_idle_seconds.is_some(),
-                        overview_background: self.preferences.overview_background.clone(),
-                        background_choices: background_choices(),
-                        background_page: self.overview_background_page,
-                        use_for_login: self.overview_background_use_for_login,
-                        login_background_locked: env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED")
-                            .is_some(),
-                    });
+            let native_surfaces = if self.native_settings_visible() {
+                self.native_settings.surfaces()
+            } else {
+                Vec::new()
+            };
             self.output.render(
                 &mut self.renderer,
                 &self.workspace_buffers,
@@ -7037,7 +6985,7 @@ impl State {
                 self.overview_power_open
                     .then_some(self.overview_interaction),
                 self.workspace_creation.clone(),
-                overview_system_settings,
+                &native_surfaces,
                 screensaver_buffer.as_ref(),
                 session_fade_alpha(
                     self.session_fade_started,
@@ -7137,6 +7085,11 @@ impl State {
                 self.metrics.frame_callbacks += send_frames(&popup.surface, elapsed) as u64;
             }
         }
+        if self.native_settings_visible() {
+            for (surface, _) in self.native_settings.surfaces() {
+                self.metrics.frame_callbacks += send_frames(&surface, elapsed) as u64;
+            }
+        }
         self.write_metrics()?;
         self.output_dirty = false;
         self.full_output_damage = false;
@@ -7195,6 +7148,12 @@ impl State {
 
     fn mark_surface_dirty(&mut self, surface: &WlSurface) {
         let root = Self::root_surface(surface);
+        if self.native_settings.owns(&root) {
+            self.output_dirty = true;
+            self.full_output_damage = true;
+            return;
+        }
+
         if matches!(&self.cursor_image, CursorImageStatus::Surface(cursor) if *cursor == root) {
             self.damage_cursor_at(self.pointer_location);
             return;
@@ -7344,7 +7303,6 @@ impl State {
             self.overview_power_open = false;
             self.workspace_creation = None;
             self.workspace_title_edit = None;
-            self.overview_system_settings_open = false;
             self.view_mode = view_mode;
             // Overview hover overlays use final card geometry. Activating one
             // while the card is still zooming can composite a stationary edge
@@ -7364,26 +7322,13 @@ impl State {
     }
 
     fn overview_modal_open(&self) -> bool {
-        self.view_mode == ViewMode::Overview
-            && (self.overview_power_open || self.overview_system_settings_open)
+        self.view_mode == ViewMode::Overview && self.overview_power_open
     }
 
     fn overview_control_at_pointer(&self) -> Option<OverviewControl> {
         if self.overview_power_open {
             overview_power_action(self.output.size, self.pointer_location, 0x110)
                 .map(OverviewControl::Power)
-        } else if self.overview_system_settings_open {
-            overview_system_setting_action(
-                self.output.size,
-                self.pointer_location,
-                0x110,
-                self.overview_system_settings_page,
-                background_choices()
-                    .len()
-                    .saturating_sub(self.overview_background_page.saturating_mul(8)),
-                self.overview_background_page,
-            )
-            .map(OverviewControl::Setting)
         } else {
             None
         }
@@ -7392,7 +7337,6 @@ impl State {
     fn activate_overview_control(&mut self, control: OverviewControl) {
         let result = match control {
             OverviewControl::Power(action) => self.apply_overview_power_action(action),
-            OverviewControl::Setting(action) => self.apply_overview_system_setting(action),
         };
         self.overview_interaction.pressed = None;
         if let Err(error) = result {
@@ -7405,7 +7349,6 @@ impl State {
     fn overview_keyboard(&mut self, key: u32, pressed: bool, reverse: bool) {
         if key == keysyms::KEY_Escape && pressed {
             self.overview_power_open = false;
-            self.overview_system_settings_open = false;
             self.overview_interaction = OverviewInteraction::default();
         } else if (key == keysyms::KEY_Tab || key == keysyms::KEY_ISO_Left_Tab) && pressed {
             let controls: Vec<OverviewControl> = if self.overview_power_open {
@@ -7420,17 +7363,7 @@ impl State {
                 .map(OverviewControl::Power)
                 .collect()
             } else {
-                overview_setting_controls(
-                    self.output.size,
-                    self.overview_system_settings_page,
-                    background_choices()
-                        .len()
-                        .saturating_sub(self.overview_background_page * 8),
-                    self.overview_background_page,
-                )
-                .into_iter()
-                .map(|(_, a)| OverviewControl::Setting(a))
-                .collect()
+                Vec::new()
             };
             self.overview_interaction
                 .focus_next(&controls, reverse || key == keysyms::KEY_ISO_Left_Tab);
@@ -7453,6 +7386,10 @@ impl State {
     }
 
     fn update_overview_hover(&mut self) {
+        if self.native_settings_visible() {
+            self.set_overview_hovered(None);
+            return;
+        }
         if self.overview_modal_open() {
             let hovered = self.overview_control_at_pointer();
             if self.overview_interaction.hovered != hovered {
@@ -7467,16 +7404,15 @@ impl State {
             && self.workspace_close_confirmation.is_none()
             && !self.overview_power_open
             && self.workspace_creation.is_none()
-            && self.overview_context_menu.is_none()
-            && !self.overview_system_settings_open)
-            .then(|| {
-                overview_card_hit(
-                    self.output.size,
-                    &self.workspace_active,
-                    self.pointer_location,
-                )
-            })
-            .flatten();
+            && self.overview_context_menu.is_none())
+        .then(|| {
+            overview_card_hit(
+                self.output.size,
+                &self.workspace_active,
+                self.pointer_location,
+            )
+        })
+        .flatten();
         self.set_overview_hovered(hovered);
     }
 
@@ -7881,161 +7817,6 @@ impl State {
         Ok(())
     }
 
-    fn apply_overview_system_setting(
-        &mut self,
-        action: OverviewSystemSettingAction,
-    ) -> Result<(), String> {
-        match action {
-            OverviewSystemSettingAction::OpenPage(page) => {
-                self.overview_system_settings_page = page;
-                self.overview_interaction = OverviewInteraction::default();
-                Ok(())
-            }
-            OverviewSystemSettingAction::SetAppearance(mode) => {
-                self.apply_shell_command(match mode {
-                    AppearanceMode::Dark => "v1 appearance dark",
-                    AppearanceMode::Light => "v1 appearance light",
-                })
-            }
-            OverviewSystemSettingAction::SetApplicationScale(percent) => {
-                self.apply_shell_command(&format!("v1 application-scale {percent}"))
-            }
-            OverviewSystemSettingAction::SetScrollSpeed(speed) => {
-                self.apply_shell_command(match speed {
-                    ScrollSpeed::Slow => "v1 scroll-speed slow",
-                    ScrollSpeed::Standard => "v1 scroll-speed standard",
-                    ScrollSpeed::Fast => "v1 scroll-speed fast",
-                })
-            }
-            OverviewSystemSettingAction::ToggleNaturalScroll => {
-                self.apply_shell_command(if self.preferences.natural_scroll {
-                    "v1 natural-scroll disabled"
-                } else {
-                    "v1 natural-scroll enabled"
-                })
-            }
-            OverviewSystemSettingAction::ToggleReducedMotion => {
-                self.apply_shell_command(if self.preferences.reduced_motion {
-                    "v1 reduced-motion disabled"
-                } else {
-                    "v1 reduced-motion enabled"
-                })
-            }
-            OverviewSystemSettingAction::ToggleHighContrast => {
-                self.apply_shell_command(if self.preferences.high_contrast {
-                    "v1 high-contrast disabled"
-                } else {
-                    "v1 high-contrast enabled"
-                })
-            }
-            OverviewSystemSettingAction::OpenScreensavers => {
-                self.overview_system_settings_page = OverviewSystemSettingsPage::Screensavers;
-                Ok(())
-            }
-            OverviewSystemSettingAction::SelectScreensaver(screensaver) => {
-                if !self.machine_policy.screensaver_allowed(screensaver) {
-                    return Err("That screensaver is disabled by administrator policy.".to_owned());
-                }
-                self.apply_shell_command(&format!("v1 screensaver {}", screensaver.label()))
-            }
-            OverviewSystemSettingAction::PreviewScreensaver => {
-                let now = Instant::now();
-                let settings = self.effective_screensaver_settings();
-                let _ = self.screensaver.input(now, settings);
-                self.screensaver_preview = Some(ScreensaverPreview {
-                    kind: settings.kind,
-                    started_at: now,
-                    exit_button_pressed: false,
-                });
-                Ok(())
-            }
-            OverviewSystemSettingAction::ChangeScreensaverIdle(direction) => {
-                if self
-                    .machine_policy
-                    .maximum_screensaver_idle_seconds()
-                    .is_some()
-                    || self.legacy_lock_idle_seconds.is_some()
-                {
-                    return Err("The idle delay is managed by administrator policy.".to_owned());
-                }
-                let current = self.preferences.screensaver_idle_seconds;
-                let next = adjacent_step(&SCREENSAVER_IDLE_STEPS, current, direction);
-                self.apply_shell_command(&format!("v1 screensaver-idle-seconds {next}"))
-            }
-            OverviewSystemSettingAction::ChangeScreensaverLockDelay(direction) => {
-                if self.machine_policy.require_screen_lock()
-                    || self
-                        .machine_policy
-                        .maximum_screensaver_lock_delay_seconds()
-                        .is_some()
-                    || self.legacy_lock_idle_seconds.is_some()
-                {
-                    return Err(
-                        "The unlock requirement is managed by administrator policy.".to_owned()
-                    );
-                }
-                let steps = [Some(0), Some(5), Some(30), Some(300), None];
-                let current = self.preferences.screensaver_lock_delay_seconds;
-                let next = adjacent_step(&steps, current, direction);
-                self.apply_shell_command(&format!(
-                    "v1 screensaver-lock-delay-seconds {}",
-                    next.map_or_else(|| "never".to_owned(), |seconds| seconds.to_string())
-                ))
-            }
-            OverviewSystemSettingAction::SelectBackground(index) => {
-                let selection = background_choices()
-                    .get(index)
-                    .cloned()
-                    .ok_or_else(|| "That background is no longer available.".to_owned())?;
-                self.apply_overview_background(&selection)?;
-                if self.overview_background_use_for_login {
-                    update_login_background(&selection)?;
-                }
-                Ok(())
-            }
-            OverviewSystemSettingAction::ImportBackground => {
-                self.start_overview_background_import()
-            }
-            OverviewSystemSettingAction::ToggleLoginBackground => {
-                if env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED").is_some() {
-                    return Err("Login artwork is locked by administrator policy.".to_owned());
-                }
-                self.overview_background_use_for_login = !self.overview_background_use_for_login;
-                Ok(())
-            }
-            OverviewSystemSettingAction::PreviousBackgroundPage => {
-                self.overview_background_page = self.overview_background_page.saturating_sub(1);
-                Ok(())
-            }
-            OverviewSystemSettingAction::NextBackgroundPage => {
-                let pages = background_choices().len().div_ceil(8).max(1);
-                self.overview_background_page = (self.overview_background_page + 1).min(pages - 1);
-                Ok(())
-            }
-            OverviewSystemSettingAction::Back => {
-                self.overview_system_settings_page = match self.overview_system_settings_page {
-                    OverviewSystemSettingsPage::Screensavers => {
-                        OverviewSystemSettingsPage::ScreenLock
-                    }
-                    OverviewSystemSettingsPage::Main
-                    | OverviewSystemSettingsPage::Input
-                    | OverviewSystemSettingsPage::Accessibility
-                    | OverviewSystemSettingsPage::ScreenLock
-                    | OverviewSystemSettingsPage::Backgrounds => OverviewSystemSettingsPage::Main,
-                };
-                Ok(())
-            }
-            OverviewSystemSettingAction::Close => {
-                self.overview_system_settings_open = false;
-                self.overview_system_settings_page = OverviewSystemSettingsPage::Main;
-                Ok(())
-            }
-        }?;
-        self.output_dirty = true;
-        self.full_output_damage = true;
-        Ok(())
-    }
-
     fn apply_overview_power_action(&mut self, action: OverviewPowerAction) -> Result<(), String> {
         self.overview_power_open = false;
         self.output_dirty = true;
@@ -8059,72 +7840,6 @@ impl State {
                 };
                 start_session_action(action)
                     .map_err(|error| format!("The power action could not be started: {error}"))
-            }
-        }
-    }
-
-    fn start_overview_background_import(&mut self) -> Result<(), String> {
-        if self.overview_background_importer.is_some() {
-            return Ok(());
-        }
-        let workspace = self
-            .workspace_active
-            .iter()
-            .position(|active| *active)
-            .unwrap_or(0);
-        let mut command = Command::new("outpost-shell");
-        command
-            .arg("--background-import=overview")
-            .env("WAYLAND_DISPLAY", &self.wayland_display)
-            .env("GDK_BACKEND", "wayland")
-            .env("GSK_RENDERER", "cairo")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        configure_gtk_theme(&mut command);
-        self.overview_background_importer = Some(
-            command
-                .spawn()
-                .map_err(|error| format!("The background chooser could not start: {error}"))?,
-        );
-        self.overview_system_settings_open = false;
-        self.set_view_mode(ViewMode::Workspace(workspace), Instant::now());
-        Ok(())
-    }
-
-    fn advance_overview_background_import(&mut self) {
-        let Some(importer) = self.overview_background_importer.as_mut() else {
-            return;
-        };
-        match importer.try_wait() {
-            Ok(Some(_)) => {
-                self.overview_background_importer = None;
-                if self.overview_background_use_for_login
-                    && let Err(error) =
-                        update_login_background(&self.preferences.overview_background)
-                {
-                    tracing::warn!(
-                        ?error,
-                        "could not apply imported Overview background to login screen"
-                    );
-                    let _ = self.add_notification(
-                        "Login background was not changed",
-                        error,
-                        Instant::now(),
-                    );
-                }
-                self.overview_system_settings_open = true;
-                self.overview_interaction = OverviewInteraction::default();
-                self.overview_system_settings_page = OverviewSystemSettingsPage::Backgrounds;
-                self.output.overview_system_settings_state = None;
-                self.set_view_mode(ViewMode::Overview, Instant::now());
-                self.output_dirty = true;
-                self.full_output_damage = true;
-            }
-            Ok(None) => {}
-            Err(error) => {
-                tracing::warn!(?error, "could not inspect Overview background chooser");
-                self.overview_background_importer = None;
             }
         }
     }
@@ -8624,6 +8339,9 @@ impl State {
                             if state.session_lock.is_some() {
                                 return smithay::input::keyboard::FilterResult::Forward;
                             }
+                            if state.native_settings_visible() {
+                                return smithay::input::keyboard::FilterResult::Forward;
+                            }
                             if state.overview_modal_open() {
                                 state.overview_keyboard(
                                     key.modified_sym().raw(),
@@ -8774,7 +8492,9 @@ impl State {
                 if self.view_transition.is_some() {
                     return;
                 }
-                if self.view_mode == ViewMode::Overview || self.overview_context_menu.is_some() {
+                if (self.view_mode == ViewMode::Overview && !self.native_settings_visible())
+                    || self.overview_context_menu.is_some()
+                {
                     return;
                 }
                 if self.notification_at_pointer().is_some() {
@@ -8845,6 +8565,28 @@ impl State {
                         self.notification_click_intercepted = false;
                         self.compositor_resize_intercepted = false;
                         self.pressed_serial = None;
+                    }
+                    return;
+                }
+                if self.native_settings_visible() {
+                    if self.overview_click_intercepted {
+                        if event.state() == ButtonState::Released {
+                            self.overview_click_intercepted = false;
+                        }
+                        return;
+                    }
+                    self.send_pointer_motion(event.time_msec());
+                    if let Some(pointer) = self.seat.get_pointer() {
+                        pointer.button(
+                            self,
+                            &smithay::input::pointer::ButtonEvent {
+                                serial: SERIAL_COUNTER.next_serial(),
+                                time: event.time_msec(),
+                                button: event.button_code(),
+                                state: event.state(),
+                            },
+                        );
+                        pointer.frame(self);
                     }
                     return;
                 }
@@ -8950,7 +8692,6 @@ impl State {
                                         ));
                                     self.overview_context_menu = None;
                                     self.workspace_close_confirmation = None;
-                                    self.overview_system_settings_open = false;
                                     self.set_overview_hovered(None);
                                     self.output_dirty = true;
                                     self.full_output_damage = true;
@@ -8958,10 +8699,14 @@ impl State {
                                 }
                                 OverviewFooterAction::Settings => {
                                     self.overview_click_intercepted = true;
-                                    self.overview_system_settings_open = true;
+                                    if let Err(error) = self.open_native_settings() {
+                                        let _ = self.add_notification(
+                                            "Settings unavailable",
+                                            error,
+                                            Instant::now(),
+                                        );
+                                    }
                                     self.overview_interaction = OverviewInteraction::default();
-                                    self.overview_system_settings_page =
-                                        OverviewSystemSettingsPage::Main;
                                     self.overview_context_menu = None;
                                     self.workspace_close_confirmation = None;
                                     self.workspace_creation = None;
@@ -8977,7 +8722,6 @@ impl State {
                                     self.overview_context_menu = None;
                                     self.workspace_close_confirmation = None;
                                     self.workspace_creation = None;
-                                    self.overview_system_settings_open = false;
                                     self.set_overview_hovered(None);
                                     self.output_dirty = true;
                                     self.full_output_damage = true;
@@ -9238,6 +8982,22 @@ impl State {
     }
 
     fn send_pointer_motion(&mut self, time: u32) {
+        if self.native_settings_visible() {
+            let under = self.native_pointer_target();
+            if let Some(pointer) = self.seat.get_pointer() {
+                pointer.motion(
+                    self,
+                    under,
+                    &smithay::input::pointer::MotionEvent {
+                        location: self.pointer_location,
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time,
+                    },
+                );
+                pointer.frame(self);
+            }
+            return;
+        }
         let target = (workspace_pointer_routing_enabled(self.view_mode)
             && self.overview_context_menu.is_none()
             && self.workspace_close_confirmation.is_none()
@@ -10899,10 +10659,33 @@ impl XdgShellHandler for State {
     }
 
     fn popup_destroyed(&mut self, surface: PopupSurface) {
+        if self.native_settings.owns(surface.wl_surface()) {
+            self.native_settings
+                .popups
+                .retain(|(popup, _)| popup.wl_surface() != surface.wl_surface());
+            self.output_dirty = true;
+            self.full_output_damage = true;
+            return;
+        }
         self.remove_popup_surface(surface.wl_surface());
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if self.native_settings.owns(surface.wl_surface()) {
+            self.native_settings
+                .windows
+                .retain(|(window, _)| window.wl_surface() != surface.wl_surface());
+            let focus = self
+                .native_settings
+                .windows
+                .last()
+                .map(|(window, _)| window.wl_surface().clone());
+            if let Some(keyboard) = self.seat.get_keyboard() {
+                keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+            }
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        }
         self.remove_toplevel_surface(surface.wl_surface());
     }
 }
@@ -11053,6 +10836,37 @@ delegate_viewporter!(State);
 delegate_xdg_shell!(State);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if env::args().nth(1).as_deref() == Some("--settings-thumbnails") {
+        let directory = PathBuf::from(env::args_os().nth(2).ok_or("missing thumbnail directory")?);
+        fs::create_dir_all(&directory)?;
+        for kind in ScreensaverKind::ALL {
+            let path = directory.join(format!("{}.png", kind.label()));
+            if path.is_file() {
+                continue;
+            }
+            // Poll the existing bounded renderer in this helper, never on the compositor loop.
+            for _ in 0..1000 {
+                screensaver_worker::poll();
+                if let Some(pixels) =
+                    screensaver_pixels((320, 180).into(), kind, Duration::from_millis(12345), true)
+                {
+                    let surface = cairo::ImageSurface::create_for_data(
+                        (*pixels).clone(),
+                        cairo::Format::ARgb32,
+                        320,
+                        180,
+                        1280,
+                    )?;
+                    let temporary = path.with_extension("tmp");
+                    surface.write_to_png(&mut File::create(&temporary)?)?;
+                    fs::rename(temporary, &path)?;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        return Ok(());
+    }
     if env::args().nth(1).as_deref() == Some("--screensaver-renderer") {
         return screensaver_worker::run(|request| {
             let mut surface = cairo::ImageSurface::create(
@@ -11362,6 +11176,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut state = State {
+        native_settings: NativeSettings::default(),
         greeter_mode,
         session_lock: None,
         screensaver: screensaver::Controller::new(Instant::now()),
@@ -11451,11 +11266,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         overview_interaction: OverviewInteraction::default(),
         workspace_creation: None,
         workspace_title_edit: None,
-        overview_system_settings_open: false,
-        overview_system_settings_page: OverviewSystemSettingsPage::Main,
-        overview_background_use_for_login: false,
-        overview_background_page: 0,
-        overview_background_importer: None,
         interactive_action: None,
         snap_preview: None,
         compositor_resize_intercepted: false,
@@ -11535,7 +11345,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
         state.advance_screensaver(Instant::now());
         state.advance_session_lock();
-        state.advance_overview_background_import();
+        state.advance_native_settings();
         state.reload_machine_policy_if_needed(Instant::now());
         state.advance_wheel_animation();
         state.begin_pending_clipboard_capture();
@@ -12240,8 +12050,6 @@ fn create_direct_output(
             overview_power_state: None,
             workspace_creation_buffer: None,
             workspace_creation_state: None,
-            overview_system_settings_buffer: None,
-            overview_system_settings_state: None,
             zoom_notice: None,
             notification_toasts: None,
             session_transition_overlay: create_session_transition_overlay(output_size)?,
@@ -12358,39 +12166,6 @@ fn create_screensaver_buffer(
     // This cover is compositor-owned: renderer failure never exposes a locked Workspace.
     create_session_transition_overlay(size)
 }
-fn draw_isolated_screensaver(
-    context: &cairo::Context,
-    rect: CoreRect,
-    kind: ScreensaverKind,
-    elapsed: Duration,
-    reduced: bool,
-) -> Result<(), cairo::Error> {
-    context.save()?;
-    context.rectangle(
-        rect.x as f64,
-        rect.y as f64,
-        rect.width as f64,
-        rect.height as f64,
-    );
-    context.clip();
-    context.set_source_rgb(0.01, 0.02, 0.025);
-    context.paint()?;
-    if let Some(pixels) =
-        screensaver_pixels((rect.width, rect.height).into(), kind, elapsed, reduced)
-    {
-        let surface = cairo::ImageSurface::create_for_data(
-            (*pixels).clone(),
-            cairo::Format::ARgb32,
-            rect.width,
-            rect.height,
-            rect.width * 4,
-        )?;
-        context.set_source_surface(&surface, rect.x as f64, rect.y as f64)?;
-        context.paint()?;
-    }
-    context.restore()
-}
-
 #[cfg(test)]
 fn create_screensaver_buffer_local(
     physical_size: Size<i32, Physical>,
@@ -15100,942 +14875,6 @@ fn create_workspace_capabilities(
     ))
 }
 
-fn overview_settings_modal(size: Size<i32, Physical>) -> CoreRect {
-    let width = 1120.min(size.w.saturating_sub(48)).max(1);
-    let height = 700.min(size.h.saturating_sub(48)).max(1);
-    CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
-}
-fn overview_settings_nav_width(size: Size<i32, Physical>) -> i32 {
-    if size.w < 1000 { 150 } else { 200 }
-}
-fn overview_system_settings_frame(
-    size: Size<i32, Physical>,
-    _page: OverviewSystemSettingsPage,
-) -> CoreRect {
-    let outer = overview_settings_modal(size);
-    let nav = overview_settings_nav_width(size);
-    CoreRect::new(
-        outer.x + nav,
-        outer.y + 72,
-        outer.width - nav,
-        outer.height - 72,
-    )
-}
-fn overview_settings_navigation(
-    size: Size<i32, Physical>,
-) -> Vec<(CoreRect, &'static str, OverviewSystemSettingsPage)> {
-    let outer = overview_settings_modal(size);
-    [
-        ("Appearance", OverviewSystemSettingsPage::Main),
-        ("Background", OverviewSystemSettingsPage::Backgrounds),
-        ("Mouse & scrolling", OverviewSystemSettingsPage::Input),
-        ("Accessibility", OverviewSystemSettingsPage::Accessibility),
-        ("Screen Lock", OverviewSystemSettingsPage::ScreenLock),
-    ]
-    .into_iter()
-    .enumerate()
-    .map(|(i, (label, page))| {
-        (
-            CoreRect::new(
-                outer.x + 12,
-                outer.y + 100 + i as i32 * 48,
-                overview_settings_nav_width(size) - 24,
-                40,
-            ),
-            label,
-            page,
-        )
-    })
-    .collect()
-}
-fn overview_setting_choice_rect(
-    frame: CoreRect,
-    row: usize,
-    index: usize,
-    count: usize,
-) -> CoreRect {
-    let width = (frame.width - 56 - (count as i32 - 1) * 8) / count as i32;
-    CoreRect::new(
-        frame.x + 28 + index as i32 * (width + 8),
-        frame.y + 150 + row as i32 * 130,
-        width,
-        38,
-    )
-}
-
-fn screen_lock_screensaver_rect(frame: CoreRect) -> CoreRect {
-    CoreRect::new(frame.x + 28, frame.y + 104, frame.width - 56, 126)
-}
-
-fn screen_lock_timing_rect(frame: CoreRect, index: usize) -> CoreRect {
-    let gap = 14;
-    let width = (frame.width - 56 - gap) / 2;
-    CoreRect::new(
-        frame.x + 28 + index as i32 * (width + gap),
-        frame.y + 246,
-        width,
-        154,
-    )
-}
-
-fn setting_step_button_rect(card: CoreRect, forward: bool) -> CoreRect {
-    CoreRect::new(
-        if forward {
-            card.right() - 48
-        } else {
-            card.x + 16
-        },
-        card.bottom() - 52,
-        36,
-        36,
-    )
-}
-
-fn screensaver_tile_rect(frame: CoreRect, index: usize) -> CoreRect {
-    let gap = 14;
-    let width = (frame.width - 56 - gap * 2) / 3;
-    let height = (frame.height - 112 - 80 - gap) / 2;
-    CoreRect::new(
-        frame.x + 28 + (index % 3) as i32 * (width + gap),
-        frame.y + 112 + (index / 3) as i32 * (height + gap),
-        width,
-        height,
-    )
-}
-
-fn overview_background_tile_rect(frame: CoreRect, index: usize) -> CoreRect {
-    let gap = 12;
-    let width = (frame.width - 56 - gap * 3) / 4;
-    CoreRect::new(
-        frame.x + 28 + (index % 4) as i32 * (width + gap),
-        frame.y + 105 + (index / 4) as i32 * ((frame.height - 225) / 2),
-        width,
-        ((frame.height - 225) / 2 - 12).max(1),
-    )
-}
-
-fn overview_setting_controls(
-    size: Size<i32, Physical>,
-    page: OverviewSystemSettingsPage,
-    background_count: usize,
-    background_page: usize,
-) -> Vec<(CoreRect, OverviewSystemSettingAction)> {
-    use OverviewSystemSettingAction as A;
-    let frame = overview_system_settings_frame(size, page);
-    let outer = overview_settings_modal(size);
-    let mut controls = overview_settings_navigation(size)
-        .into_iter()
-        .map(|(r, _, p)| (r, A::OpenPage(p)))
-        .collect::<Vec<_>>();
-    controls.push((
-        CoreRect::new(outer.right() - 52, outer.y + 18, 34, 34),
-        A::Close,
-    ));
-    match page {
-        OverviewSystemSettingsPage::Main => {
-            for (i, mode) in [AppearanceMode::Dark, AppearanceMode::Light]
-                .into_iter()
-                .enumerate()
-            {
-                controls.push((
-                    overview_setting_choice_rect(frame, 0, i, 2),
-                    A::SetAppearance(mode),
-                ));
-            }
-            for (i, percent) in [85, 100, 115].into_iter().enumerate() {
-                controls.push((
-                    overview_setting_choice_rect(frame, 1, i, 3),
-                    A::SetApplicationScale(percent),
-                ));
-            }
-        }
-        OverviewSystemSettingsPage::Input => {
-            for (i, speed) in [ScrollSpeed::Slow, ScrollSpeed::Standard, ScrollSpeed::Fast]
-                .into_iter()
-                .enumerate()
-            {
-                controls.push((
-                    overview_setting_choice_rect(frame, 0, i, 3),
-                    A::SetScrollSpeed(speed),
-                ));
-            }
-            controls.push((
-                overview_setting_choice_rect(frame, 1, 0, 1),
-                A::ToggleNaturalScroll,
-            ));
-        }
-        OverviewSystemSettingsPage::Accessibility => {
-            controls.push((
-                overview_setting_choice_rect(frame, 0, 0, 1),
-                A::ToggleReducedMotion,
-            ));
-            controls.push((
-                overview_setting_choice_rect(frame, 1, 0, 1),
-                A::ToggleHighContrast,
-            ));
-        }
-        OverviewSystemSettingsPage::ScreenLock => {
-            controls.push((screen_lock_screensaver_rect(frame), A::OpenScreensavers));
-            for (i, prev, next) in [
-                (0, A::ChangeScreensaverIdle(-1), A::ChangeScreensaverIdle(1)),
-                (
-                    1,
-                    A::ChangeScreensaverLockDelay(-1),
-                    A::ChangeScreensaverLockDelay(1),
-                ),
-            ] {
-                let card = screen_lock_timing_rect(frame, i);
-                controls.push((setting_step_button_rect(card, false), prev));
-                controls.push((setting_step_button_rect(card, true), next));
-            }
-        }
-        OverviewSystemSettingsPage::Screensavers => {
-            for (i, kind) in ScreensaverKind::ALL.into_iter().enumerate() {
-                controls.push((screensaver_tile_rect(frame, i), A::SelectScreensaver(kind)));
-            }
-            controls.push((
-                CoreRect::new(frame.x + 28, frame.bottom() - 58, 92, 36),
-                A::Back,
-            ));
-            controls.push((
-                CoreRect::new(frame.right() - 164, frame.bottom() - 58, 136, 36),
-                A::PreviewScreensaver,
-            ));
-        }
-        OverviewSystemSettingsPage::Backgrounds => {
-            for i in 0..background_count.min(8) {
-                controls.push((
-                    overview_background_tile_rect(frame, i),
-                    A::SelectBackground(background_page * 8 + i),
-                ));
-            }
-            controls.extend(overview_background_controls(frame));
-        }
-    }
-    controls
-}
-fn overview_background_controls(frame: CoreRect) -> Vec<(CoreRect, OverviewSystemSettingAction)> {
-    use OverviewSystemSettingAction as A;
-    vec![
-        (
-            CoreRect::new(frame.x + 28, frame.bottom() - 100, 132, 36),
-            A::ImportBackground,
-        ),
-        (
-            CoreRect::new(
-                frame.x + 28,
-                frame.bottom() - 54,
-                (frame.width - 160).max(1),
-                36,
-            ),
-            A::ToggleLoginBackground,
-        ),
-        (
-            CoreRect::new(frame.right() - 116, frame.bottom() - 100, 36, 36),
-            A::PreviousBackgroundPage,
-        ),
-        (
-            CoreRect::new(frame.right() - 68, frame.bottom() - 100, 36, 36),
-            A::NextBackgroundPage,
-        ),
-    ]
-}
-fn overview_system_setting_action(
-    size: Size<i32, Physical>,
-    point: Point<f64, Logical>,
-    button: u32,
-    page: OverviewSystemSettingsPage,
-    background_count: usize,
-    background_page: usize,
-) -> Option<OverviewSystemSettingAction> {
-    if button != 0x110 {
-        return None;
-    }
-    let point = CorePoint::new(point.x, point.y);
-    if !overview_settings_modal(size).contains(point) {
-        return Some(OverviewSystemSettingAction::Close);
-    }
-    overview_setting_controls(size, page, background_count, background_page)
-        .into_iter()
-        .find_map(|(r, a)| r.contains(point).then_some(a))
-}
-
-fn overview_background_name(selection: &str) -> String {
-    if selection == "default" {
-        return "Outpost Horizon".to_owned();
-    }
-    if let Some(background) = outpost_tokens::background(selection) {
-        return background.name.to_owned();
-    }
-    let imported = selection.trim_start_matches("imported:");
-    let short = imported
-        .strip_prefix("background-")
-        .and_then(|name| name.strip_suffix(".png"))
-        .unwrap_or(imported);
-    format!("Imported {}", &short[..short.len().min(8)])
-}
-
-fn screensaver_name(screensaver: ScreensaverKind) -> &'static str {
-    match screensaver {
-        ScreensaverKind::EmberField => "Gravity Field",
-        ScreensaverKind::OrbitGarden => "Solar Journey",
-        ScreensaverKind::OutpostDrift => "Outpost Grid",
-        ScreensaverKind::OutpostTide => "Outpost Tide",
-        ScreensaverKind::OutpostAurora => "Outpost Aurora",
-        ScreensaverKind::OutpostRelay => "Outpost Relay",
-    }
-}
-
-fn screensaver_description(screensaver: ScreensaverKind) -> &'static str {
-    match screensaver {
-        ScreensaverKind::EmberField => "Interacting gravity wells and flowing particle orbits",
-        ScreensaverKind::OrbitGarden => "Planet maps: NASA / Solar System Scope (CC BY 4.0)",
-        ScreensaverKind::OutpostDrift => "Living contours and survey paths",
-        ScreensaverKind::OutpostTide => "Shimmering water and drifting mist",
-        ScreensaverKind::OutpostAurora => "Soft light curtains over frozen terrain",
-        ScreensaverKind::OutpostRelay => "Quiet traffic above a distant world",
-    }
-}
-
-fn adjacent_step<T: Copy + PartialEq>(steps: &[T], current: T, direction: i8) -> T {
-    let index = steps.iter().position(|step| *step == current).unwrap_or(0);
-    if direction < 0 {
-        steps[index.saturating_sub(1)]
-    } else {
-        steps[(index + 1).min(steps.len().saturating_sub(1))]
-    }
-}
-
-fn idle_delay_name(seconds: u32) -> String {
-    match seconds {
-        60 => "1 minute".to_owned(),
-        3_600 => "1 hour".to_owned(),
-        seconds if seconds.is_multiple_of(60) => format!("{} minutes", seconds / 60),
-        seconds => format!("{seconds} seconds"),
-    }
-}
-
-fn lock_delay_name(delay: Option<u32>) -> String {
-    match delay {
-        None => "Never".to_owned(),
-        Some(0) => "Immediately".to_owned(),
-        Some(300) => "After 5 minutes".to_owned(),
-        Some(seconds) => format!("After {seconds} seconds"),
-    }
-}
-
-fn draw_overview_background_preview(
-    context: &cairo::Context,
-    selection: &str,
-    rect: CoreRect,
-) -> Result<(), Box<dyn std::error::Error>> {
-    const DEFAULT: &[u8] = include_bytes!("../../../design/backgrounds/summary-wallpaper.png");
-    let wallpaper = load_background_surface(selection, DEFAULT)?;
-    let scale = (f64::from(rect.width) / f64::from(wallpaper.width()))
-        .max(f64::from(rect.height) / f64::from(wallpaper.height()));
-    let width = f64::from(wallpaper.width()) * scale;
-    let height = f64::from(wallpaper.height()) * scale;
-    context.save()?;
-    context.rectangle(
-        f64::from(rect.x),
-        f64::from(rect.y),
-        f64::from(rect.width),
-        f64::from(rect.height),
-    );
-    context.clip();
-    context.translate(
-        f64::from(rect.x) + (f64::from(rect.width) - width) / 2.0,
-        f64::from(rect.y) + (f64::from(rect.height) - height) / 2.0,
-    );
-    context.scale(scale, scale);
-    context.set_source_surface(&wallpaper, 0.0, 0.0)?;
-    context.paint()?;
-    context.restore()?;
-    Ok(())
-}
-
-fn draw_bounded_overview_text(
-    c: &cairo::Context,
-    text: &str,
-    width: f64,
-) -> Result<(), cairo::Error> {
-    if c.text_extents(text)?.width() <= width {
-        return c.show_text(text);
-    }
-    let mut short = text.to_owned();
-    while !short.is_empty() {
-        short.pop();
-        let label = format!("{short}…");
-        if c.text_extents(&label)?.width() <= width {
-            return c.show_text(&label);
-        }
-    }
-    Ok(())
-}
-
-fn draw_settings_feedback(
-    c: &cairo::Context,
-    size: Size<i32, Physical>,
-    settings: &OverviewSystemSettingsState,
-) -> Result<(), cairo::Error> {
-    for (rect, action) in overview_setting_controls(
-        size,
-        settings.page,
-        settings
-            .background_choices
-            .len()
-            .saturating_sub(settings.background_page * 8),
-        settings.background_page,
-    ) {
-        draw_overview_feedback(
-            c,
-            rect,
-            OverviewControl::Setting(action),
-            settings.interaction,
-        )?;
-    }
-    Ok(())
-}
-
-fn create_overview_system_settings(
-    physical_size: Size<i32, Physical>,
-    size: Size<i32, Physical>,
-    scale: f64,
-    settings: OverviewSystemSettingsState,
-) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
-    let mut surface =
-        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
-    {
-        let context = cairo::Context::new(&surface)?;
-        context.scale(scale, scale);
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.58);
-        context.paint()?;
-        let frame = overview_system_settings_frame(size, settings.page);
-        let outer = overview_settings_modal(size);
-        rounded_rectangle(&context, outer, 14.0);
-        context.set_source_rgba(0.025, 0.055, 0.058, 0.99);
-        context.fill_preserve()?;
-        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
-        context.set_line_width(1.0);
-        context.stroke()?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(28.0);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.move_to(f64::from(outer.x + 28), f64::from(outer.y + 47));
-        context.show_text("System Settings")?;
-        context.set_font_size(22.0);
-        draw_centered_text(
-            &context,
-            CoreRect::new(outer.right() - 52, outer.y + 18, 34, 34),
-            "×",
-        )?;
-        context.set_source_rgba(0.60, 0.62, 0.58, 0.20);
-        context.move_to(f64::from(outer.x + 24), f64::from(outer.y + 72));
-        context.line_to(f64::from(outer.right() - 24), f64::from(outer.y + 72));
-        context.move_to(f64::from(frame.x), f64::from(frame.y + 20));
-        context.line_to(f64::from(frame.x), f64::from(frame.bottom() - 24));
-        context.stroke()?;
-        for (rect, label, page) in overview_settings_navigation(size) {
-            let selected = settings.page == page
-                || (page == OverviewSystemSettingsPage::ScreenLock
-                    && settings.page == OverviewSystemSettingsPage::Screensavers);
-            if selected {
-                rounded_rectangle(&context, rect, 8.0);
-                context.set_source_rgba(0.65, 0.39, 0.12, 0.35);
-                context.fill()?;
-            }
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(13.0);
-            context.set_source_rgb(
-                if selected { 1.0 } else { 0.82 },
-                if selected { 0.70 } else { 0.82 },
-                if selected { 0.28 } else { 0.77 },
-            );
-            context.move_to(f64::from(rect.x + 12), f64::from(rect.y + 25));
-            context.show_text(label)?;
-        }
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.set_font_size(28.0);
-        context.move_to(f64::from(frame.x + 34), f64::from(frame.y + 52));
-        context.show_text(match settings.page {
-            OverviewSystemSettingsPage::Main => "Appearance",
-            OverviewSystemSettingsPage::Input => "Mouse & scrolling",
-            OverviewSystemSettingsPage::Accessibility => "Accessibility",
-            OverviewSystemSettingsPage::ScreenLock => "Screen Lock",
-            OverviewSystemSettingsPage::Screensavers => "Choose a screensaver",
-            OverviewSystemSettingsPage::Backgrounds => "Overview background",
-        })?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        context.set_font_size(13.0);
-        context.set_source_rgb(0.67, 0.67, 0.63);
-        context.move_to(f64::from(frame.x + 34), f64::from(frame.y + 79));
-        draw_bounded_overview_text(
-            &context,
-            match settings.page {
-                OverviewSystemSettingsPage::Main => {
-                    "Choose how applications look. Changes are saved automatically."
-                }
-                OverviewSystemSettingsPage::Input => {
-                    "Set scrolling speed and direction independently."
-                }
-                OverviewSystemSettingsPage::Accessibility => {
-                    "Adjust motion and contrast independently."
-                }
-                OverviewSystemSettingsPage::ScreenLock => {
-                    "Choose the idle scene and when this session requires reauthentication."
-                }
-                OverviewSystemSettingsPage::Screensavers => {
-                    "Select a scene, then preview it full-screen before returning."
-                }
-                OverviewSystemSettingsPage::Backgrounds => {
-                    "Choose bundled artwork or import a personal image for Overview."
-                }
-            },
-            f64::from(frame.width - 68),
-        )?;
-
-        if settings.page == OverviewSystemSettingsPage::ScreenLock {
-            let screensaver = screen_lock_screensaver_rect(frame);
-            rounded_rectangle(&context, screensaver, 10.0);
-            context.set_source_rgba(0.08, 0.12, 0.12, 0.98);
-            context.fill()?;
-            let preview = CoreRect::new(screensaver.x + 10, screensaver.y + 10, 176, 106);
-            draw_isolated_screensaver(
-                &context,
-                preview,
-                settings.screensaver.kind,
-                Duration::from_millis(12_345),
-                false,
-            )?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-            context.set_font_size(18.0);
-            context.set_source_rgb(0.96, 0.94, 0.90);
-            context.move_to(
-                f64::from(screensaver.x + 208),
-                f64::from(screensaver.y + 43),
-            );
-            context.show_text(screensaver_name(settings.screensaver.kind))?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(12.0);
-            context.set_source_rgb(0.67, 0.67, 0.63);
-            context.move_to(
-                f64::from(screensaver.x + 208),
-                f64::from(screensaver.y + 68),
-            );
-            context.show_text(screensaver_description(settings.screensaver.kind))?;
-            context.set_source_rgb(0.96, 0.69, 0.28);
-            context.move_to(
-                f64::from(screensaver.x + 208),
-                f64::from(screensaver.y + 96),
-            );
-            context.show_text("Choose screensaver  ›")?;
-
-            for (index, label, description, value, locked) in [
-                (
-                    0,
-                    "Start after",
-                    "Begin when the session is idle.",
-                    idle_delay_name(settings.screensaver.idle_seconds),
-                    settings.screensaver_idle_locked,
-                ),
-                (
-                    1,
-                    "Require unlock",
-                    "Ask for your password after it starts.",
-                    lock_delay_name(settings.screensaver.lock_delay_seconds),
-                    settings.screensaver_lock_delay_locked,
-                ),
-            ] {
-                let card = screen_lock_timing_rect(frame, index);
-                rounded_rectangle(&context, card, 10.0);
-                context.set_source_rgba(0.08, 0.12, 0.12, 0.98);
-                context.fill()?;
-                context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-                context.set_font_size(15.0);
-                context.set_source_rgb(0.90, 0.88, 0.83);
-                context.move_to(f64::from(card.x + 16), f64::from(card.y + 28));
-                context.show_text(label)?;
-                context.select_font_face(
-                    "Sans",
-                    cairo::FontSlant::Normal,
-                    cairo::FontWeight::Normal,
-                );
-                context.set_font_size(11.0);
-                context.set_source_rgb(0.62, 0.63, 0.59);
-                context.move_to(f64::from(card.x + 16), f64::from(card.y + 50));
-                context.show_text(if locked {
-                    "Administrator managed"
-                } else {
-                    description
-                })?;
-                let previous = setting_step_button_rect(card, false);
-                let next = setting_step_button_rect(card, true);
-                for (button, text) in [(previous, "‹"), (next, "›")] {
-                    rounded_rectangle(&context, button, 7.0);
-                    context.set_source_rgba(0.14, 0.18, 0.18, if locked { 0.45 } else { 1.0 });
-                    context.fill()?;
-                    context.set_font_size(20.0);
-                    context.set_source_rgba(0.96, 0.69, 0.28, if locked { 0.42 } else { 1.0 });
-                    draw_centered_text(&context, button, text)?;
-                }
-                context.set_font_size(14.0);
-                context.set_source_rgba(0.96, 0.94, 0.90, if locked { 0.55 } else { 1.0 });
-                let extents = context.text_extents(&value)?;
-                context.move_to(
-                    f64::from(card.x) + (f64::from(card.width) - extents.width()) / 2.0,
-                    f64::from(card.bottom() - 27),
-                );
-                context.show_text(&value)?;
-            }
-            draw_settings_feedback(&context, size, &settings)?;
-            drop(context);
-            surface.flush();
-            let data = surface.data()?;
-            return Ok(MemoryRenderBuffer::from_slice(
-                &data,
-                Fourcc::Argb8888,
-                (physical_size.w, physical_size.h),
-                1,
-                Transform::Normal,
-                Some(vec![Rectangle::from_size(
-                    (physical_size.w, physical_size.h).into(),
-                )]),
-            ));
-        }
-
-        if settings.page == OverviewSystemSettingsPage::Screensavers {
-            for (index, screensaver) in ScreensaverKind::ALL.into_iter().enumerate() {
-                let tile = screensaver_tile_rect(frame, index);
-                let allowed = settings.allowed_screensavers.contains(&screensaver);
-                rounded_rectangle(&context, tile, 10.0);
-                context.set_source_rgba(0.08, 0.12, 0.12, 0.98);
-                context.fill()?;
-                let preview = CoreRect::new(
-                    tile.x + 8,
-                    tile.y + 8,
-                    tile.width - 16,
-                    (tile.height - 72).max(1),
-                );
-                draw_isolated_screensaver(
-                    &context,
-                    preview,
-                    screensaver,
-                    Duration::from_millis(12_345),
-                    false,
-                )?;
-                rounded_rectangle(&context, tile, 10.0);
-                if screensaver == settings.screensaver.kind {
-                    context.set_source_rgb(1.0, 0.69, 0.28);
-                    context.set_line_width(3.0);
-                } else {
-                    context.set_source_rgba(0.50, 0.52, 0.50, if allowed { 0.75 } else { 0.32 });
-                    context.set_line_width(1.0);
-                }
-                context.stroke()?;
-                context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-                context.set_font_size(15.0);
-                context.set_source_rgba(0.91, 0.89, 0.84, if allowed { 1.0 } else { 0.48 });
-                context.move_to(f64::from(tile.x + 14), f64::from(tile.bottom() - 39));
-                draw_bounded_overview_text(
-                    &context,
-                    screensaver_name(screensaver),
-                    f64::from(tile.width - 28),
-                )?;
-                context.select_font_face(
-                    "Sans",
-                    cairo::FontSlant::Normal,
-                    cairo::FontWeight::Normal,
-                );
-                context.set_font_size(11.0);
-                context.set_source_rgba(0.64, 0.65, 0.61, if allowed { 1.0 } else { 0.48 });
-                context.move_to(f64::from(tile.x + 14), f64::from(tile.bottom() - 17));
-                draw_bounded_overview_text(
-                    &context,
-                    if allowed {
-                        screensaver_description(screensaver)
-                    } else {
-                        "Disabled by administrator"
-                    },
-                    f64::from(tile.width - 28),
-                )?;
-            }
-            let controls_y = frame.bottom() - 58;
-            for (rect, label, accent) in [
-                (
-                    CoreRect::new(frame.x + 28, controls_y, 92, 36),
-                    "Back",
-                    false,
-                ),
-                (
-                    CoreRect::new(frame.right() - 164, controls_y, 136, 36),
-                    "Preview",
-                    true,
-                ),
-            ] {
-                rounded_rectangle(&context, rect, 7.0);
-                context.set_source_rgba(
-                    if accent { 0.63 } else { 0.14 },
-                    if accent { 0.38 } else { 0.18 },
-                    if accent { 0.12 } else { 0.18 },
-                    0.98,
-                );
-                context.fill()?;
-                context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-                context.set_font_size(12.0);
-                context.set_source_rgb(0.96, 0.94, 0.90);
-                draw_centered_text(&context, rect, label)?;
-            }
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(11.0);
-            context.set_source_rgb(0.60, 0.61, 0.58);
-            context.move_to(f64::from(frame.x + 140), f64::from(controls_y + 23));
-            context.show_text("Any key or pointer input exits preview.")?;
-            draw_settings_feedback(&context, size, &settings)?;
-            drop(context);
-            surface.flush();
-            let data = surface.data()?;
-            return Ok(MemoryRenderBuffer::from_slice(
-                &data,
-                Fourcc::Argb8888,
-                (physical_size.w, physical_size.h),
-                1,
-                Transform::Normal,
-                Some(vec![Rectangle::from_size(
-                    (physical_size.w, physical_size.h).into(),
-                )]),
-            ));
-        }
-
-        if settings.page == OverviewSystemSettingsPage::Backgrounds {
-            let start = settings.background_page.saturating_mul(8);
-            for (local_index, selection) in settings
-                .background_choices
-                .iter()
-                .skip(start)
-                .take(8)
-                .enumerate()
-            {
-                let tile = overview_background_tile_rect(frame, local_index);
-                rounded_rectangle(&context, tile, 8.0);
-                context.set_source_rgba(0.09, 0.12, 0.12, 0.98);
-                context.fill()?;
-                let preview = CoreRect::new(
-                    tile.x + 4,
-                    tile.y + 4,
-                    tile.width - 8,
-                    (tile.height - 36).max(1),
-                );
-                draw_overview_background_preview(&context, selection, preview)?;
-                rounded_rectangle(&context, tile, 8.0);
-                if *selection == settings.overview_background {
-                    context.set_source_rgb(1.0, 0.69, 0.28);
-                    context.set_line_width(3.0);
-                } else {
-                    context.set_source_rgba(0.50, 0.52, 0.50, 0.75);
-                    context.set_line_width(1.0);
-                }
-                context.stroke()?;
-                context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-                context.set_font_size(12.0);
-                context.set_source_rgb(0.91, 0.89, 0.84);
-                context.move_to(f64::from(tile.x + 10), f64::from(tile.bottom() - 13));
-                draw_bounded_overview_text(
-                    &context,
-                    &overview_background_name(selection),
-                    f64::from(tile.width - 20),
-                )?;
-            }
-            for (rect, action) in overview_background_controls(frame) {
-                let label = match action {
-                    OverviewSystemSettingAction::ImportBackground => "Import image",
-                    OverviewSystemSettingAction::PreviousBackgroundPage => "‹",
-                    OverviewSystemSettingAction::NextBackgroundPage => "›",
-                    _ if settings.login_background_locked => "Login artwork · Administrator locked",
-                    _ if settings.use_for_login => "☑ Also use for login screen",
-                    _ => "☐ Also use for login screen",
-                };
-                rounded_rectangle(&context, rect, 7.0);
-                context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
-                context.fill()?;
-                context.set_source_rgb(0.90, 0.88, 0.83);
-                context.set_font_size(12.0);
-                draw_centered_text(&context, rect, label)?;
-            }
-            draw_settings_feedback(&context, size, &settings)?;
-            drop(context);
-            surface.flush();
-            let data = surface.data()?;
-            return Ok(MemoryRenderBuffer::from_slice(
-                &data,
-                Fourcc::Argb8888,
-                (physical_size.w, physical_size.h),
-                1,
-                Transform::Normal,
-                Some(vec![Rectangle::from_size(
-                    (physical_size.w, physical_size.h).into(),
-                )]),
-            ));
-        }
-
-        let groups = match settings.page {
-            OverviewSystemSettingsPage::Main => vec![
-                (
-                    "Application appearance",
-                    "Choose the appearance requested by supported applications.",
-                    vec![
-                        (
-                            "Dark",
-                            OverviewSystemSettingAction::SetAppearance(AppearanceMode::Dark),
-                            settings.appearance == AppearanceMode::Dark,
-                        ),
-                        (
-                            "Light",
-                            OverviewSystemSettingAction::SetAppearance(AppearanceMode::Light),
-                            settings.appearance == AppearanceMode::Light,
-                        ),
-                    ],
-                ),
-                (
-                    "Application scale",
-                    "Adjust the size of application controls and text.",
-                    vec![
-                        (
-                            "Small · 85%",
-                            OverviewSystemSettingAction::SetApplicationScale(85),
-                            settings.application_scale_percent == 85,
-                        ),
-                        (
-                            "Normal · 100%",
-                            OverviewSystemSettingAction::SetApplicationScale(100),
-                            settings.application_scale_percent == 100,
-                        ),
-                        (
-                            "Large · 115%",
-                            OverviewSystemSettingAction::SetApplicationScale(115),
-                            settings.application_scale_percent == 115,
-                        ),
-                    ],
-                ),
-            ],
-            OverviewSystemSettingsPage::Input => vec![
-                (
-                    "Scroll speed",
-                    "Choose how quickly content moves.",
-                    vec![
-                        (
-                            "Slow",
-                            OverviewSystemSettingAction::SetScrollSpeed(ScrollSpeed::Slow),
-                            settings.scroll_speed == ScrollSpeed::Slow,
-                        ),
-                        (
-                            "Standard",
-                            OverviewSystemSettingAction::SetScrollSpeed(ScrollSpeed::Standard),
-                            settings.scroll_speed == ScrollSpeed::Standard,
-                        ),
-                        (
-                            "Fast",
-                            OverviewSystemSettingAction::SetScrollSpeed(ScrollSpeed::Fast),
-                            settings.scroll_speed == ScrollSpeed::Fast,
-                        ),
-                    ],
-                ),
-                (
-                    "Natural scrolling",
-                    "Move content in the same direction as your gesture.",
-                    vec![(
-                        if settings.natural_scroll { "On" } else { "Off" },
-                        OverviewSystemSettingAction::ToggleNaturalScroll,
-                        settings.natural_scroll,
-                    )],
-                ),
-            ],
-            _ => vec![
-                (
-                    "Reduced motion",
-                    "Minimize animations and transitions.",
-                    vec![(
-                        if settings.reduced_motion { "On" } else { "Off" },
-                        OverviewSystemSettingAction::ToggleReducedMotion,
-                        settings.reduced_motion,
-                    )],
-                ),
-                (
-                    "High contrast",
-                    "Increase contrast for clearer controls and text.",
-                    vec![(
-                        if settings.high_contrast { "On" } else { "Off" },
-                        OverviewSystemSettingAction::ToggleHighContrast,
-                        settings.high_contrast,
-                    )],
-                ),
-            ],
-        };
-        for (row, (title, detail, choices)) in groups.iter().enumerate() {
-            let y = frame.y + 114 + row as i32 * 130;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-            context.set_font_size(15.0);
-            context.set_source_rgb(0.90, 0.88, 0.83);
-            context.move_to(f64::from(frame.x + 28), f64::from(y));
-            context.show_text(title)?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(12.0);
-            context.set_source_rgb(0.67, 0.67, 0.63);
-            context.move_to(f64::from(frame.x + 28), f64::from(y + 23));
-            draw_bounded_overview_text(&context, detail, f64::from(frame.width - 56))?;
-            for (i, (label, _, selected)) in choices.iter().enumerate() {
-                let rect = overview_setting_choice_rect(frame, row, i, choices.len());
-                rounded_rectangle(&context, rect, 7.0);
-                if *selected {
-                    context.set_source_rgba(0.65, 0.39, 0.12, 0.40);
-                } else {
-                    context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
-                }
-                context.fill()?;
-                context.set_source_rgb(0.96, 0.94, 0.90);
-                context.set_font_size(13.0);
-                if choices.len() == 1 {
-                    context.move_to(f64::from(rect.x + 14), f64::from(rect.y + 25));
-                    context.show_text(label)?;
-                    let toggle = CoreRect::new(rect.right() - 62, rect.y + 7, 48, 24);
-                    rounded_rectangle(&context, toggle, 12.0);
-                    if *selected {
-                        context.set_source_rgb(0.82, 0.53, 0.19);
-                    } else {
-                        context.set_source_rgb(0.31, 0.35, 0.35);
-                    }
-                    context.fill()?;
-                    context.arc(
-                        f64::from(toggle.x + if *selected { 36 } else { 12 }),
-                        f64::from(toggle.y + 12),
-                        9.0,
-                        0.0,
-                        std::f64::consts::TAU,
-                    );
-                    context.set_source_rgb(0.96, 0.94, 0.90);
-                    context.fill()?;
-                } else {
-                    draw_centered_text(&context, rect, label)?;
-                }
-            }
-        }
-
-        draw_settings_feedback(&context, size, &settings)?;
-    }
-    surface.flush();
-    let data = surface.data()?;
-    Ok(MemoryRenderBuffer::from_slice(
-        &data,
-        Fourcc::Argb8888,
-        (physical_size.w, physical_size.h),
-        1,
-        Transform::Normal,
-        Some(vec![Rectangle::from_size(
-            (physical_size.w, physical_size.h).into(),
-        )]),
-    ))
-}
-
 fn create_overview_context_menu(
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
@@ -17885,30 +16724,6 @@ mod tests {
         assert_eq!(portal_workspace_capability(Capability::OpenFile), None);
     }
 
-    fn save_overview_review_buffer(
-        buffer: &mut MemoryRenderBuffer,
-        size: Size<i32, Physical>,
-        path: &str,
-    ) {
-        buffer
-            .render()
-            .draw(|pixels| {
-                let surface = cairo::ImageSurface::create_for_data(
-                    pixels.to_vec(),
-                    cairo::Format::ARgb32,
-                    size.w,
-                    size.h,
-                    size.w * 4,
-                )
-                .unwrap();
-                surface
-                    .write_to_png(&mut fs::File::create(path).unwrap())
-                    .unwrap();
-                Ok::<_, cairo::Error>(vec![])
-            })
-            .unwrap();
-    }
-
     #[test]
     fn overview_buttons_require_matching_press_and_release() {
         let lock = OverviewControl::Power(OverviewPowerAction::Lock);
@@ -17955,209 +16770,6 @@ mod tests {
         assert_eq!(state.release(), None);
         state.focus_next(&actions, false);
         assert_eq!(state.focused, Some(actions[0]));
-    }
-
-    #[test]
-    fn overview_settings_has_fixed_centered_bounds_and_explicit_controls() {
-        for (w, h) in [(1280, 800), (1024, 768), (800, 600)] {
-            let size = Size::<i32, Physical>::from((w, h));
-            let outer = overview_settings_modal(size);
-            assert!((outer.x * 2 + outer.width - w).abs() <= 1);
-            assert!((outer.y * 2 + outer.height - h).abs() <= 1);
-            for page in [
-                OverviewSystemSettingsPage::Main,
-                OverviewSystemSettingsPage::Input,
-                OverviewSystemSettingsPage::Accessibility,
-                OverviewSystemSettingsPage::ScreenLock,
-                OverviewSystemSettingsPage::Screensavers,
-                OverviewSystemSettingsPage::Backgrounds,
-            ] {
-                for (rect, _) in overview_setting_controls(size, page, 8, 0) {
-                    assert!(
-                        rect.x >= outer.x && rect.right() <= outer.right(),
-                        "{page:?} {rect:?}"
-                    );
-                    assert!(
-                        rect.y >= outer.y && rect.bottom() <= outer.bottom(),
-                        "{page:?} {rect:?}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn overview_system_settings_owns_rows_and_outside_dismissal() {
-        let size = Size::<i32, Physical>::from((1280, 800));
-        for page in [
-            OverviewSystemSettingsPage::Main,
-            OverviewSystemSettingsPage::Input,
-            OverviewSystemSettingsPage::Accessibility,
-            OverviewSystemSettingsPage::ScreenLock,
-            OverviewSystemSettingsPage::Backgrounds,
-        ] {
-            for (rect, action) in overview_setting_controls(size, page, 8, 0) {
-                assert_eq!(
-                    overview_system_setting_action(
-                        size,
-                        (f64::from(rect.x + 4), f64::from(rect.y + 4)).into(),
-                        0x110,
-                        page,
-                        8,
-                        0
-                    ),
-                    Some(action)
-                );
-            }
-        }
-        assert_eq!(
-            overview_system_setting_action(
-                size,
-                (12.0, 12.0).into(),
-                0x110,
-                OverviewSystemSettingsPage::Main,
-                0,
-                0
-            ),
-            Some(OverviewSystemSettingAction::Close)
-        );
-        let screen_lock_frame =
-            overview_system_settings_frame(size, OverviewSystemSettingsPage::ScreenLock);
-        let screensaver_card = screen_lock_screensaver_rect(screen_lock_frame);
-        assert_eq!(
-            overview_system_setting_action(
-                size,
-                (
-                    f64::from(screensaver_card.x + 20),
-                    f64::from(screensaver_card.y + 20)
-                )
-                    .into(),
-                0x110,
-                OverviewSystemSettingsPage::ScreenLock,
-                0,
-                0,
-            ),
-            Some(OverviewSystemSettingAction::OpenScreensavers)
-        );
-        let lock_card = screen_lock_timing_rect(screen_lock_frame, 1);
-        let next_lock_delay = setting_step_button_rect(lock_card, true);
-        assert_eq!(
-            overview_system_setting_action(
-                size,
-                (
-                    f64::from(next_lock_delay.x + 10),
-                    f64::from(next_lock_delay.y + 10),
-                )
-                    .into(),
-                0x110,
-                OverviewSystemSettingsPage::ScreenLock,
-                0,
-                0,
-            ),
-            Some(OverviewSystemSettingAction::ChangeScreensaverLockDelay(1))
-        );
-        let screensaver_frame =
-            overview_system_settings_frame(size, OverviewSystemSettingsPage::Screensavers);
-        let grid = screensaver_tile_rect(screensaver_frame, 0);
-        assert_eq!(
-            overview_system_setting_action(
-                size,
-                (f64::from(grid.x + 10), f64::from(grid.y + 10)).into(),
-                0x110,
-                OverviewSystemSettingsPage::Screensavers,
-                0,
-                0,
-            ),
-            Some(OverviewSystemSettingAction::SelectScreensaver(
-                ScreensaverKind::OutpostDrift
-            ))
-        );
-        let background_frame =
-            overview_system_settings_frame(size, OverviewSystemSettingsPage::Backgrounds);
-        let tile = overview_background_tile_rect(background_frame, 0);
-        assert_eq!(
-            overview_system_setting_action(
-                size,
-                (f64::from(tile.x + 10), f64::from(tile.y + 10)).into(),
-                0x110,
-                OverviewSystemSettingsPage::Backgrounds,
-                3,
-                1,
-            ),
-            Some(OverviewSystemSettingAction::SelectBackground(8))
-        );
-    }
-
-    #[test]
-    fn overview_system_settings_subpages_release_their_drawing_context() {
-        let size = Size::<i32, Physical>::from((1280, 800));
-        let mut settings = OverviewSystemSettingsState {
-            interaction: OverviewInteraction::default(),
-            page: OverviewSystemSettingsPage::ScreenLock,
-            appearance: AppearanceMode::Dark,
-            application_scale_percent: 100,
-            scroll_speed: ScrollSpeed::Standard,
-            natural_scroll: false,
-            reduced_motion: false,
-            high_contrast: false,
-            screensaver: ScreensaverSettings {
-                kind: ScreensaverKind::EmberField,
-                idle_seconds: 300,
-                lock_delay_seconds: Some(30),
-            },
-            allowed_screensavers: ScreensaverKind::ALL.to_vec(),
-            screensaver_idle_locked: false,
-            screensaver_lock_delay_locked: false,
-            overview_background: "ember-reach".to_owned(),
-            background_choices: vec!["ember-reach".to_owned()],
-            background_page: 0,
-            use_for_login: false,
-            login_background_locked: false,
-        };
-        assert!(create_overview_system_settings(size, size, 1.0, settings.clone()).is_ok());
-
-        settings.page = OverviewSystemSettingsPage::Screensavers;
-        assert!(create_overview_system_settings(size, size, 1.0, settings.clone()).is_ok());
-
-        settings.page = OverviewSystemSettingsPage::Backgrounds;
-        assert!(create_overview_system_settings(size, size, 1.0, settings.clone()).is_ok());
-        if let Ok(directory) = env::var("OUTPOST_OVERVIEW_REVIEW_DIR") {
-            fs::create_dir_all(&directory).unwrap();
-            for (name, page) in [
-                ("appearance", OverviewSystemSettingsPage::Main),
-                ("input", OverviewSystemSettingsPage::Input),
-                ("accessibility", OverviewSystemSettingsPage::Accessibility),
-                ("screen-lock", OverviewSystemSettingsPage::ScreenLock),
-                ("screensavers", OverviewSystemSettingsPage::Screensavers),
-                ("backgrounds", OverviewSystemSettingsPage::Backgrounds),
-            ] {
-                settings.page = page;
-                let mut buffer =
-                    create_overview_system_settings(size, size, 1.0, settings.clone()).unwrap();
-                save_overview_review_buffer(&mut buffer, size, &format!("{directory}/{name}.png"));
-            }
-            for (name, interaction) in [
-                ("power", OverviewInteraction::default()),
-                (
-                    "power-hover",
-                    OverviewInteraction {
-                        hovered: Some(OverviewControl::Power(OverviewPowerAction::Lock)),
-                        ..Default::default()
-                    },
-                ),
-                (
-                    "power-pressed",
-                    OverviewInteraction {
-                        hovered: Some(OverviewControl::Power(OverviewPowerAction::Lock)),
-                        pressed: Some(OverviewControl::Power(OverviewPowerAction::Lock)),
-                        ..Default::default()
-                    },
-                ),
-            ] {
-                let mut buffer = create_overview_power_panel(size, size, 1.0, interaction).unwrap();
-                save_overview_review_buffer(&mut buffer, size, &format!("{directory}/{name}.png"));
-            }
-        }
     }
 
     #[test]
@@ -18927,31 +17539,6 @@ mod tests {
             assert_eq!(still, art.image.data().unwrap().to_vec(), "{kind:?}");
             let saved = Preferences::parse(&format!("screensaver={}\n", kind.label()));
             assert_eq!(Preferences::parse(&saved.serialize()).screensaver, kind);
-        }
-    }
-
-    #[test]
-    fn all_six_screensaver_tiles_are_visible_and_selectable() {
-        for (w, h) in [(1280, 800), (1024, 768), (800, 600)] {
-            let size = Size::<i32, Physical>::from((w, h));
-            let frame =
-                overview_system_settings_frame(size, OverviewSystemSettingsPage::Screensavers);
-            for (index, kind) in ScreensaverKind::ALL.into_iter().enumerate() {
-                let tile = screensaver_tile_rect(frame, index);
-                assert!(tile.x >= frame.x && tile.right() <= frame.right());
-                assert!(tile.y >= frame.y && tile.bottom() < frame.bottom() - 58);
-                assert_eq!(
-                    overview_system_setting_action(
-                        size,
-                        (f64::from(tile.x + 10), f64::from(tile.y + 10)).into(),
-                        0x110,
-                        OverviewSystemSettingsPage::Screensavers,
-                        0,
-                        0
-                    ),
-                    Some(OverviewSystemSettingAction::SelectScreensaver(kind))
-                );
-            }
         }
     }
 

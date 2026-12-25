@@ -28,6 +28,7 @@ use outpost_tokens::{Appearance, RAIL_WIDTH};
 use system_status::{BatteryState, parse_audio_state, parse_network_state, read_battery_state};
 
 mod file_client;
+mod system_settings;
 mod system_status;
 mod ui;
 mod workflows;
@@ -283,6 +284,13 @@ fn main() -> glib::ExitCode {
     if argument.as_deref() == Some("--background-import=overview") {
         return run_overview_background_importer();
     }
+    if argument.as_deref() == Some("--system-settings") {
+        let app = Application::builder()
+            .application_id("org.resf.outpost.SystemSettings")
+            .build();
+        app.connect_activate(|app| build_ui(app, 0));
+        return app.run_with_args(&["outpost-shell"]);
+    }
     let workspace = workspace_argument(argument.as_deref());
     let app_id = format!("org.resf.outpost.Shell.Workspace{workspace}");
     let application = Application::builder().application_id(app_id).build();
@@ -526,6 +534,10 @@ fn build_ui(application: &Application, workspace: usize) {
         gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
     watch_shell_appearance(&settings, &provider, Rc::clone(&workspace_tint));
+    if workspace == 0 {
+        system_settings::present(application);
+        return;
+    }
     watch_workspace_tint(workspace, &settings, &provider, workspace_tint);
 
     let window = ApplicationWindow::builder()
@@ -3144,7 +3156,18 @@ fn search_panel(
 }
 
 fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
-    let panel = ui::large_panel("Settings", "");
+    settings_panel_for(workspace, false)
+}
+
+fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelector) {
+    let panel = ui::large_panel(
+        if system {
+            "System Settings"
+        } else {
+            "Settings"
+        },
+        "",
+    );
     panel.add_css_class("outpost-wide-panel");
     panel.add_css_class("outpost-settings-panel");
     panel.add_css_class("outpost-fixed-panel");
@@ -3239,15 +3262,17 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     let workspace_background_selection = Rc::new(std::cell::RefCell::new(workspace_background));
     let overview_background_selection = Rc::new(std::cell::RefCell::new(overview_background));
     let background_items = Rc::new(BackgroundCatalogRegistry::default());
-    appearance_page.append(&compact_background_row(
-        "Workspace background",
-        "Choose the image shown behind applications in this Workspace.",
-        "workspace",
-        Rc::clone(&workspace_background_selection),
-        Rc::clone(&background_items),
-        &settings_navigator,
-        "workspace-background-picker",
-    ));
+    if !system {
+        appearance_page.append(&compact_background_row(
+            "Workspace background",
+            "Choose the image shown behind applications in this Workspace.",
+            "workspace",
+            Rc::clone(&workspace_background_selection),
+            Rc::clone(&background_items),
+            &settings_navigator,
+            "workspace-background-picker",
+        ));
+    }
     let workspace_background_page = settings_page(
         "Workspace background",
         "Choose bundled artwork or import a personal image for this Workspace.",
@@ -3264,21 +3289,23 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
         navigator_for_back.show("appearance");
     });
     workspace_background_page.append(&back);
-    let (workspace_background_catalog, workspace_background_grid) = background_catalog_row(
-        "Backgrounds",
-        "The selected image is applied immediately.",
-        "workspace-background",
-        Rc::clone(&workspace_background_selection),
-        Rc::clone(&overview_background_selection),
-        Rc::clone(&background_items),
-    );
-    workspace_background_page.append(&workspace_background_catalog);
-    workspace_background_page.append(&background_import_row(
-        workspace_background_grid,
-        Rc::clone(&workspace_background_selection),
-        overview_background_selection,
-        Rc::clone(&background_items),
-    ));
+    if !system {
+        let (workspace_background_catalog, workspace_background_grid) = background_catalog_row(
+            "Backgrounds",
+            "The selected image is applied immediately.",
+            "workspace-background",
+            Rc::clone(&workspace_background_selection),
+            Rc::clone(&overview_background_selection),
+            Rc::clone(&background_items),
+        );
+        workspace_background_page.append(&workspace_background_catalog);
+        workspace_background_page.append(&background_import_row(
+            workspace_background_grid,
+            Rc::clone(&workspace_background_selection),
+            overview_background_selection,
+            Rc::clone(&background_items),
+        ));
+    }
     appearance_page.append(&setting_dropdown_row(
         "Application scale",
         "Choose the density of supported application interfaces and content.",
@@ -3300,7 +3327,9 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
             ),
         ],
     ));
-    appearance_page.append(&zoom_setting_row(zoom_percent));
+    if !system {
+        appearance_page.append(&zoom_setting_row(zoom_percent));
+    }
     let input_page = settings_page(
         "Keyboard & Input",
         "Pointer and scrolling choices are saved automatically.",
@@ -3451,9 +3480,30 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
         high_contrast,
         PreferenceCommand::HighContrast,
     ));
-    let (audio_page, refresh_audio) = audio_panel();
-    let (network_page, refresh_network) = wifi_panel();
-    let (power_page, refresh_power) = battery_panel();
+    let (audio_page, refresh_audio) = if system {
+        (
+            GtkBox::new(Orientation::Vertical, 0),
+            Rc::new(|| {}) as Rc<dyn Fn()>,
+        )
+    } else {
+        audio_panel()
+    };
+    let (network_page, refresh_network) = if system {
+        (
+            GtkBox::new(Orientation::Vertical, 0),
+            Rc::new(|| {}) as Rc<dyn Fn()>,
+        )
+    } else {
+        wifi_panel()
+    };
+    let (power_page, refresh_power) = if system {
+        (
+            GtkBox::new(Orientation::Vertical, 0),
+            Rc::new(|| {}) as Rc<dyn Fn()>,
+        )
+    } else {
+        battery_panel()
+    };
     let date_time_page = date_time_settings_page();
     let applications_page = applications_settings_page();
     let privacy_page = privacy_settings_page();
@@ -3474,12 +3524,19 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
     stack.add_named(&applications_page, Some("applications"));
     stack.add_named(&privacy_page, Some("privacy"));
     stack.add_named(&about_page, Some("about"));
-    stack.set_visible_child_name("about");
+
+    let initial_page = if system { "appearance" } else { "about" };
+    stack.set_visible_child_name(initial_page);
 
     let navigation_items = Rc::new(std::cell::RefCell::new(Vec::<(&'static str, Button)>::new()));
-    for (icon, title, page) in SETTINGS_NAVIGATION {
+    let navigation_entries = if system {
+        system_settings::NAVIGATION
+    } else {
+        &SETTINGS_NAVIGATION
+    };
+    for &(icon, title, page) in navigation_entries {
         let item = ui::nav_row(icon, title);
-        if page == "about" {
+        if page == initial_page {
             item.add_css_class("active");
         }
         item.connect_clicked({
@@ -3493,6 +3550,9 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
                     item.remove_css_class("active");
                 }
                 selected.add_css_class("active");
+                if system {
+                    system_settings::ensure_page(&settings_navigator.stack, page);
+                }
                 settings_navigator.show(page);
                 match page {
                     "audio" => refresh_audio(),
@@ -3973,6 +4033,22 @@ fn background_import_row(
     overview_selected: BackgroundSelection,
     registry: BackgroundItemRegistry,
 ) -> GtkBox {
+    background_import_row_for(
+        workspace_grid,
+        workspace_selected,
+        overview_selected,
+        registry,
+        "workspace-background",
+    )
+}
+
+fn background_import_row_for(
+    workspace_grid: gtk::FlowBox,
+    workspace_selected: BackgroundSelection,
+    overview_selected: BackgroundSelection,
+    registry: BackgroundItemRegistry,
+    target: &'static str,
+) -> GtkBox {
     let row = GtkBox::new(Orientation::Vertical, 10);
     row.add_css_class("outpost-setting-row");
     let title = Label::new(Some("Import a background"));
@@ -4035,7 +4111,7 @@ fn background_import_row(
                                 append_background_tile(
                                     &BackgroundCatalogContext {
                                         grid: workspace_grid.clone(),
-                                        target: "workspace-background",
+                                        target,
                                         selected: Rc::clone(&workspace_selected),
                                         other_selected: Rc::clone(&overview_selected),
                                         registry: Rc::clone(&registry),
@@ -4046,7 +4122,7 @@ fn background_import_row(
                                     true,
                                 );
                             }
-                            if issue_command(&format!("v1 workspace-background {selection}\n")) {
+                            if issue_command(&format!("v1 {target} {selection}\n")) {
                                 *workspace_selected.borrow_mut() = selection;
                                 refresh_background_catalogs(&registry);
                             }
