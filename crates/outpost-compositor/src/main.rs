@@ -2600,7 +2600,7 @@ struct DirectOutput {
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
     scale: f64,
-    overview_background: String,
+    overview_wallpaper: cairo::ImageSurface,
     overview_chrome: MemoryRenderBuffer,
     overview_chrome_state: OverviewChromeState,
     overview_hover_overlay: Option<MemoryRenderBuffer>,
@@ -3430,7 +3430,7 @@ impl DirectOutput {
             self.physical_size,
             self.size,
             self.scale,
-            &self.overview_background,
+            &self.overview_wallpaper,
             self.overview_chrome_state.clone(),
         )?;
         self.overview_hover_overlay = None;
@@ -3454,12 +3454,12 @@ impl DirectOutput {
         &mut self,
         background: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        self.overview_background = background.to_owned();
+        self.overview_wallpaper = create_overview_wallpaper(self.physical_size, background)?;
         self.overview_chrome = create_overview_chrome(
             self.physical_size,
             self.size,
             self.scale,
-            &self.overview_background,
+            &self.overview_wallpaper,
             self.overview_chrome_state.clone(),
         )?;
         for pending in &mut self.pending_damage {
@@ -3547,7 +3547,7 @@ impl DirectOutput {
                 self.physical_size,
                 self.size,
                 self.scale,
-                &self.overview_background,
+                &self.overview_wallpaper,
                 chrome_state.clone(),
             )?;
             self.overview_chrome_state = chrome_state;
@@ -12502,11 +12502,12 @@ fn create_direct_output(
         hovered: None,
         hovered_action: None,
     };
+    let overview_wallpaper = create_overview_wallpaper(output_size, overview_background)?;
     let overview_chrome = create_overview_chrome(
         output_size,
         output_size,
         1.0,
-        overview_background,
+        &overview_wallpaper,
         overview_chrome_state.clone(),
     )?;
 
@@ -12521,7 +12522,7 @@ fn create_direct_output(
             physical_size: output_size,
             size: output_size,
             scale: 1.0,
-            overview_background: overview_background.to_owned(),
+            overview_wallpaper,
             overview_chrome,
             overview_chrome_state,
             overview_hover_overlay: None,
@@ -12542,27 +12543,41 @@ fn create_direct_output(
     ))
 }
 
+fn create_overview_wallpaper(
+    physical_size: Size<i32, Physical>,
+    background: &str,
+) -> Result<cairo::ImageSurface, Box<dyn std::error::Error>> {
+    const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/summary-wallpaper.png");
+    let wallpaper = load_background_surface(background, WALLPAPER)?;
+    let surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
+    let context = cairo::Context::new(&surface)?;
+    context.scale(
+        f64::from(physical_size.w) / f64::from(wallpaper.width()),
+        f64::from(physical_size.h) / f64::from(wallpaper.height()),
+    );
+    context.set_source_surface(&wallpaper, 0.0, 0.0)?;
+    context.paint()?;
+    drop(context);
+    surface.flush();
+    Ok(surface)
+}
+
 fn create_overview_chrome(
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
     scale: f64,
-    background: &str,
+    wallpaper: &cairo::ImageSurface,
     state: OverviewChromeState,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
-    const WALLPAPER: &[u8] = include_bytes!("../../../design/backgrounds/summary-wallpaper.png");
     let mut surface =
         cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
     {
         let context = cairo::Context::new(&surface)?;
-        let wallpaper = load_background_surface(background, WALLPAPER)?;
-        context.save()?;
-        context.scale(
-            f64::from(physical_size.w) / f64::from(wallpaper.width()),
-            f64::from(physical_size.h) / f64::from(wallpaper.height()),
-        );
-        context.set_source_surface(&wallpaper, 0.0, 0.0)?;
+        // The immutable wallpaper is decoded and scaled only at output creation
+        // or background replacement, never during pointer hover transitions.
+        context.set_source_surface(wallpaper, 0.0, 0.0)?;
         context.paint()?;
-        context.restore()?;
         context.scale(scale, scale);
 
         let views = overview_layout(size, &state.active);
@@ -16417,6 +16432,30 @@ mod tests {
             window_border_color(true, palette),
             outpost_tokens::FOCUS_BORDER
         );
+    }
+
+    #[test]
+    fn overview_hover_reuses_immutable_wallpaper_pixels() {
+        let size = Size::<i32, Physical>::from((640, 400));
+        let mut wallpaper = create_overview_wallpaper(size, "ember-reach").unwrap();
+        let original = wallpaper.data().unwrap().to_vec();
+        for hovered in [None, Some(0), Some(1), None] {
+            create_overview_chrome(
+                size,
+                size,
+                1.0,
+                &wallpaper,
+                OverviewChromeState {
+                    active: vec![true, true],
+                    hovered,
+                    hovered_action: None,
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(wallpaper.data().unwrap().as_ref(), original.as_slice());
+        let mut alternate = create_overview_wallpaper(size, "aurora-fold").unwrap();
+        assert_ne!(alternate.data().unwrap().as_ref(), original.as_slice());
     }
 
     #[test]

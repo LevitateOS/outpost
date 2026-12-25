@@ -218,3 +218,7 @@ Continue on the open settings polish branch; no merge authorized.
   150% on 2880x1800; 12209 frames, total rendering 579992132 us, 8137 frames
   over 33 ms, max output render 241240 us. This is a mixed-workload diagnostic,
   not a controlled before/after benchmark.
+- Follow-up: Overview hover changes decoded and scaled the wallpaper again.
+  Cache only that immutable prepared artwork; live Workspace buffers remain
+  authoritative. Full suite 210 passed/4 ignored; added wallpaper-cache
+  regression passed separately, strict Clippy passed.
