@@ -751,7 +751,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-files-toolbar-title {{ font-size: 15px; font-weight: 700; margin-right: 2px; }}\n\
          .outpost-files-toolbar button.outpost-files-navigation {{ min-width: 26px; min-height: 26px; padding: 0; background: transparent; border: none; box-shadow: none; }}\n\
          .outpost-files-toolbar button.outpost-files-navigation image {{ -gtk-icon-size: 16px; }}\n\
-         entry.outpost-path, entry.outpost-files-search, .outpost-files-search {{ min-height: 24px; padding: 0 7px; border-radius: 0; font-size: 13px; }}\n\
+         entry.outpost-path, entry.outpost-files-search, .outpost-files-search {{ min-height: 24px; padding: 0 7px; border: 1px solid transparent; border-radius: 6px; font-size: 13px; }}\n\
          popover.outpost-path-suggestions-popover > contents {{ padding: 3px; background: #181f21; border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 7px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34); }}\n\
          .outpost-path-suggestions {{ min-width: 420px; }}\n\
          button.outpost-path-suggestion {{ min-height: 26px; padding: 0 8px; background: transparent; border: none; border-radius: 4px; box-shadow: none; text-align: left; }}\n\
@@ -962,6 +962,45 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
              .outpost-divider { background: rgba(36, 48, 47, 0.20); }\n",
         );
     }
+    // ColumnView owns an inner listview; styling only the outer widget leaves
+    // GTK's default view background visible. Keep every Files surface scoped
+    // and on the same palette replacement/tint path as the rest of the Shell.
+    let colors = palette(Theme::Horizon, Accent::Amber, appearance);
+    stylesheet.push_str(&format!(
+        "
+.outpost-files-panel {{ color: {text}; }}
+         .outpost-files-list, columnview.outpost-files-column-view,
+         columnview.outpost-files-column-view listview {{ background: {surface}; color: {text}; }}
+         columnview.outpost-files-column-view row {{ background: transparent; color: {text}; border-color: alpha({muted}, 0.14); }}
+         columnview.outpost-files-column-view row:hover {{ background: alpha({accent}, 0.08); }}
+         columnview.outpost-files-column-view row:selected {{ background: {selected}; color: {text}; }}
+         columnview.outpost-files-column-view row:selected:hover {{ background: alpha({accent}, 0.24); }}
+         columnview.outpost-files-column-view cell {{ border-color: alpha({muted}, 0.14); }}
+         columnview.outpost-files-column-view header button {{ background: {surface}; color: {muted}; border-color: alpha({muted}, 0.14); }}
+         columnview.outpost-files-column-view header button:hover {{ background: {selected}; color: {text}; }}
+         .outpost-files-toolbar, .outpost-files-footer {{ background: {surface}; border-color: alpha({muted}, 0.18); }}
+         .outpost-files-sidebar {{ background: {canvas}; border-color: alpha({muted}, 0.18); }}
+         .outpost-files-places-title, .outpost-files-panel .outpost-file-detail {{ color: {muted}; }}
+         .outpost-files-bookmark-separator {{ background: alpha({muted}, 0.18); }}
+         .outpost-files-panel entry.outpost-path, .outpost-files-panel entry.outpost-files-search {{ background: {canvas}; color: {text}; caret-color: {text}; border-color: alpha({muted}, 0.25); box-shadow: none; }}
+         .outpost-files-panel entry:focus-within {{ border-color: {focus}; }}
+         .outpost-files-panel entry selection {{ background: {selected}; color: {text}; }}
+         .outpost-files-panel button.outpost-place-row {{ color: {text}; background: transparent; box-shadow: none; }}
+         .outpost-files-panel button.outpost-place-row:hover,
+         .outpost-files-toolbar button.outpost-files-navigation:hover {{ background: alpha({accent}, 0.08); }}
+         .outpost-files-panel button.outpost-place-row.active {{ background: {selected}; color: {accent}; }}
+         .outpost-files-panel button.outpost-place-row.drop-target {{ background: {selected}; color: {text}; box-shadow: inset 2px 0 {accent}; }}
+         popover.outpost-path-suggestions-popover > contents,
+         popover.outpost-file-context-menu > contents {{ background: {surface}; color: {text}; border-color: alpha({muted}, 0.25); }}
+",
+        canvas = colors.canvas.css(),
+        surface = colors.surface.css(),
+        text = colors.text.css(),
+        muted = colors.text_muted.css(),
+        accent = colors.accent.css(),
+        selected = colors.accent_soft.css(),
+        focus = colors.focus.css(),
+    ));
     if high_contrast {
         stylesheet.push_str(
             "\n.outpost-panel-surface, button.outpost-card, button.outpost-path, menubutton.outpost-setting-dropdown > button, .outpost-segmented { border-width: 2px; border-color: #f7af47; }\n\
@@ -1483,7 +1522,7 @@ mod tests {
     fn file_manager_controls_and_type_share_compact_readable_geometry() {
         let css = shell_stylesheet_for(Appearance::Dark);
         assert!(css.contains("button.outpost-files-navigation image { -gtk-icon-size: 16px; }"));
-        assert!(css.contains(".outpost-files-search { min-height: 24px; padding: 0 7px; border-radius: 0; font-size: 13px; }"));
+        assert!(css.contains(".outpost-files-search { min-height: 24px; padding: 0 7px; border: 1px solid transparent; border-radius: 6px; font-size: 13px; }"));
         assert!(css.contains("columnview.outpost-files-column-view"));
         assert!(css.contains(".outpost-file-name { font-size: 13px;"));
         assert!(css.contains(".outpost-file-detail { color: #b9b2aa; font-size: 12px; }"));
@@ -1647,6 +1686,32 @@ mod tests {
         assert!(gtk.contains(&ember.canvas.css()));
         assert!(gtk.contains(&ember.surface.css()));
         assert!(gtk.contains(&ember.accent.css()));
+    }
+
+    #[test]
+    fn files_inner_view_and_selection_follow_workspace_palette() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            for theme in Theme::ALL {
+                for tint in [None, Some(WorkspaceTint(70, 130, 165))] {
+                    let colors = workspace_palette(theme, Accent::Teal, appearance, tint);
+                    let css = shell_stylesheet_for_workspace(
+                        appearance,
+                        false,
+                        theme,
+                        Accent::Teal,
+                        tint,
+                    );
+                    assert!(css.contains(&format!(
+                        "columnview.outpost-files-column-view listview {{ background: {}; color: {}; }}",
+                        colors.surface.css(), colors.text.css(),
+                    )));
+                    assert!(css.contains(&format!(
+                        ".outpost-files-panel button.outpost-place-row.active {{ background: {}; color: {}; }}",
+                        colors.accent_soft.css(), colors.accent.css(),
+                    )));
+                }
+            }
+        }
     }
 
     #[test]

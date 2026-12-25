@@ -173,3 +173,11 @@ selection in Overview rename. Both repairs stay on this settings polish branch.
   at 05:07:17.205, replacement 450933 launched at .207, both rail/empty surfaces
   mapped at .583. Compositor 450760 stayed alive; no session restart.
   Native title interaction and visual acceptance remain owner review.
+
+## Files theme consistency
+Owner requests matching the Files panel to its Workspace theme. Explicitly style
+ColumnView's inner listview, rows, headers, path/search fields and Places states
+through the existing shared palette/customization/tint path. Preserve geometry
+apart from matching field borders/corners. Dark/light and tinted theme checks:
+tokens 30 pass; Shell 50 pass/1 ignored; strict token Clippy and diff check pass.
+VM deployment and owner visual review follow; no push or merge authorized.
