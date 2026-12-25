@@ -17913,8 +17913,10 @@ mod tests {
     fn overview_buttons_require_matching_press_and_release() {
         let lock = OverviewControl::Power(OverviewPowerAction::Lock);
         let off = OverviewControl::Power(OverviewPowerAction::PowerOff);
-        let mut interaction = OverviewInteraction::default();
-        interaction.hovered = Some(lock);
+        let mut interaction = OverviewInteraction {
+            hovered: Some(lock),
+            ..Default::default()
+        };
         assert_eq!(
             interaction.release(),
             None,
