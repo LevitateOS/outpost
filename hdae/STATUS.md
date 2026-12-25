@@ -1,12 +1,21 @@
 # Current checkpoint
 
 ## Overview control fixes
-- Active gate: gates-todo/6.591-overview-controls/GATE.md.
-- Branch fix/login-settings-polish; owner confirmed scope and VM review boundary.
-- Session selector moved into login settings (9af8153); Power/settings work underway.
-- Next: implement release-based controls and centered category settings; verify.
-- No push or merge. Active skill .agents/skills/hdae-development/SKILL.md.
-- Reload skill and checkpoint after context shifts.
+- Active gate: gates-todo/6.591-overview-controls/GATE.md (owner review pending).
+- Branch fix/login-settings-polish. Implementation: 9af8153, d291d48, 3543350.
+- Session moved into Login settings; Overview Power has release/cancel feedback;
+  System Settings uses fixed centered categories and explicit controls.
+- Rocky full compositor suite: 204 passed, 4 ignored; final focused suite:
+  18 passed; strict all-target Clippy passed. Greeter: 3 pass, one pre-existing
+  background-catalog expectation failure; strict Clippy passed.
+- Native render evidence: .cache/outpost-rpm/overview-review/ (ignored).
+- RPM redeployed successfully; installed release
+  0.1.git35433504a9b3.worktree.071946f669e0.el10; rpm verification clean,
+  login-manager active and greeter running.
+- Next: owner signs in for live button, keyboard, settings and login review.
+  No push, PR or merge yet. Keep gate open pending review.
+- Active skill .agents/skills/hdae-development/SKILL.md; reload skill, required
+  references and checkpoint after context shifts.
 
 ## Solar flight accepted
 - Owner accepted final visual review and authorized PR submission and merge.

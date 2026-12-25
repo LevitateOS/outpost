@@ -22,3 +22,25 @@ No unrelated settings, renderer or session architecture changes.
 Signed commits for Power interaction, centered Settings controls and validation.
 Gate remains open until owner review. No push/merge authorized for this branch.
 Active skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
+
+## Implementation and evidence
+- 9af8153: Session selector moved into Login settings; lock view unchanged.
+- d291d48 and 3543350: shared press/release state, hover/pressed/focus feedback,
+  keyboard activation and centered category settings with explicit controls.
+- Rocky compositor full release suite: 204 passed, 4 ignored. After the final
+  keyboard regression and test-only lint fix: 18 Overview tests passed and
+  all-target strict Clippy passed. Host formatting and diff checks passed.
+- Greeter strict Clippy passed; tests: 3 passed, one pre-existing catalog-index
+  failure (old BACKGROUNDS[7] expectation). No unrelated catalog change made.
+- Native rendered previews inspected for Appearance, Input, Screen Lock,
+  Background and pressed Power controls. Evidence is local and ignored at
+  .cache/outpost-rpm/overview-review/. Headless screensaver thumbnails use the
+  safe fallback because the test executable cannot serve the renderer worker.
+- Interactive VM pointer/keyboard and visual acceptance remain owner review;
+  deterministic interaction tests do not substitute for that review.
+- `make qemu-redeploy` succeeded. Installed and verified package:
+  outpost-0.1.0-0.1.git35433504a9b3.worktree.071946f669e0.el10.aarch64.
+  `rpm -V outpost` returned no differences; login manager active, greeter running.
+- Next: owner signs in and reviews Session settings, Power press/drag/release,
+  keyboard interaction and centered settings. Gate remains partial pending that
+  live review and the separately tracked pre-existing greeter test failure.
