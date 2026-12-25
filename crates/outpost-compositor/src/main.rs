@@ -65,7 +65,7 @@ use smithay::{
             pixman::PixmanRenderer,
             utils::{draw_render_elements, on_commit_buffer_handler},
         },
-        session::{Session, libseat::LibSeatSession},
+        session::{Session, SessionEvent, libseat::LibSeatSession},
         udev::primary_gpu,
     },
     delegate_compositor, delegate_data_device, delegate_fractional_scale, delegate_output,
@@ -2543,6 +2543,9 @@ struct DirectOutput {
     scanouts: [ScanoutBuffer; 2],
     front: usize,
     flip_pending: bool,
+    flip_deadline: Option<Instant>,
+    connector: connector::Handle,
+    mode: control::Mode,
     pending_damage: [Vec<Rectangle<i32, Physical>>; 2],
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
@@ -3879,6 +3882,7 @@ impl DirectOutput {
         )?;
         self.front = back;
         self.flip_pending = true;
+        self.flip_deadline = Some(Instant::now() + Duration::from_secs(1));
         Ok(())
     }
 }
@@ -5426,7 +5430,47 @@ impl State {
             || self.pending_input_at.is_some()
     }
 
+    fn recover_stalled_output(&mut self) {
+        let now = Instant::now();
+        if !self.output.device.is_active()
+            || !self.output.flip_pending
+            || self
+                .output
+                .flip_deadline
+                .is_none_or(|deadline| now < deadline)
+        {
+            return;
+        }
+        // A dropped vblank must not leave the desktop permanently waiting.
+        // Re-establish scanout before releasing either buffer for rendering.
+        self.output.flip_deadline = Some(now + Duration::from_secs(1));
+        match self.output.device.set_crtc(
+            self.output.crtc,
+            Some(self.output.scanouts[self.output.front].framebuffer),
+            (0, 0),
+            &[self.output.connector],
+            Some(self.output.mode),
+        ) {
+            Ok(()) => {
+                self.output.flip_pending = false;
+                self.output.flip_deadline = None;
+                self.full_output_damage = true;
+                self.output_dirty = true;
+                tracing::warn!("restored scanout after seat activation or missing page flip");
+            }
+            Err(error) => tracing::warn!(?error, "scanout recovery failed; retrying in one second"),
+        }
+    }
+
     fn render_timeout(&self) -> Duration {
+        if let Some(wait) = blocked_output_wait(
+            self.output.device.is_active(),
+            self.output.flip_pending,
+            self.output.flip_deadline,
+            Instant::now(),
+        ) {
+            return wait;
+        }
         let timeout = self.render_timeout_base();
         if screensaver_worker::pending() {
             timeout.min(Duration::from_millis(2))
@@ -7193,7 +7237,7 @@ impl State {
             self.output_dirty = true;
             self.full_output_damage = true;
         }
-        if self.output.flip_pending {
+        if !self.output.device.is_active() || self.output.flip_pending {
             return Ok(());
         }
         if !compositor_frame_needed(
@@ -11314,9 +11358,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let display_handle = display.handle();
 
     let (mut session, session_notifier) = LibSeatSession::new()?;
-    event_loop
-        .handle()
-        .insert_source(session_notifier, |_, _, _| {})?;
 
     let (output, output_notifier) =
         create_direct_output(&mut session, &preferences.overview_background)?;
@@ -11335,6 +11376,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .insert_source(output_notifier, |event, _, state| match event {
             DrmEvent::VBlank(crtc) if crtc == state.output.crtc => {
                 state.output.flip_pending = false;
+                state.output.flip_deadline = None;
             }
             DrmEvent::VBlank(_) => {}
             DrmEvent::Error(error) => tracing::warn!(?error, "DRM event error"),
@@ -11378,6 +11420,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     libinput_context
         .udev_assign_seat(&session.seat())
         .map_err(|()| io::Error::other("libinput could not assign the Outpost seat"))?;
+    let mut session_input = libinput_context.clone();
+    event_loop
+        .handle()
+        .insert_source(session_notifier, move |event, _, state| match event {
+            SessionEvent::PauseSession => {
+                session_input.suspend();
+                state.output.device.pause();
+                state.output.flip_pending = false;
+                state.output.flip_deadline = None;
+                tracing::info!("seat paused; display and input suspended");
+            }
+            SessionEvent::ActivateSession => {
+                if let Err(error) = state.output.device.activate(false) {
+                    tracing::warn!(?error, "could not activate DRM device");
+                }
+                if let Err(error) = session_input.resume() {
+                    tracing::warn!(?error, "could not resume input");
+                }
+                state.output.flip_pending = true;
+                state.output.flip_deadline = Some(Instant::now());
+                state.recover_stalled_output();
+                tracing::info!("seat activated; display restoration requested");
+            }
+        })?;
     let libinput_backend = LibinputInputBackend::new(libinput_context);
     event_loop
         .handle()
@@ -11746,6 +11812,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     loop {
+        state.recover_stalled_output();
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
         state.advance_screensaver(Instant::now());
         state.advance_session_lock();
@@ -11758,6 +11825,57 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.reap_exited_workspace_supervisors();
         state.render_if_dirty()?;
         state.display_handle.flush_clients()?;
+    }
+}
+
+// Blocked outputs cannot consume frame/animation deadlines until DRM can render.
+fn blocked_output_wait(
+    active: bool,
+    pending: bool,
+    deadline: Option<Instant>,
+    now: Instant,
+) -> Option<Duration> {
+    if !active {
+        return Some(Duration::from_secs(1));
+    }
+    pending.then(|| {
+        deadline
+            .map(|d| d.saturating_duration_since(now))
+            .unwrap_or(Duration::from_secs(1))
+            .max(Duration::from_millis(1))
+    })
+}
+
+#[cfg(test)]
+mod resume_scheduling_tests {
+    use super::*;
+    #[test]
+    fn paused_output_does_not_spin_on_expired_frame() {
+        let now = Instant::now();
+        assert_eq!(
+            blocked_output_wait(false, true, Some(now), now),
+            Some(Duration::from_secs(1))
+        );
+    }
+    #[test]
+    fn lost_flip_wait_is_bounded_and_never_zero() {
+        let now = Instant::now();
+        assert_eq!(
+            blocked_output_wait(true, true, Some(now + Duration::from_secs(1)), now),
+            Some(Duration::from_secs(1))
+        );
+        assert_eq!(
+            blocked_output_wait(true, true, Some(now), now),
+            Some(Duration::from_millis(1))
+        );
+        assert_eq!(
+            blocked_output_wait(true, true, None, now),
+            Some(Duration::from_secs(1))
+        );
+    }
+    #[test]
+    fn completed_flip_restores_normal_frame_scheduling() {
+        assert_eq!(blocked_output_wait(true, false, None, Instant::now()), None);
     }
 }
 
@@ -12419,6 +12537,9 @@ fn create_direct_output(
             scanouts,
             front: 0,
             flip_pending: false,
+            flip_deadline: None,
+            connector: connector.handle(),
+            mode,
             pending_damage: [Vec::new(), Vec::new()],
             physical_size: output_size,
             size: output_size,

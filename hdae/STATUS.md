@@ -1,3 +1,11 @@
+# Suspend/resume recovery
+
+Owner approved gate 6.592 on fix/suspend-resume, retaining all login-settings-polish
+fixes through f2e7018. Implement seat lifecycle and bounded page-flip recovery,
+test and deploy for hardware review. No push/merge before review.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
+See gates-todo/6.592-suspend-resume/GATE.md.
+
 # Current checkpoint
 
 ## Hardware appearance follow-up
