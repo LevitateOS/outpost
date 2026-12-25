@@ -63,7 +63,7 @@ that run as a pass. It was superseded by the complete release suite.
 
 RPM 0.1.git57174d25ad6d built successfully, with source/payload/architecture/helper
 mode checks passing. Both RPMs are retained in this worktree (ignored); logs in
-.cache/resume-evidence. Binary SHA256:
+.cache/outpost-rpm/resume-evidence. Binary SHA256:
 4fa7048e3aa61526331a3ff0983eb7102ea3f83610cfbcf73628cc8062b39ea8.
 Source SHA256:
 eba9e8f34c72aeacd45ce5b649a849def77cd408485802b9964ff18d4bf4c793.
