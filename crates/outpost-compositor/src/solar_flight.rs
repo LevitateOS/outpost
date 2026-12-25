@@ -9,7 +9,8 @@ pub(super) const BODIES: [usize; 20] = [
     9, 0, 1, 2, 8, 3, 4, 13, 10, 12, 14, 5, 15, 11, 18, 28, 19, 6, 7, 25,
 ];
 const OPENING: f64 = 20.0;
-const SOLAR_TURN_LEAD: f64 = 26.0;
+#[cfg(test)]
+const SOLAR_REVIEW_LEAD: f64 = 26.0;
 const fn viewing(body: usize) -> f64 {
     if body == 9 {
         40.0
@@ -54,7 +55,7 @@ fn start(index: usize) -> f64 {
 #[cfg(test)]
 pub(super) fn solar_departure_window() -> (f64, f64) {
     let end = OPENING + viewing(9);
-    (end - SOLAR_TURN_LEAD - 2.0, end + 1.0)
+    (end - SOLAR_REVIEW_LEAD - 2.0, end + 1.0)
 }
 #[cfg(test)]
 pub(super) fn encounter_time(body: usize) -> f64 {
@@ -1242,8 +1243,8 @@ mod tests {
             let end = start(0) + viewing(9);
             // Turning toward the flight tangent must not briefly counter-pan
             // against the orbit, which reads as a sideways slide then reversal.
-            for n in 0..((SOLAR_TURN_LEAD - 2.0) * 60.0) as usize {
-                let t = end - SOLAR_TURN_LEAD + n as f64 / 60.0;
+            for n in 0..((SOLAR_REVIEW_LEAD - 2.0) * 60.0) as usize {
+                let t = end - SOLAR_REVIEW_LEAD + n as f64 / 60.0;
                 let a = plan.camera(t).forward;
                 let b = plan.camera(t + 1.0 / 60.0).forward;
                 let v0 = plan.path.at(t + 0.01).sub(plan.path.at(t - 0.01));
