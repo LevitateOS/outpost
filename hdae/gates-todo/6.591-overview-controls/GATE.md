@@ -270,3 +270,11 @@ and Accent overrides. Same branch and hardware review boundary.
   was the old floating-window expected position for a 52-pixel rail. Updated
   expected centers/available width for 72 pixels; that regression now passes.
   Compositor strict Clippy passed. Formatting and diff checks clean.
+- Commit a9b33415aabc packaged successfully as source and binary RPMs.
+  Local binary: .cache/outpost-rpm/outpost-0.1.0-0.1.gita9b33415aabc.el10.aarch64.rpm;
+  SHA-256 a430524b685321fc36e3c3aeb4cd15c9ea306f18df6592f007d19bab0c630de7.
+- Deployment blocked: hardware SSH timed out during transfer, then reported
+  Host is down. Local en0 route rejects the host with incomplete ARP entry.
+  No package install or service restart occurred. Last installed hardware
+  package remains e0198f6ae6f7. Resume transfer/install/restart once host returns;
+  RPM will call this a downgrade because Git hash releases sort lexically.

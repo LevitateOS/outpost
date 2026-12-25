@@ -3,8 +3,12 @@
 ## Hardware appearance follow-up
 - Owner requests original larger rail and bright application borders; confirms
   background-only Workspace colors with Theme/Accent removed. Gate 6.591,
-  fix/login-settings-polish; implementation and tests in progress.
-- Next: validate migration/layout/palette, package and redeploy for review.
+  fix/login-settings-polish; committed a9b33415aabc and RPM built. Tests and
+  strict Clippy passed; see gate for precise results.
+- Deployment blocked: 192.168.0.151 SSH timed out; then Host is down, incomplete
+  ARP on en0. No install/restart occurred; hardware remains e0198f6ae6f7.
+- Next: restore host connectivity, transfer local cached RPM, install (dnf
+  downgrade because hash ordering), verify and restart OLM for review.
 - Active skill .agents/skills/hdae-development/SKILL.md; reload required.
 
 ## First hardware follow-up
