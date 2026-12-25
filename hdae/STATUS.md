@@ -1,3 +1,16 @@
+# User experience optimization
+
+Active gate: [6.593](gates-todo/6.593-user-experience/GATE.md), implementing on
+improve/user-experience from current origin/main a15f242 (PR26 merged).
+Owner requests general-purpose controls and display handling; 192.168.0.151 is
+only the test machine. Initial scope: configurable built-in shortcuts, transparent sidebar
+surroundings, measured Solar Journey performance. No push/merge or restart.
+Active skill .agents/skills/hdae-development/SKILL.md; reload required after
+context shift. Sidebar tests passed (215/4 ignored). Shortcut recorder is implementing.
+Solar bounds/parallelism improved close frames but remains 47-96 ms. Awaiting
+GPU versus adaptive-resolution direction. Next: validate shortcut capture and
+persistence; preserve the existing installed hardware build.
+
 # Combined hardware fixes PR submitted
 
 PR26: https://github.com/gmkurtzer/outpost/pull/26, fix/suspend-resume -> main.

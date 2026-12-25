@@ -169,7 +169,6 @@ const NOTIFICATION_TOAST_MARGIN: i32 = 14;
 const NOTIFICATION_TOAST_GAP: i32 = 8;
 const NOTIFICATION_CLOSE_SIZE: i32 = 28;
 const MAX_VISIBLE_NOTIFICATIONS: usize = 4;
-const PANEL_BACKDROP_COLOR: outpost_tokens::Color = outpost_tokens::Color(0, 0, 0, 150);
 const OVERVIEW_RESOURCE_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
 fn load_optional_machine_policy(
@@ -12053,10 +12052,6 @@ fn render_workspace(
         };
         let scene = workspace.scene_plan();
         let modal_present = workspace.modal().is_some();
-        let has_panel_backdrop = !modal_present
-            && popups
-                .iter()
-                .any(|popup| popup.workspace == index && popup.workflow_panel);
         let elements = scene_entries_front_to_back(&scene)
             .filter_map(|entry| match entry.target {
                 SceneTarget::Client(window) => surfaces
@@ -12173,11 +12168,7 @@ fn render_workspace(
             Some((workspace.output().width, workspace.output().height).into()),
             Kind::Unspecified,
         )?;
-        let damage = if has_panel_backdrop {
-            Rectangle::from_size(physical_size)
-        } else {
-            smithay_rect(damage).to_physical_precise_round(scale)
-        };
+        let damage = smithay_rect(damage).to_physical_precise_round(scale);
         let mut target = renderer.bind(&mut image)?;
         let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
         let canvas = palette.canvas.as_srgba_f32();
@@ -12227,33 +12218,8 @@ fn render_workspace(
             draw_render_elements(&mut frame, scale, &modal_elements, &[damage])?;
         }
         frame.finish()?.wait()?;
-        if has_panel_backdrop {
-            let backdrop = workspace.work_area();
-            let backdrop_start =
-                ((backdrop.x - workspace.output().x) as f64 * scale).round() as usize;
-            let backdrop_end = (backdrop_start
-                + (f64::from(backdrop.width) * scale).round() as usize)
-                .min(physical_size.w as usize);
-            soft_blur_xrgb8888_region(
-                bytes,
-                physical_size.w as usize,
-                physical_size.h as usize,
-                backdrop_start,
-                backdrop_end,
-            );
-            let mut target = renderer.bind(&mut image)?;
-            let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
-            let backdrop_color = PANEL_BACKDROP_COLOR.as_srgba_f32();
-            let backdrop = solid_color_rect_element(backdrop, scale, backdrop_color);
-            draw_render_elements::<PixmanRenderer, _, _>(
-                &mut frame,
-                scale,
-                &[backdrop],
-                &[damage],
-            )?;
-            draw_render_elements(&mut frame, scale, &overlay_elements, &[damage])?;
-            frame.finish()?.wait()?;
-        } else if !overlay_elements.is_empty() {
+        // Sidebar panels leave the live Workspace visible and undimmed.
+        if !overlay_elements.is_empty() {
             let mut target = renderer.bind(&mut image)?;
             let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
             draw_render_elements(&mut frame, scale, &overlay_elements, &[damage])?;
@@ -12265,50 +12231,6 @@ fn render_workspace(
         )])
     })?;
     Ok(())
-}
-
-fn soft_blur_xrgb8888_region(
-    bytes: &mut [u8],
-    width: usize,
-    height: usize,
-    start_x: usize,
-    end_x: usize,
-) {
-    let end_x = end_x.min(width);
-    if width == 0 || height == 0 || start_x >= end_x || bytes.len() < width * height * 4 {
-        return;
-    }
-    for y in (0..height).step_by(2) {
-        let has_bottom = y + 1 < height;
-        for x in (start_x..end_x).step_by(2) {
-            let has_right = x + 1 < end_x;
-            let top_left = (y * width + x) * 4;
-            let top_right = top_left + usize::from(has_right) * 4;
-            let bottom_left = top_left + usize::from(has_bottom) * width * 4;
-            let bottom_right = bottom_left + usize::from(has_right) * 4;
-            let count = (1 + usize::from(has_right)) * (1 + usize::from(has_bottom));
-            let mut sums = [0_u32; 3];
-            for channel in 0..3 {
-                sums[channel] = u32::from(bytes[top_left + channel]);
-                if has_right {
-                    sums[channel] += u32::from(bytes[top_right + channel]);
-                }
-                if has_bottom {
-                    sums[channel] += u32::from(bytes[bottom_left + channel]);
-                    if has_right {
-                        sums[channel] += u32::from(bytes[bottom_right + channel]);
-                    }
-                }
-                sums[channel] /= count as u32;
-            }
-            for offset in [top_left, top_right, bottom_left, bottom_right] {
-                for channel in 0..3 {
-                    bytes[offset + channel] = sums[channel] as u8;
-                }
-                bytes[offset + 3] = 0xff;
-            }
-        }
-    }
 }
 
 fn rail_edge_rect(output: CoreRect, work_area: CoreRect) -> CoreRect {
@@ -16449,7 +16371,7 @@ mod tests {
     }
 
     #[test]
-    fn rail_clicks_preserve_the_panel_backdrop_during_modal_replacement() {
+    fn rail_clicks_preserve_panels_during_replacement() {
         assert!(!should_dismiss_overlay_popups(
             Some(SurfaceRole::Rail),
             false
@@ -16492,7 +16414,7 @@ mod tests {
     }
 
     #[test]
-    fn rail_tooltips_never_activate_the_workflow_panel_backdrop() {
+    fn rail_tooltips_are_not_workflow_panels() {
         assert!(is_workflow_panel(
             PopupRole::Overlay,
             true,
@@ -16512,28 +16434,6 @@ mod tests {
             outpost_tokens::PANEL_WIDTH + 2,
             outpost_tokens::PANEL_HEIGHT + 2,
         ));
-    }
-
-    #[test]
-    fn panel_backdrop_blur_softens_scene_pixels_without_losing_opacity() {
-        let mut pixels = vec![0_u8; 3 * 3 * 4];
-        for pixel in pixels.as_chunks_mut::<4>().0 {
-            pixel[3] = 0xff;
-        }
-        pixels[(4 * 4)..(4 * 4 + 3)].fill(0xff);
-
-        soft_blur_xrgb8888_region(&mut pixels, 3, 3, 0, 3);
-
-        assert!(pixels[4 * 4] < 0xff);
-        assert!(pixels[4 * 4] > 0);
-        assert!(pixels[3 * 4] > 0);
-        assert!(
-            pixels
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|pixel| pixel[3] == 0xff)
-        );
     }
 
     #[test]
@@ -16746,28 +16646,6 @@ mod tests {
                     scanout[y * pitch + x],
                     if copied { pixels[y * pitch + x] } else { 255 }
                 );
-            }
-        }
-    }
-
-    #[test]
-    fn panel_backdrop_reaches_physical_output_edges_at_all_zoom_levels() {
-        for (width, height) in [(1280, 800), (2880, 1800), (3840, 2160)] {
-            for zoom in ZOOM_STEPS {
-                let size = logical_output_size((width, height).into(), zoom);
-                let area = CoreRect::new(
-                    outpost_tokens::RAIL_WIDTH,
-                    0,
-                    size.w - outpost_tokens::RAIL_WIDTH,
-                    size.h,
-                );
-                let scale = f64::from(zoom) / 100.0;
-                let backdrop =
-                    solid_color_rect_element(area, scale, PANEL_BACKDROP_COLOR.as_srgba_f32());
-                let actual = backdrop.geometry(scale.into());
-                assert_eq!(actual, smithay_rect(area).to_physical_precise_round(scale));
-                assert!((actual.loc.x + actual.size.w - width).abs() <= 2);
-                assert!((actual.size.h - height).abs() <= 2);
             }
         }
     }
@@ -19975,30 +19853,6 @@ mod tests {
             )),
             CoreRect::new(104, 32, 664, 416)
         );
-    }
-
-    #[test]
-    fn panel_backdrop_is_dark_translucent_and_neutral() {
-        let color = PANEL_BACKDROP_COLOR.as_srgba_f32();
-        assert_eq!(color[0], color[1]);
-        assert_eq!(color[1], color[2]);
-        assert_eq!(color[2], 0.0);
-        assert!(color[3] > 0.58);
-    }
-
-    #[test]
-    fn panel_backdrop_blur_leaves_the_sidebar_rail_untouched() {
-        let mut pixels = vec![0_u8; 4 * 2 * 4];
-        for pixel in pixels.as_chunks_mut::<4>().0 {
-            *pixel = [16, 24, 32, 0xff];
-        }
-        pixels[(3 * 4)..(3 * 4 + 3)].fill(0xff);
-        let rail_before = pixels[..2 * 4].to_vec();
-
-        soft_blur_xrgb8888_region(&mut pixels, 4, 2, 2, 4);
-
-        assert_eq!(&pixels[..2 * 4], rail_before.as_slice());
-        assert_ne!(pixels[2 * 4], 16);
     }
 
     #[test]
