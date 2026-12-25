@@ -398,3 +398,31 @@ solar-flight-review/prompt-sun-departure.mp4` (50s, 960x600, 30fps, tour 30–80
 Additional 1Hz samples over clip 27–37 seconds show Mercury alignment settling
 into the straight accelerating leg. Source commit b477cbf. Await owner review;
 VM unchanged and no push performed.
+
+## Visibility-triggered tangent handoff
+Owner clarified that the current body should stay centered until the next body
+comes into view during orbit. Then turn gently toward that destination, depart
+on the straight common tangent with acceleration, and center the destination
+by arrival. Owner explicitly approved a brief in-orbit look-ahead where dated
+moon geometry prevents co-visibility. This supersedes the early tangent-facing
+Sun gaze and the regression requiring flight-direction alignment six seconds
+before exit; alignment is required at the exit itself.
+
+Implemented a shared departure planner for all encounters. It uses the existing
+projection/occlusion rules to select the last suitable visibility window, matches
+initial gaze speed and settles monotonically onto the destination. An eight-second
+in-orbit pan handles unavailable/unsuitable co-view windows. Close tracking now
+continues through departure rather than lagging under the wide transit filter.
+The short outbound segment accelerates cubically instead of maintaining constant
+speed; its allocation is at most 8% of transfer time. Existing incoming braking
+and the common-tangent geometry remain. No new renderer or dependency.
+
+Validation: 63 host tests pass, two ignored; strict all-target Clippy passes.
+Across three epochs: Sun stays centered until Mercury enters view, handoff-to-warp
+is 14.6–14.7s, each destination is centered at departure and arrival, no reversing
+transfer, no stationary departure, smooth angular motion, dated clearance and
+no warp while the outgoing body remains in view. Logs:
+/private/tmp/all-visible-{tests,clippy}.log.
+A proposed complete transfer-speed replacement was rejected after short Saturn
+moon regressions; retained the validated approach law and changed only outbound
+acceleration. Final preview rendering is pending. VM has not been redeployed.

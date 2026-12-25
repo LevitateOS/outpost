@@ -10,7 +10,6 @@ pub(super) const BODIES: [usize; 20] = [
 ];
 const OPENING: f64 = 20.0;
 const SOLAR_TURN_LEAD: f64 = 26.0;
-const SOLAR_TURN_BLEND: f64 = 22.0;
 const fn viewing(body: usize) -> f64 {
     if body == 9 {
         40.0
@@ -567,6 +566,67 @@ fn clear_path(mut points: Vec<(f64, V)>, bodies: &[SolarBody]) -> Curve {
     Curve::new(points, true)
 }
 
+#[derive(Clone, Copy)]
+struct Departure {
+    start: f64,
+    from: V,
+    slope: f64,
+    visible: bool,
+}
+impl Departure {
+    fn plan(bodies: &[SolarBody], path: &Curve, i: usize) -> Self {
+        let body = BODIES[i];
+        let next = BODIES[i + 1];
+        let begin = start(i);
+        let end = begin + viewing(body);
+        let mut selected = None;
+        let mut in_window = false;
+        for n in 0..((viewing(body) - 4.0) * 20.0) as usize {
+            let t = begin + n as f64 / 20.0;
+            let eye = path.at(t);
+            let from = bodies[body].p.sub(eye).unit();
+            let after = bodies[body].p.sub(path.at(t + 0.01)).unit();
+            let to = bodies[next].p.sub(eye).unit();
+            let camera = Camera::with_pole(eye, bodies[body].p, V::new(0.0, 0.0, 1.0));
+            let in_view = super::projected_label(next, bodies, camera, 1600.0, 1000.0)
+                .is_some_and(|(x, y, _)| (24.0..1576.0).contains(&x) && (24.0..976.0).contains(&y));
+            let same_turn = from.cross(to).dot(from.cross(after)) > 0.0;
+            let visible = in_view && same_turn;
+            if visible && !in_window {
+                let angle = from.dot(to).clamp(-1.0, 1.0).acos();
+                let rate = from.dot(after).clamp(-1.0, 1.0).acos() / 0.01;
+                selected = Some(Self {
+                    start: t,
+                    from,
+                    slope: rate * (end - t) / angle.max(1e-6),
+                    visible: true,
+                });
+            }
+            in_window = visible;
+        }
+        selected
+            .filter(|d| d.slope <= 4.5 && end - d.start <= viewing(body) * 0.4)
+            .unwrap_or_else(|| Self {
+                start: end - 8.0,
+                from: bodies[body].p.sub(path.at(end - 8.0)).unit(),
+                slope: 1.0,
+                visible: false,
+            })
+    }
+    fn blend(self, u: f64) -> f64 {
+        // Monotone Bezier: match the incoming angular velocity, then settle
+        // onto the destination without a reverse pan or endpoint correction.
+        let u = u.clamp(0.0, 1.0);
+        let k = (self.slope / 9.0).clamp(0.0, 0.5);
+        let mut p = [0.0, k, 2.0 * k, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+        for n in (1..p.len()).rev() {
+            for j in 0..n {
+                p[j] += (p[j + 1] - p[j]) * u;
+            }
+        }
+        p[0]
+    }
+}
 struct Plan {
     path: Curve,
     attitude: Curve,
@@ -622,8 +682,10 @@ impl Plan {
             let cleared = a.add(entry.mul(near_a));
             let approach = b.sub(entry.mul(near_b));
             let leg = transit(i);
-            let clearance_phase = (if body == 9 { 0.08_f64 } else { 0.30_f64 })
-                .min(near_a / (exit_speed * 1.5 * leg));
+            let clearance_phase = 0.08_f64.min(near_a / (exit_speed * 1.5 * leg));
+            let clearance_duration = leg * clearance_phase;
+            let acceleration_rate =
+                3.0 * (near_a - exit_speed * clearance_duration) / clearance_duration.powi(3);
             let clock = |phase: f64| {
                 if phase <= 0.30 {
                     phase * clearance_phase / 0.30
@@ -639,7 +701,10 @@ impl Plan {
                 (0.46, 0.80),
             ] {
                 let p = if phase <= 0.30 {
-                    a.add(entry.mul(near_a * phase / 0.30))
+                    let elapsed = clearance_duration * phase / 0.30;
+                    a.add(
+                        entry.mul(exit_speed * elapsed + acceleration_rate * elapsed.powi(3) / 3.0),
+                    )
                 } else {
                     cleared.lerp(approach, f)
                 };
@@ -650,8 +715,8 @@ impl Plan {
                     approach_knots.push(Knot {
                         t,
                         p,
-                        v: entry.mul(near_a / (leg * clearance_phase)),
-                        a: V::default(),
+                        v: entry.mul(exit_speed + acceleration_rate * (clock_phase * leg).powi(2)),
+                        a: entry.mul(2.0 * acceleration_rate * clock_phase * leg),
                     });
                 }
             }
@@ -729,6 +794,9 @@ impl Plan {
                 path.knots[index].a = V::default();
             }
         }
+        let departures: Vec<_> = (0..BODIES.len() - 1)
+            .map(|i| Departure::plan(&bodies, &path, i))
+            .collect();
         let step = 0.125;
         let count = (DURATION / step) as usize;
         let mut angles = Vec::with_capacity(count + 1);
@@ -736,7 +804,7 @@ impl Plan {
         for n in 0..=count {
             let t = n as f64 * step;
             let eye = path.at(t);
-            let forward = Self::look(&bodies, &path, t, eye);
+            let forward = Self::look(&bodies, &path, &departures, t, eye);
             let raw = forward.y.atan2(forward.x);
             if n == 0 {
                 yaw = raw;
@@ -783,13 +851,6 @@ impl Plan {
             for (i, body) in BODIES.iter().copied().enumerate() {
                 let begin = start(i);
                 let end = begin + viewing(body);
-                let lead = if body == 9 {
-                    SOLAR_TURN_LEAD
-                } else if moon_parent(body).is_some() {
-                    6.0
-                } else {
-                    8.0
-                };
                 if i == 0 {
                     // The solar gaze already eases smoothly onto the tangent.
                     // Keep its short tracking filter through the faster exit;
@@ -804,7 +865,7 @@ impl Plan {
                 } else {
                     ease((t - begin + braking) / (braking * 0.55))
                 };
-                tracking = tracking.max(capture * (1.0 - ease((t - end + lead + 6.0) / 6.0)));
+                tracking = tracking.max(capture * (1.0 - ease((t - end - 3.0) / 6.0)));
             }
             // During the resolved approach and pass, follow the subject's
             // bearing with only a short anti-jitter filter. The wide transit pan
@@ -829,7 +890,7 @@ impl Plan {
         attitude.knots[n - 1].v = v;
         Self { path, attitude }
     }
-    fn look(bodies: &[SolarBody], path: &Curve, t: f64, eye: V) -> V {
+    fn look(bodies: &[SolarBody], path: &Curve, departures: &[Departure], t: f64, eye: V) -> V {
         let toward = |i: usize| bodies[i].p.sub(eye).unit();
         if t >= FINALE {
             let local = t - FINALE;
@@ -851,35 +912,21 @@ impl Plan {
         if i + 1 == BODIES.len() {
             return subject;
         }
-        if body == 9 {
-            // Leave the side-looking solar observation view while still on the
-            // curved path. Face the actual flight tangent before the straight
-            // leg, so the departure reads as forward flight rather than a pan.
-            let heading = path.at(t + 0.01).sub(path.at(t - 0.01)).unit();
-            let forward = subject.spherical_lerp(
-                heading,
-                ease((t - end + SOLAR_TURN_LEAD) / SOLAR_TURN_BLEND),
-            );
-            // Once on the straight leg, capture Mercury's bearing gently. The
-            // tangent already points almost directly at it at this distance.
-            return forward.spherical_lerp(toward(BODIES[i + 1]), ease((t - end) / 3.0));
-        }
-        // Turn while still close, then look into the trajectory. As the next
-        // disc resolves, track it continuously rather than correcting at arrival.
-        let next = BODIES[i + 1];
-        let travel = toward(next);
-        let lead = if moon_parent(body).is_some() {
-            6.0
-        } else {
-            8.0
-        };
-        let turn = end - lead;
-        if t <= turn {
+        let departure = departures[i];
+        if t <= departure.start {
             return subject;
         }
-        // Finish the look-ahead turn before crossing the departure tangent.
-        subject.spherical_lerp(travel, ease((t - turn) / lead))
+        let u = (t - departure.start) / (end - departure.start);
+        let next = toward(BODIES[i + 1]);
+        if departure.visible {
+            departure.from.spherical_lerp(next, departure.blend(u))
+        } else {
+            // Dated moon geometry can prevent co-visibility. The approved
+            // fallback is a short look-ahead while still on the orbital arc.
+            subject.spherical_lerp(next, ease(u))
+        }
     }
+
     fn camera(&self, t: f64) -> Camera {
         let eye = self.path.at(t);
         let a = self.attitude.at(t);
@@ -1189,7 +1236,7 @@ mod tests {
         }
     }
     #[test]
-    fn solar_departure_faces_the_flight_tangent_before_leaving_orbit() {
+    fn solar_departure_faces_the_flight_tangent_when_leaving_orbit() {
         for day in DAYS {
             let plan = Plan::build(day);
             let end = start(0) + viewing(9);
@@ -1206,8 +1253,8 @@ mod tests {
                     "solar camera reverses against orbit at {t}, day {day}"
                 );
             }
-            for n in 0..=480 {
-                let t = end - 6.0 + n as f64 / 60.0;
+            for n in 0..=120 {
+                let t = end + n as f64 / 60.0;
                 let velocity = plan.path.at(t + 0.001).sub(plan.path.at(t - 0.001)).unit();
                 let angle = plan.camera(t).forward.dot(velocity).clamp(-1.0, 1.0).acos();
                 assert!(
@@ -1291,6 +1338,56 @@ mod tests {
         }
     }
     #[test]
+    fn solar_handoff_keeps_the_sun_centered_until_mercury_is_visible() {
+        for day in DAYS {
+            let bodies = solar_bodies_at(0.0, day);
+            let plan = Plan::build(day);
+            let d = Departure::plan(&bodies, &plan.path, 0);
+            assert!(d.visible);
+            let camera = plan.camera(d.start);
+            assert!(super::super::projected_label(0, &bodies, camera, 1600.0, 1000.0).is_some());
+            for n in 0..((d.start - OPENING) * 60.0) as usize {
+                let camera = plan.camera(OPENING + n as f64 / 60.0);
+                assert!(camera.forward.dot(bodies[9].p.sub(camera.eye).unit()) > 0.999);
+            }
+            println!(
+                "Sun visibility-triggered turn: {:.2}s before exit, day {day}",
+                OPENING + viewing(9) - d.start
+            );
+        }
+    }
+    #[test]
+    fn every_handoff_is_centered_before_release_and_on_arrival() {
+        for day in DAYS {
+            let bodies = solar_bodies_at(0.0, day);
+            let plan = Plan::build(day);
+            for i in 0..BODIES.len() - 1 {
+                let departure = Departure::plan(&bodies, &plan.path, i);
+                let end = start(i) + viewing(BODIES[i]);
+                if !departure.visible {
+                    assert!(end - departure.start <= 8.0);
+                }
+                for t in [departure.start - 2.0, start(i + 1)] {
+                    let body = if t < end { BODIES[i] } else { BODIES[i + 1] };
+                    let camera = plan.camera(t);
+                    assert!(
+                        camera.forward.dot(bodies[body].p.sub(camera.eye).unit()) > 0.999,
+                        "off-center handoff body {body}, day {day}, time {t}"
+                    );
+                }
+                let camera = plan.camera(end);
+                assert!(
+                    camera
+                        .forward
+                        .dot(bodies[BODIES[i + 1]].p.sub(camera.eye).unit())
+                        > 0.99,
+                    "destination not framed at departure body {}, day {day}",
+                    BODIES[i]
+                );
+            }
+        }
+    }
+    #[test]
     fn solar_departure_reaches_warp_promptly() {
         for day in DAYS {
             let plan = Plan::build(day);
@@ -1307,7 +1404,9 @@ mod tests {
                         > c
                 })
                 .expect("Sun departure must reach warp within three seconds");
-            let turn_to_warp = SOLAR_TURN_LEAD + warp as f64 / 60.0;
+            let bodies = solar_bodies_at(0.0, day);
+            let turn_to_warp =
+                end - Departure::plan(&bodies, &plan.path, 0).start + warp as f64 / 60.0;
             assert!(turn_to_warp <= 29.0);
             println!("Sun turn to warp: {turn_to_warp:.2}s, day {day}");
         }

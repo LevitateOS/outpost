@@ -1,15 +1,13 @@
 # Current checkpoint
 
-## Tighter solar departure preview
-- Active gate 6.59, branch hdae/solar-flight. Owner approved the smooth departure
-  and requested faster Mercury alignment/acceleration.
-- Sun now makes exactly one revolution, with no trailing arc; 40-second viewing
-  slot and a 26-second departure turn-to-warp sequence.
-- Host suite: 61 passed, two ignored; strict all-target Clippy passes.
-- Reviewed native 30 fps preview covering tour seconds 30–80, including denser
-  alignment/acceleration samples. Next: owner reviews
-  .cache/outpost-rpm/solar-flight-review/prompt-sun-departure.mp4.
-- VM retains RPM 9994fd6e6f70; no new deployment/push.
+## Visibility-triggered tangent handoff
+- Active gate 6.59, branch hdae/solar-flight. Owner approved waiting for the next
+  body to enter view and an eight-second look-ahead for awkward moon geometry.
+- Shared camera handoff and accelerating outbound segment implemented; existing
+  tangent geometry and arrival braking retained.
+- Host suite: 63 passed, two ignored; strict all-target Clippy passes.
+- Next: review final Sun-to-Mercury native preview (tour 42–84), then owner review.
+- VM not redeployed; no push or gate closure.
 - Skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
 
 ## Corrected solar tour running for review
