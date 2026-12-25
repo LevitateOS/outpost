@@ -107,3 +107,73 @@ Signed commits already recorded: fe5b28e (sidebar), aca015b (CPU bounds),
 coherent signed commit. No installed hardware binary or session changed.
 Next: owner review and authorization for deployment/physical testing. Keep
 this gate open; hardware actuation, AMD validation and visual acceptance remain.
+
+## Approved continuation: desktop GPU composition
+Owner explicitly approved GPU-backed desktop composition and hardware cursor on
+this branch. Keep the same scene/layout, live Workspace framebuffer, CPU fallback,
+and isolated screensaver child. Deployment of the RTX host belongs to another
+agent; this work must not install or restart that machine.
+
+Plan: factor shared drawing over Smithay renderers; retain Workspace textures on
+the GPU and render into scanout-capable buffers; add optional hardware cursor
+with software fallback; verify screenshots and seat recovery. No client protocol,
+flight-path, visual design or policy redesign. Screensaver pixel IPC stays intact.
+
+Verification: CPU regressions and strict Clippy; shared-scene CPU/GPU image
+comparisons and timings where a hardware/virtual GPU is available; bounded
+fallback and cursor geometry tests; VM input/lock/resume checks. Unsupported or
+unavailable hardware validation is recorded, never implied by API support.
+Signed commits: shared composition/backend, cursor and validation. Stop for owner
+review with evidence; no push, merge or automatic gate closure.
+
+### Desktop composition implementation and evidence
+- Shared generic scene drawing now runs on Pixman or GLES. GBM buffers are
+  allocated on the active display device; Workspace textures stay live on GPU.
+  There is no per-frame output readback; screenshot capture is explicit.
+- Initialization failure/software GL retains CPU composition. Runtime GPU render
+  errors clear CPU scanout and invalidate every Workspace before CPU redraw.
+  Existing page-flip recovery selects the active backend's framebuffer.
+- Optional legacy KMS cursor plane handles Outpost-owned arrows/resize shapes;
+  unchanged shape/position does no ioctl work. Client surfaces, unsupported sizes
+  and ioctl failures use the existing software cursor. Pause hides the plane;
+  resume invalidates its cached image. Capture composites the plane into pixels.
+- The image comparison found two defects: an unnecessary readback row reversal,
+  and existing solid-color helpers passing display scale as alpha. Both are
+  corrected; the latter now has a regular fractional-scale regression test.
+- Explicit offscreen test `desktop_gpu::tests::shared_scene_and_overview_match_cpu`
+  passed on Rocky software Mesa at 100/150/200%: exact Workspace pixels, Overview
+  mean RGB errors 0.1312/0.1806/0.1196 out of 255. At 150%, 0.71225% of pixels
+  exceeded 12-channel error (filtering edges); other scales zero. Limits remain
+  mean <1 and at most 1% above 12. This tests scene parity, not hardware speed.
+- Dependency: existing pristine Smithay backend_gbm feature adds pinned gbm0.18
+  and gbm-sys0.4; mesa-libgbm-devel declared for RPM and VM provisioning.
+- Final Rocky release regressions: 222 passed, 9 ignored; the subsequently added
+  fractional-opacity regression passed separately. Strict all-target Clippy,
+  cargo fmt, git diff checks and provisioning shell syntax passed.
+- Pending: GPU scanout, hardware cursor,
+  seat recovery, screenshot and frame-pacing checks on real NVIDIA/AMD hardware.
+  No installed desktop or session changed. RTX deployment remains with the
+  owner's other agent. Gate remains partial/open for hardware and visual review.
+
+Hardware review handoff (deployment by the owner's hardware agent):
+1. Build/install the candidate through the normal RPM flow. Journal must report
+   `GPU desktop composition enabled on display device`, or a truthful
+   `desktop CPU fallback` reason. Check the active renderer belongs to that DRM
+   output. Verify separately on NVIDIA and Mesa AMD.
+2. Open changing clients in two Workspaces, enter Overview, switch repeatedly at
+   100/150/200% scale; verify live content, geometry, translucent borders and
+   clipped popups against the CPU scene. Record frame-time/input metrics.
+3. Move the pointer over static content, then leave it idle. Check cursor-plane
+   behavior and unchanged primary-frame counters where no hover content changes.
+   Client cursor surfaces must remain visible through the software path.
+4. Capture a screenshot; verify upright pixels and exactly one pointer. Preview
+   screensavers, wake, lock/unlock, and suspend/resume; verify no stuck cursor or
+   stale Workspace pixels and a responsive session after recovery.
+5. Treat hardware scanout/import failure and any driver limitation as a failed
+   hardware check, not as validation from the offscreen Mesa test.
+
+Delivery: signed 120c9b1 isolates the fractional-opacity fix. The shared backend,
+cursor integration, packaging and validation are one coherent following commit;
+the cursor changes participate in the same output draw/capture/recovery refactor.
+No push or installed-session mutation. Hardware validation remains required before
+this continuation can pass; the code/test result is not a full gate pass.

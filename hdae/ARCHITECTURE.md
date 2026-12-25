@@ -42,6 +42,22 @@ remain live in its view; Overview never substitutes a screenshot, cached image,
 reconstruction, or independently rendered pseudo-Workspace. Input uses the same
 transforms and ordering used to render it.
 
+Desktop composition executes that same scene through either Smithay GLES or
+Pixman. The optional GLES context uses GBM on the output's own DRM device,
+keeps live Workspace framebuffers as textures, and draws into two scanout-capable
+buffers without per-frame CPU readback. Software GL, allocation/import failures
+or runtime rendering errors select the retained CPU path; recovery clears the
+output and damages every Workspace before resuming. Screenshots alone read back
+pixels. This does not change the screensaver child or its bounded pixel IPC.
+Optional KMS cursor-plane support moves Outpost-owned cursor shapes without
+repainting the primary plane. Client-provided cursors and unsupported hardware
+retain software composition; seat pause and screensaver covers hide the plane.
+Screenshot capture includes the hardware cursor. Unchanged scenes/cursors remain
+idle. Smithay's existing pinned backend_gbm feature adds pristine gbm/gbm-sys and
+the platform libgbm build dependency, maintained with Smithay; removing the GPU
+backend leaves shared drawing and Pixman intact. Hardware performance and driver
+qualification are recorded in the active gate, not inferred from compilation.
+
 Output zoom follows the Wayland/Mutter logical-monitor model rather than
 bitmap magnification. The compositor retains one physical scanout, derives a
 logical output size, advertises fractional preferred scale plus viewporter
@@ -141,8 +157,8 @@ use at most eight clipped row workers in the same renderer, retaining native
 resolution. Scene changes release their artwork caches; allocator arenas stay
 bounded under the existing address-space limit. Optional starfield and close-body shading use Smithay's pristine EGL/GLES bindings in that
 same child, with capability detection and CPU fallback. It shares the dated
-scene, camera, prepared photographic maps, compositing and labels. No GPU context
-is created in the compositor. The child retains its 2 GiB address-space limit,
+scene, camera, prepared photographic maps, compositing and labels. Its GPU context
+is private to the child, separate from desktop composition. The child retains its 2 GiB address-space limit,
 no-new-privileges setting, bounded pixel IPC and existing failure cover. GPU map
 storage is bounded to two close bodies and uploads only mip levels reachable at
 the current viewing distance; photographic source resolution is unchanged.

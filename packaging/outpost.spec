@@ -11,7 +11,7 @@ Source0:        outpost-%{version}.tar.gz
 BuildRequires:  gcc make cargo >= 1.92 rust >= 1.92
 BuildRequires:  pkgconf-pkg-config gtk4-devel libdrm-devel pam-devel
 BuildRequires:  libinput-devel libseat-devel libxkbcommon-devel pixman-devel
-BuildRequires:  systemd-devel wayland-devel
+BuildRequires:  systemd-devel wayland-devel mesa-libgbm-devel
 Requires:       systemd shadow-utils pam selinux-policy-devel policycoreutils-python-utils
 Requires:       NetworkManager nftables wireplumber xdg-desktop-portal xdg-desktop-portal-gtk
 Requires:       ptyxis firefox nautilus gnome-software hicolor-icon-theme

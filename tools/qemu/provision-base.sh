@@ -6,7 +6,7 @@ crb enable
 dnf -y install \
     alsa-utils curl desktop-file-utils firefox gcc git gnome-software gnome-text-editor \
     gtk4-devel libdrm-devel pam-devel \
-    libinput-devel libseat-devel libxkbcommon-devel mesa-libGLES pixman-devel \
+    libinput-devel libseat-devel libxkbcommon-devel mesa-libGLES mesa-libgbm-devel pixman-devel \
     nautilus NetworkManager nftables pkgconf-pkg-config \
     policycoreutils-python-utils selinux-policy-devel \
     ptyxis ripgrep rsync systemd-devel wayland-devel wireplumber \

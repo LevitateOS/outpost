@@ -1,0 +1,408 @@
+//! Optional GPU execution of the compositor's shared scene. No alternate layout.
+use super::*;
+use smithay::backend::{
+    allocator::{
+        dmabuf::{AsDmabuf, Dmabuf},
+        gbm::{GbmBuffer, GbmBufferFlags, GbmDevice},
+    },
+    egl::{EGLContext, EGLDisplay},
+    renderer::{ExportMem, element::texture::TextureRenderElement, gles::GlesRenderer},
+};
+
+type DesktopResult<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+smithay::backend::renderer::element::render_elements! {
+    pub(super) WorkspaceElement<R> where R: ImportMem;
+    Memory=MemoryRenderBufferRenderElement<R>,
+    Texture=TextureRenderElement<R::TextureId>,
+}
+pub(super) trait DesktopBackend: Renderer + ImportAll + ImportMem {
+    fn workspace_element(
+        &mut self,
+        buffers: &WorkspaceBuffers,
+        view: &WorkspaceView,
+        scale: f64,
+    ) -> std::result::Result<WorkspaceElement<Self>, Self::Error>
+    where
+        Self: Sized;
+}
+impl DesktopBackend for PixmanRenderer {
+    fn workspace_element(
+        &mut self,
+        b: &WorkspaceBuffers,
+        v: &WorkspaceView,
+        scale: f64,
+    ) -> std::result::Result<WorkspaceElement<Self>, Self::Error> {
+        Ok(MemoryRenderBufferRenderElement::from_buffer(
+            self,
+            v.rect.loc.to_f64().to_physical(scale),
+            &b.framebuffer,
+            Some(v.alpha),
+            Some(workspace_view_source(v, scale)),
+            Some(v.rect.size),
+            Kind::Unspecified,
+        )?
+        .into())
+    }
+}
+impl DesktopBackend for GlesRenderer {
+    fn workspace_element(
+        &mut self,
+        b: &WorkspaceBuffers,
+        v: &WorkspaceView,
+        scale: f64,
+    ) -> std::result::Result<WorkspaceElement<Self>, Self::Error> {
+        if let Some(texture) = b.gpu.as_ref() {
+            Ok(TextureRenderElement::from_texture_render_buffer(
+                v.rect.loc.to_f64().to_physical(scale),
+                texture,
+                Some(v.alpha),
+                Some(workspace_view_source(v, scale)),
+                Some(v.rect.size),
+                Kind::Unspecified,
+            )
+            .into())
+        } else {
+            Ok(MemoryRenderBufferRenderElement::from_buffer(
+                self,
+                v.rect.loc.to_f64().to_physical(scale),
+                &b.framebuffer,
+                Some(v.alpha),
+                Some(workspace_view_source(v, scale)),
+                Some(v.rect.size),
+                Kind::Unspecified,
+            )?
+            .into())
+        }
+    }
+}
+
+pub(super) struct Scanout {
+    pub framebuffer: control::framebuffer::Handle,
+    pub dmabuf: Dmabuf,
+    _buffer: GbmBuffer,
+    device: DrmDeviceFd,
+}
+impl Drop for Scanout {
+    fn drop(&mut self) {
+        let _ = self.device.destroy_framebuffer(self.framebuffer);
+    }
+}
+pub(super) struct DesktopGpu {
+    pub renderer: GlesRenderer,
+    pub scanouts: [Scanout; 2],
+}
+impl DesktopGpu {
+    pub fn new(device: &drm::DrmDevice, size: Size<i32, Physical>) -> DesktopResult<Self> {
+        // Use the display's exact device, never an unrelated first GPU.
+        let gbm = GbmDevice::new(device.device_fd().clone())?;
+        let display = unsafe { EGLDisplay::new(gbm.clone())? };
+        let context = EGLContext::new(&display)?;
+        let mut renderer = unsafe { GlesRenderer::new(context)? };
+        let name = renderer.with_context(|gl| unsafe {
+            let p = gl.GetString(smithay::backend::renderer::gles::ffi::RENDERER);
+            if p.is_null() {
+                String::new()
+            } else {
+                std::ffi::CStr::from_ptr(p.cast())
+                    .to_string_lossy()
+                    .into_owned()
+            }
+        })?;
+        if name.is_empty()
+            || ["llvmpipe", "softpipe", "software", "swrast"]
+                .iter()
+                .any(|s| name.to_lowercase().contains(s))
+        {
+            return Err(io::Error::other("no hardware GL renderer on display device").into());
+        }
+        tracing::info!(renderer = %name, "desktop GPU selected");
+        let make = |renderer: &mut GlesRenderer| -> DesktopResult<Scanout> {
+            let bo = gbm.create_buffer_object::<()>(
+                size.w as u32,
+                size.h as u32,
+                Fourcc::Xrgb8888,
+                GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
+            )?;
+            let buffer = GbmBuffer::from_bo(bo, true);
+            let mut dmabuf = buffer.export()?;
+            // Validate import/render before selecting this backend.
+            let mut target = renderer.bind(&mut dmabuf)?;
+            let mut frame = renderer.render(&mut target, size, Transform::Normal)?;
+            frame.clear(
+                Color32F::new(0.027, 0.075, 0.082, 1.0),
+                &[Rectangle::from_size(size)],
+            )?;
+            frame.finish()?.wait()?;
+            drop(target);
+            let framebuffer =
+                device.add_planar_framebuffer(&buffer, control::FbCmd2Flags::empty())?;
+            Ok(Scanout {
+                framebuffer,
+                dmabuf,
+                _buffer: buffer,
+                device: device.device_fd().clone(),
+            })
+        };
+        let scanouts = [make(&mut renderer)?, make(&mut renderer)?];
+        tracing::info!("GPU desktop composition enabled on display device");
+        Ok(Self { renderer, scanouts })
+    }
+    pub fn capture(
+        &mut self,
+        front: usize,
+        size: Size<i32, Physical>,
+    ) -> DesktopResult<hardware_keys::Capture> {
+        let mut dmabuf = self.scanouts[front].dmabuf.clone();
+        let target = self.renderer.bind(&mut dmabuf)?;
+        let mapping = self.renderer.copy_framebuffer(
+            &target,
+            Rectangle::from_size((size.w, size.h).into()),
+            Fourcc::Argb8888,
+        )?;
+        // Smithay's Normal projection renders buffer row zero at GL row zero.
+        // ReadPixels already matches our top-to-bottom CPU buffer convention.
+        let pixels = self.renderer.map_texture(&mapping)?.to_vec();
+        let stride = size.w as usize * 4;
+        Ok(hardware_keys::Capture {
+            pixels,
+            width: size.w,
+            height: size.h,
+            stride: stride as i32,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smithay::backend::egl::EGLDevice;
+    use smithay::backend::renderer::element::Element;
+
+    #[test]
+    fn fractional_scale_changes_geometry_not_opacity() {
+        let palette = outpost_tokens::workspace_palette(
+            Default::default(),
+            Default::default(),
+            outpost_tokens::Appearance::Dark,
+            None,
+        );
+        let rect = CoreRect::new(30, 40, 200, 100);
+        for scale in [1.0, 1.25, 1.5, 2.0, 2.5] {
+            for element in snap_preview_border_elements(rect, scale, palette) {
+                assert_eq!(element.color().components(), palette.focus.as_srgba_f32());
+            }
+            let element = solid_color_rect_element(rect, scale, [0.1, 0.2, 0.3, 0.5]);
+            assert_eq!(element.color().a(), 0.5);
+            assert_eq!(
+                element.geometry(scale.into()),
+                smithay_rect(rect).to_physical_precise_round(scale)
+            );
+        }
+    }
+
+    fn test_renderer() -> GlesRenderer {
+        for device in EGLDevice::enumerate().unwrap() {
+            if let Ok(display) = unsafe { EGLDisplay::new(device) }
+                && let Ok(context) = EGLContext::new(&display)
+                && let Ok(renderer) = unsafe { GlesRenderer::new(context) }
+            {
+                return renderer;
+            }
+        }
+        panic!("EGL device required for explicit GPU parity test");
+    }
+    fn pixels(
+        renderer: &mut GlesRenderer,
+        texture: &GlesTexture,
+        size: Size<i32, Physical>,
+    ) -> Vec<u8> {
+        let mapping = renderer
+            .copy_texture(
+                texture,
+                Rectangle::from_size((size.w, size.h).into()),
+                Fourcc::Argb8888,
+            )
+            .unwrap();
+        renderer.map_texture(&mapping).unwrap().to_vec()
+    }
+
+    fn compare(a: &[u8], b: &[u8], name: &str) {
+        assert_eq!(a.len(), b.len());
+        let mut total = 0u64;
+        let mut bad = 0;
+        for (a, b) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0) {
+            let delta = (0..3)
+                .map(|c| a[c].abs_diff(b[c]) as u64)
+                .collect::<Vec<_>>();
+            total += delta.iter().sum::<u64>();
+            bad += usize::from(delta.iter().any(|d| *d > 12));
+        }
+        let mean = total as f64 / (a.len() / 4 * 3) as f64;
+        eprintln!(
+            "{name}: mean={mean:.4}, differing pixels={bad}/{}",
+            a.len() / 4
+        );
+        assert!(mean < 1.0, "{name}: mean={mean}");
+        assert!(bad <= a.len() / 4 / 100, "{name}: differing pixels={bad}");
+    }
+    #[test]
+    #[ignore = "requires EGL; shared Workspace scene and live Overview texture parity"]
+    fn shared_scene_and_overview_match_cpu() {
+        let mut gpu = test_renderer();
+        let mut cpu = PixmanRenderer::new().unwrap();
+        for scale in [1.0, 1.5, 2.0] {
+            let size: Size<i32, Physical> = (800, 500).into();
+            let output = core_rect(logical_output_size(size, (scale * 100.0) as u16));
+            let workspace =
+                Workspace::new(WorkspaceId(1), "Parity", output, outpost_tokens::RAIL_WIDTH);
+            let mut wallpaper = Vec::new();
+            for y in 0..size.h {
+                for x in 0..size.w {
+                    wallpaper.extend_from_slice(&[
+                        (x % 190 + 20) as u8,
+                        (y % 180 + 30) as u8,
+                        70,
+                        255,
+                    ]);
+                }
+            }
+            let mut buffers = WorkspaceBuffers {
+                gpu: None,
+                framebuffer: MemoryRenderBuffer::new(
+                    Fourcc::Xrgb8888,
+                    (size.w, size.h),
+                    1,
+                    Transform::Normal,
+                    None,
+                ),
+                wallpaper: MemoryRenderBuffer::from_slice(
+                    &wallpaper,
+                    Fourcc::Argb8888,
+                    (size.w, size.h),
+                    1,
+                    Transform::Normal,
+                    None,
+                ),
+                tint: workspace_tint("ember-reach"),
+            };
+            let palette = outpost_tokens::workspace_palette(
+                Default::default(),
+                Default::default(),
+                outpost_tokens::Appearance::Dark,
+                None,
+            );
+            let preview = Some(CoreRect::new(110, 60, 220, 180));
+            render_workspace(
+                &mut cpu,
+                None,
+                &mut buffers,
+                &workspace,
+                &[],
+                &[],
+                0,
+                output,
+                size,
+                scale,
+                palette,
+                None,
+                preview,
+            )
+            .unwrap();
+            let mut reference = Vec::new();
+            buffers
+                .framebuffer
+                .render()
+                .draw(|bytes| -> std::result::Result<_, io::Error> {
+                    reference.extend_from_slice(bytes);
+                    Ok(Vec::new())
+                })
+                .unwrap();
+            let mut texture = gpu
+                .create_buffer(Fourcc::Xrgb8888, (size.w, size.h).into())
+                .unwrap();
+            {
+                let mut target = gpu.bind(&mut texture).unwrap();
+                draw_workspace(
+                    &mut gpu,
+                    &mut target,
+                    &buffers.wallpaper,
+                    &workspace,
+                    &[],
+                    &[],
+                    0,
+                    output,
+                    size,
+                    scale,
+                    palette,
+                    None,
+                    preview,
+                )
+                .unwrap();
+            }
+            compare(
+                &reference,
+                &pixels(&mut gpu, &texture, size),
+                &format!("workspace scale {scale}"),
+            );
+            buffers.gpu = Some(TextureRenderBuffer::from_texture(
+                &gpu,
+                texture,
+                1,
+                Transform::Normal,
+                None,
+            ));
+            // Changing content must be sampled from the authoritative GPU target,
+            // with the same source and transition geometry as CPU Overview.
+            let mut view = workspace_views(
+                &[workspace],
+                &[true],
+                logical_output_size(size, (scale * 100.0) as u16),
+                ViewMode::Overview,
+            )
+            .remove(0);
+            view.alpha = 0.73;
+            let element = gpu.workspace_element(&buffers, &view, scale).unwrap();
+            let mut result = gpu
+                .create_buffer(Fourcc::Xrgb8888, (size.w, size.h).into())
+                .unwrap();
+            {
+                let mut target = gpu.bind(&mut result).unwrap();
+                let mut frame = gpu.render(&mut target, size, Transform::Normal).unwrap();
+                frame
+                    .clear(Color32F::BLACK, &[Rectangle::from_size(size)])
+                    .unwrap();
+                draw_render_elements(&mut frame, scale, &[element], &[Rectangle::from_size(size)])
+                    .unwrap();
+                frame.finish().unwrap().wait().unwrap();
+            }
+            let mut image = pixman::Image::new(
+                pixman::FormatCode::X8R8G8B8,
+                size.w as usize,
+                size.h as usize,
+                true,
+            )
+            .unwrap();
+            let element = cpu.workspace_element(&buffers, &view, scale).unwrap();
+            {
+                let mut target = cpu.bind(&mut image).unwrap();
+                let mut frame = cpu.render(&mut target, size, Transform::Normal).unwrap();
+                frame
+                    .clear(Color32F::BLACK, &[Rectangle::from_size(size)])
+                    .unwrap();
+                draw_render_elements(&mut frame, scale, &[element], &[Rectangle::from_size(size)])
+                    .unwrap();
+                frame.finish().unwrap().wait().unwrap();
+            }
+            compare(
+                unsafe {
+                    std::slice::from_raw_parts(
+                        image.data().cast::<u8>(),
+                        size.w as usize * size.h as usize * 4,
+                    )
+                },
+                &pixels(&mut gpu, &result, size),
+                &format!("overview scale {scale}"),
+            );
+        }
+    }
+}

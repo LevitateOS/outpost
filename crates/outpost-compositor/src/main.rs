@@ -1,6 +1,9 @@
 mod clipboard;
 mod cosmic;
+mod desktop_gpu;
+mod hardware_cursor;
 mod hardware_keys;
+use desktop_gpu::{DesktopBackend, DesktopGpu};
 use outpost_platform::shortcuts::{
     Action as ShortcutAction, Binding as ShortcutBinding, Shortcuts,
 };
@@ -58,7 +61,8 @@ use smithay::{
         },
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
-            Bind, Color32F, Frame, Renderer,
+            Bind, Color32F, Frame, ImportAll, ImportMem, Offscreen, Renderer,
+            element::texture::TextureRenderBuffer,
             element::{
                 Kind,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
@@ -66,6 +70,7 @@ use smithay::{
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
                 utils::CropRenderElement,
             },
+            gles::GlesTexture,
             pixman::PixmanRenderer,
             utils::{draw_render_elements, on_commit_buffer_handler},
         },
@@ -137,8 +142,8 @@ use smithay::{
 };
 
 smithay::backend::renderer::element::render_elements! {
-    WorkspaceRenderElement<=PixmanRenderer>;
-    Surface=CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>,
+    WorkspaceRenderElement<R> where R: ImportAll;
+    Surface=CropRenderElement<WaylandSurfaceRenderElement<R>>,
     Border=SolidColorRenderElement,
 }
 
@@ -1590,6 +1595,7 @@ fn create_workspace_buffers(
     background: &str,
 ) -> Result<WorkspaceBuffers, Box<dyn std::error::Error>> {
     Ok(WorkspaceBuffers {
+        gpu: None,
         framebuffer: MemoryRenderBuffer::new(
             Fourcc::Xrgb8888,
             (physical_size.w, physical_size.h),
@@ -2013,13 +2019,7 @@ fn window_border_elements(
         .map(|rect| {
             let physical = smithay_rect(rect).to_physical_precise_round(scale);
             let buffer = SolidColorBuffer::new((physical.size.w, physical.size.h), color);
-            SolidColorRenderElement::from_buffer(
-                &buffer,
-                physical.loc,
-                1.0,
-                1.0,
-                Kind::Unspecified,
-            )
+            SolidColorRenderElement::from_buffer(&buffer, physical.loc, 1.0, 1.0, Kind::Unspecified)
         })
         .collect()
 }
@@ -2035,13 +2035,7 @@ fn snap_preview_border_elements(
         .map(|rect| {
             let physical = smithay_rect(rect).to_physical_precise_round(scale);
             let buffer = SolidColorBuffer::new((physical.size.w, physical.size.h), color);
-            SolidColorRenderElement::from_buffer(
-                &buffer,
-                physical.loc,
-                1.0,
-                1.0,
-                Kind::Unspecified,
-            )
+            SolidColorRenderElement::from_buffer(&buffer, physical.loc, 1.0, 1.0, Kind::Unspecified)
         })
         .collect()
 }
@@ -2053,13 +2047,7 @@ fn solid_color_rect_element(
 ) -> SolidColorRenderElement {
     let physical = smithay_rect(geometry).to_physical_precise_round(scale);
     let buffer = SolidColorBuffer::new((physical.size.w, physical.size.h), color);
-    SolidColorRenderElement::from_buffer(
-        &buffer,
-        physical.loc,
-        1.0,
-        1.0,
-        Kind::Unspecified,
-    )
+    SolidColorRenderElement::from_buffer(&buffer, physical.loc, 1.0, 1.0, Kind::Unspecified)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2548,6 +2536,8 @@ struct ScanoutBuffer {
 }
 
 struct DirectOutput {
+    cursor: Option<hardware_cursor::HardwareCursor>,
+    gpu: Option<DesktopGpu>,
     device: drm::DrmDevice,
     crtc: crtc::Handle,
     scanouts: [ScanoutBuffer; 2],
@@ -2579,6 +2569,7 @@ struct DirectOutput {
 }
 
 struct WorkspaceBuffers {
+    gpu: Option<TextureRenderBuffer<GlesTexture>>,
     framebuffer: MemoryRenderBuffer,
     wallpaper: MemoryRenderBuffer,
     tint: outpost_tokens::WorkspaceTint,
@@ -3379,6 +3370,32 @@ enum WorkspaceCloseDisposition {
 }
 
 impl DirectOutput {
+    fn restore_cpu_output(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        for scanout in &mut self.scanouts {
+            scanout.pixels.fill(0);
+            self.device
+                .map_dumb_buffer(&mut scanout.buffer)?
+                .as_mut()
+                .fill(0);
+        }
+        self.device.set_crtc(
+            self.crtc,
+            Some(self.scanouts[0].framebuffer),
+            (0, 0),
+            &[self.connector],
+            Some(self.mode),
+        )?;
+        self.gpu = None;
+        self.front = 0;
+        self.flip_pending = false;
+        self.flip_deadline = None;
+        self.pending_damage = [
+            vec![Rectangle::from_size(self.physical_size)],
+            vec![Rectangle::from_size(self.physical_size)],
+        ];
+        Ok(())
+    }
+
     fn has_pending_damage(&self) -> bool {
         self.pending_damage.iter().any(|damage| !damage.is_empty())
     }
@@ -3481,6 +3498,129 @@ impl DirectOutput {
         session_fade_alpha: f32,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let back = 1 - self.front;
+        let framebuffer;
+        if let Some(mut gpu) = self.gpu.take() {
+            let mut dmabuf = gpu.scanouts[back].dmabuf.clone();
+            let result = (|| {
+                let mut target = gpu.renderer.bind(&mut dmabuf)?;
+                self.draw(
+                    &mut gpu.renderer,
+                    &mut target,
+                    workspaces,
+                    workspace_models,
+                    workspace_active,
+                    view_mode,
+                    transition_views,
+                    pointer_location,
+                    cursor_image,
+                    dnd_icon,
+                    cursor_buffer,
+                    cursor_shape,
+                    overview_hover,
+                    overview_context_menu,
+                    workspace_close_confirmation,
+                    overview_power_open,
+                    workspace_creation,
+                    native_settings,
+                    screensaver,
+                    session_fade_alpha,
+                    damage,
+                )
+            })();
+            framebuffer = gpu.scanouts[back].framebuffer;
+            self.gpu = Some(gpu);
+            result?;
+        } else {
+            let mut pixels = std::mem::take(&mut self.scanouts[back].pixels);
+            let pitch = self.scanouts[back].buffer.pitch() as usize;
+            let result = (|| {
+                // SAFETY: pixels stay allocated until the target and image drop.
+                let mut image: pixman::Image<'static, 'static> = unsafe {
+                    pixman::Image::from_raw_mut(
+                        pixman::FormatCode::X8R8G8B8,
+                        self.physical_size.w as usize,
+                        self.physical_size.h as usize,
+                        pixels.as_mut_ptr().cast(),
+                        pitch,
+                        false,
+                    )?
+                };
+                let mut target = renderer.bind(&mut image)?;
+                self.draw(
+                    renderer,
+                    &mut target,
+                    workspaces,
+                    workspace_models,
+                    workspace_active,
+                    view_mode,
+                    transition_views,
+                    pointer_location,
+                    cursor_image,
+                    dnd_icon,
+                    cursor_buffer,
+                    cursor_shape,
+                    overview_hover,
+                    overview_context_menu,
+                    workspace_close_confirmation,
+                    overview_power_open,
+                    workspace_creation,
+                    native_settings,
+                    screensaver,
+                    session_fade_alpha,
+                    damage,
+                )
+            })();
+            self.scanouts[back].pixels = pixels;
+            let drawn_damage = result?;
+            let scanout = &mut self.scanouts[back];
+            let mut mapping = self.device.map_dumb_buffer(&mut scanout.buffer)?;
+            copy_scanout_damage(
+                &scanout.pixels,
+                mapping.as_mut(),
+                pitch,
+                self.physical_size,
+                &drawn_damage,
+            );
+            framebuffer = scanout.framebuffer;
+        }
+        self.device
+            .page_flip(self.crtc, framebuffer, control::PageFlipFlags::EVENT, None)?;
+        self.front = back;
+        self.flip_pending = true;
+        self.flip_deadline = Some(Instant::now() + Duration::from_secs(1));
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw<R: DesktopBackend>(
+        &mut self,
+        renderer: &mut R,
+        target: &mut R::Framebuffer<'_>,
+        workspaces: &[WorkspaceBuffers],
+        workspace_models: &[Workspace],
+        workspace_active: &[bool],
+        view_mode: ViewMode,
+        transition_views: Option<&[WorkspaceView]>,
+        pointer_location: Point<f64, Logical>,
+        cursor_image: &CursorImageStatus,
+        dnd_icon: Option<&WlSurface>,
+        cursor_buffer: &MemoryRenderBuffer,
+        cursor_shape: CursorShape,
+        overview_hover: Option<OverviewHoverFrame>,
+        overview_context_menu: Option<OverviewContextMenu>,
+        workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+        overview_power_open: Option<OverviewInteraction>,
+        workspace_creation: Option<WorkspaceCreationState>,
+        native_settings: &[(WlSurface, CoreRect)],
+        screensaver: Option<&MemoryRenderBuffer>,
+        session_fade_alpha: f32,
+        damage: &[Rectangle<i32, Physical>],
+    ) -> Result<Vec<Rectangle<i32, Physical>>, Box<dyn std::error::Error>>
+    where
+        R::Error: 'static,
+        R::TextureId: Clone + Send + 'static,
+    {
         let chrome_state = OverviewChromeState {
             active: workspace_active.to_vec(),
             hovered: overview_hover.as_ref().map(|frame| frame.summary.workspace),
@@ -3725,44 +3865,19 @@ impl DirectOutput {
             })
             .transpose()?;
         {
-            let scanout = &mut self.scanouts[back];
-            let pitch = scanout.buffer.pitch() as usize;
-            let bytes = &mut scanout.pixels;
-            // SAFETY: the Pixman image is dropped before these owned pixels
-            // can be resized or copied into the scanout. Pitch matches allocation.
-            let mut image: pixman::Image<'static, 'static> = unsafe {
-                pixman::Image::from_raw_mut(
-                    pixman::FormatCode::X8R8G8B8,
-                    self.physical_size.w as usize,
-                    self.physical_size.h as usize,
-                    bytes.as_mut_ptr().cast(),
-                    pitch,
-                    false,
-                )?
-            };
             let views = transition_views.map_or_else(
                 || workspace_views(workspace_models, workspace_active, self.size, view_mode),
                 <[WorkspaceView]>::to_vec,
             );
             let elements = views
                 .iter()
-                .map(|view| {
-                    MemoryRenderBufferRenderElement::from_buffer(
-                        renderer,
-                        view.rect.loc.to_f64().to_physical(self.scale),
-                        &workspaces[view.index].framebuffer,
-                        Some(view.alpha),
-                        Some(workspace_view_source(view, self.scale)),
-                        Some(view.rect.size),
-                        Kind::Unspecified,
-                    )
-                })
+                .map(|view| renderer.workspace_element(&workspaces[view.index], view, self.scale))
                 .collect::<Result<Vec<_>, _>>()?;
             let force_owned_cursor =
                 overview_uses_default_cursor(view_mode) || cursor_shape != CursorShape::Arrow;
             let cursor_location = compositor_cursor_location(pointer_location, cursor_shape);
-            let named_cursor = (force_owned_cursor
-                || matches!(cursor_image, CursorImageStatus::Named(_)))
+            let named_cursor = ((!self.cursor.as_ref().is_some_and(|c| c.visible()))
+                && (force_owned_cursor || matches!(cursor_image, CursorImageStatus::Named(_))))
             .then(|| {
                 MemoryRenderBufferRenderElement::from_buffer(
                     renderer,
@@ -3775,7 +3890,7 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
-            let surface_cursor: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> =
+            let surface_cursor: Vec<WaylandSurfaceRenderElement<R>> =
                 if !force_owned_cursor && let CursorImageStatus::Surface(surface) = cursor_image {
                     let hotspot = with_states(surface, |states| {
                         states
@@ -3799,7 +3914,7 @@ impl DirectOutput {
                 } else {
                     Vec::new()
                 };
-            let dnd_icon: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = dnd_icon
+            let dnd_icon: Vec<WaylandSurfaceRenderElement<R>> = dnd_icon
                 .map(|surface| {
                     render_elements_from_surface_tree(
                         renderer,
@@ -3811,7 +3926,7 @@ impl DirectOutput {
                     )
                 })
                 .unwrap_or_default();
-            let native_elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = native_settings
+            let native_elements: Vec<WaylandSurfaceRenderElement<R>> = native_settings
                 .iter()
                 .flat_map(|(surface, geometry)| {
                     let origin = surface_tree_origin(*geometry, xdg_window_geometry(surface));
@@ -3825,8 +3940,7 @@ impl DirectOutput {
                     )
                 })
                 .collect();
-            let mut target = renderer.bind(&mut image)?;
-            let mut frame = renderer.render(&mut target, self.physical_size, Transform::Normal)?;
+            let mut frame = renderer.render(target, self.physical_size, Transform::Normal)?;
             // Overview intentionally leaves background around its Workspace
             // cards, so cursor-only damage must restore those uncovered pixels
             // before the visible elements are composited.
@@ -3873,32 +3987,13 @@ impl DirectOutput {
             }
             frame.finish()?.wait()?;
         }
-        let scanout = &mut self.scanouts[back];
-        let pitch = scanout.buffer.pitch() as usize;
-        let mut mapping = self.device.map_dumb_buffer(&mut scanout.buffer)?;
-        copy_scanout_damage(
-            &scanout.pixels,
-            mapping.as_mut(),
-            pitch,
-            self.physical_size,
-            &damage,
-        );
-        drop(mapping);
-        self.device.page_flip(
-            self.crtc,
-            self.scanouts[back].framebuffer,
-            control::PageFlipFlags::EVENT,
-            None,
-        )?;
-        self.front = back;
-        self.flip_pending = true;
-        self.flip_deadline = Some(Instant::now() + Duration::from_secs(1));
-        Ok(())
+        Ok(damage)
     }
 }
 
 impl Drop for DirectOutput {
     fn drop(&mut self) {
+        self.cursor = None;
         if self.device.is_active() {
             let _ = self.device.set_crtc(self.crtc, None, (0, 0), &[], None);
         }
@@ -5449,7 +5544,13 @@ impl State {
     fn recover_stalled_output(&mut self) {
         let device = &self.output.device;
         let crtc = self.output.crtc;
-        let framebuffer = self.output.scanouts[self.output.front].framebuffer;
+        let framebuffer = self
+            .output
+            .gpu
+            .as_ref()
+            .map_or(self.output.scanouts[self.output.front].framebuffer, |gpu| {
+                gpu.scanouts[self.output.front].framebuffer
+            });
         let connector = self.output.connector;
         let mode = self.output.mode;
         let recovery = recover_pending_flip(
@@ -7259,6 +7360,63 @@ impl State {
     }
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let accelerated = self.output.gpu.is_some();
+        match self.render_frame_if_dirty() {
+            Err(error) if accelerated => {
+                tracing::warn!(%error, "GPU desktop failed; restoring CPU composition");
+                self.output.restore_cpu_output()?;
+                for (buffers, workspace) in self
+                    .workspace_buffers
+                    .iter_mut()
+                    .zip(&self.workspace_models)
+                {
+                    buffers.gpu = None;
+                    self.scheduler
+                        .damage(workspace.id(), workspace.output(), false);
+                }
+                self.full_output_damage = true;
+                self.output_dirty = true;
+                Ok(())
+            }
+            result => result,
+        }
+    }
+
+    fn sync_hardware_cursor(&mut self) {
+        if !self.output.device.is_active() {
+            return;
+        }
+        let owned = overview_uses_default_cursor(self.view_mode)
+            || self.cursor_shape != CursorShape::Arrow
+            || matches!(self.cursor_image, CursorImageStatus::Named(_));
+        let hidden = self.screensaver_preview.is_some()
+            || self.screensaver.is_covering()
+            || self.session_fade_started.is_some();
+        let Some(cursor) = self.output.cursor.as_mut() else {
+            return;
+        };
+        let before = cursor.visible();
+        let result = cursor.update(
+            (owned && !hidden).then_some(self.cursor_shape),
+            self.pointer_location,
+            self.output.scale,
+        );
+        let after = match result {
+            Ok(visible) => visible,
+            Err(error) => {
+                tracing::info!(%error, "hardware cursor unavailable; using scene cursor");
+                self.output.cursor = None;
+                false
+            }
+        };
+        if before != after {
+            self.full_output_damage = true;
+            self.output_dirty = true;
+        }
+    }
+
+    fn render_frame_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.sync_hardware_cursor();
         if self.screensaver_preview.is_none() && !self.screensaver.is_covering() {
             screensaver_worker::reset();
         } else if screensaver_worker::poll() {
@@ -7327,6 +7485,7 @@ impl State {
             );
             render_workspace(
                 &mut self.renderer,
+                self.output.gpu.as_mut(),
                 &mut self.workspace_buffers[index],
                 &self.workspace_models[index],
                 &self.surfaces,
@@ -7648,8 +7807,11 @@ impl State {
     }
 
     fn damage_cursor_motion(&mut self, previous: Point<f64, Logical>) {
-        self.damage_cursor_at(previous);
-        self.damage_cursor_at(self.pointer_location);
+        self.sync_hardware_cursor();
+        if !self.output.cursor.as_ref().is_some_and(|c| c.visible()) {
+            self.damage_cursor_at(previous);
+            self.damage_cursor_at(self.pointer_location);
+        }
         if self.dnd_icon.is_some() {
             self.damage_dnd_icon_at(previous);
             self.damage_dnd_icon_at(self.pointer_location);
@@ -8752,13 +8914,27 @@ impl State {
             {
                 return;
             }
-            let scanout = &self.output.scanouts[self.output.front];
-            self.hardware_keys.capture(hardware_keys::Capture {
-                pixels: scanout.pixels.clone(),
-                width: self.output.physical_size.w,
-                height: self.output.physical_size.h,
-                stride: scanout.buffer.pitch() as i32,
-            });
+            let mut capture = if let Some(gpu) = self.output.gpu.as_mut() {
+                match gpu.capture(self.output.front, self.output.physical_size) {
+                    Ok(frame) => frame,
+                    Err(error) => {
+                        tracing::warn!(%error, "screenshot readback failed");
+                        return;
+                    }
+                }
+            } else {
+                let scanout = &self.output.scanouts[self.output.front];
+                hardware_keys::Capture {
+                    pixels: scanout.pixels.clone(),
+                    width: self.output.physical_size.w,
+                    height: self.output.physical_size.h,
+                    stride: scanout.buffer.pitch() as i32,
+                }
+            };
+            if let Some(cursor) = self.output.cursor.as_ref() {
+                cursor.overlay_capture(&mut capture);
+            }
+            self.hardware_keys.capture(capture);
         } else {
             self.hardware_keys.submit(action);
         }
@@ -11578,6 +11754,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 state.held_hardware_keys = hardware_keys::HeldKeys::default();
                 state.shortcut_recording_until = None;
                 session_input.suspend();
+                if let Some(cursor) = state.output.cursor.as_mut() {
+                    let _ = cursor.hide();
+                    cursor.invalidate();
+                }
                 state.output.device.pause();
                 state.output.flip_pending = false;
                 state.output.flip_deadline = None;
@@ -11589,6 +11769,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 if let Err(error) = session_input.resume() {
                     tracing::warn!(?error, "could not resume input");
+                }
+                if let Some(cursor) = state.output.cursor.as_mut() {
+                    cursor.invalidate();
                 }
                 state.output.flip_pending = true;
                 state.output.flip_deadline = Some(Instant::now());
@@ -12181,6 +12364,7 @@ const fn compositor_frame_needed(
 #[allow(clippy::too_many_arguments)]
 fn render_workspace(
     renderer: &mut PixmanRenderer,
+    gpu: Option<&mut DesktopGpu>,
     buffers: &mut WorkspaceBuffers,
     workspace: &Workspace,
     surfaces: &[SurfaceRecord],
@@ -12193,15 +12377,55 @@ fn render_workspace(
     focused_window: Option<WindowId>,
     snap_preview: Option<CoreRect>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let WorkspaceBuffers {
-        framebuffer,
-        wallpaper,
-        tint: _,
-    } = buffers;
-    let mut context = framebuffer.render();
+    if let Some(gpu) = gpu {
+        let damage = if buffers.gpu.is_none() {
+            workspace.output()
+        } else {
+            damage
+        };
+        if buffers.gpu.is_none() {
+            let texture = gpu
+                .renderer
+                .create_buffer(Fourcc::Xrgb8888, (physical_size.w, physical_size.h).into())?;
+            buffers.gpu = Some(TextureRenderBuffer::from_texture(
+                &gpu.renderer,
+                texture,
+                1,
+                Transform::Normal,
+                None,
+            ));
+        }
+        let mut context = buffers.gpu.as_mut().unwrap().render();
+        context.draw(|texture| -> Result<_, Box<dyn std::error::Error>> {
+            let renderer = &mut gpu.renderer;
+            let mut target = renderer.bind(texture)?;
+            draw_workspace(
+                renderer,
+                &mut target,
+                &buffers.wallpaper,
+                workspace,
+                surfaces,
+                popups,
+                index,
+                damage,
+                physical_size,
+                scale,
+                palette,
+                focused_window,
+                snap_preview,
+            )?;
+            Ok(vec![
+                smithay_rect(damage)
+                    .to_physical_precise_round(scale)
+                    .to_logical(1)
+                    .to_buffer(1, Transform::Normal, &physical_size.to_logical(1)),
+            ])
+        })?;
+        return Ok(());
+    }
+    let mut context = buffers.framebuffer.render();
     context.draw(|bytes| -> Result<_, Box<dyn std::error::Error>> {
-        // SAFETY: the image and renderer frame are dropped before this draw
-        // closure returns and releases the Workspace framebuffer slice.
+        // SAFETY: image and target are dropped before this borrowed slice returns.
         let mut image: pixman::Image<'static, 'static> = unsafe {
             pixman::Image::from_raw_mut(
                 pixman::FormatCode::X8R8G8B8,
@@ -12212,186 +12436,223 @@ fn render_workspace(
                 false,
             )?
         };
-        let scene = workspace.scene_plan();
-        let modal_present = workspace.modal().is_some();
-        let elements = scene_entries_front_to_back(&scene)
-            .filter_map(|entry| match entry.target {
-                SceneTarget::Client(window) => surfaces
-                    .iter()
-                    .find(|record| {
-                        record.workspace == index && record.role == SurfaceRole::Client(window)
-                    })
-                    .map(|record| {
-                        (
-                            &record.surface,
-                            entry.geometry,
-                            Some(focused_window == Some(window)),
-                            false,
-                            false,
-                        )
-                    }),
-                SceneTarget::Rail => surfaces
-                    .iter()
-                    .find(|record| record.workspace == index && record.role == SurfaceRole::Rail)
-                    .map(|record| (&record.surface, entry.geometry, None, false, true)),
-                SceneTarget::EmptyState => surfaces
-                    .iter()
-                    .find(|record| record.workspace == index && record.role == SurfaceRole::Empty)
-                    .map(|record| (&record.surface, entry.geometry, None, false, false)),
-                SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => popups
-                    .iter()
-                    .find(|popup| popup.workspace == index && popup.id == surface)
-                    .map(|popup| {
-                        (
-                            &popup.surface,
-                            entry.geometry,
-                            None,
-                            matches!(popup.role, PopupRole::Modal(_))
-                                || (popup.role == PopupRole::Overlay && !modal_present),
-                            false,
-                        )
-                    }),
-                _ => None,
-            })
-            .flat_map(|(surface, geometry, focused, overlay, rail)| {
-                let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
-                let clip = smithay_rect(geometry).to_physical_precise_round(scale);
-                let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
-                let surfaces = render_elements_from_surface_tree(
-                    renderer,
-                    surface,
-                    origin,
-                    scale,
-                    1.0,
-                    Kind::Unspecified,
-                )
-                .into_iter()
-                .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
-                .map(move |element| (WorkspaceRenderElement::from(element), overlay, rail));
-                let borders = focused
-                    .map(|focused| {
-                        window_border_elements(geometry, scale, focused, palette)
-                            .into_iter()
-                            .map(|element| (WorkspaceRenderElement::from(element), false, false))
-                    })
-                    .into_iter()
-                    .flatten();
-                borders.chain(surfaces)
-            })
-            .collect::<Vec<_>>();
-        let mut base_elements = Vec::new();
-        let mut rail_elements = Vec::new();
-        let mut overlay_elements = Vec::new();
-        for (element, overlay, rail) in elements {
-            if overlay {
-                overlay_elements.push(element);
-            } else if rail {
-                rail_elements.push(element);
-            } else {
-                base_elements.push(element);
-            }
-        }
-        let modal = scene.entries().iter().find_map(|entry| {
-            let SceneTarget::Modal(surface) = entry.target else {
-                return None;
-            };
-            surfaces
+        let mut target = renderer.bind(&mut image)?;
+        draw_workspace(
+            renderer,
+            &mut target,
+            &buffers.wallpaper,
+            workspace,
+            surfaces,
+            popups,
+            index,
+            damage,
+            physical_size,
+            scale,
+            palette,
+            focused_window,
+            snap_preview,
+        )?;
+        Ok(vec![
+            smithay_rect(damage)
+                .to_physical_precise_round(scale)
+                .to_logical(1)
+                .to_buffer(1, Transform::Normal, &physical_size.to_logical(1)),
+        ])
+    })?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_workspace<R: Renderer + ImportAll + ImportMem>(
+    renderer: &mut R,
+    target: &mut R::Framebuffer<'_>,
+    wallpaper: &MemoryRenderBuffer,
+    workspace: &Workspace,
+    surfaces: &[SurfaceRecord],
+    popups: &[PopupRecord],
+    index: usize,
+    damage: CoreRect,
+    physical_size: Size<i32, Physical>,
+    scale: f64,
+    palette: outpost_tokens::Palette,
+    focused_window: Option<WindowId>,
+    snap_preview: Option<CoreRect>,
+) -> Result<(), Box<dyn std::error::Error>>
+where
+    R::Error: 'static,
+    R::TextureId: Clone + Send + 'static,
+{
+    let scene = workspace.scene_plan();
+    let modal_present = workspace.modal().is_some();
+    let elements = scene_entries_front_to_back(&scene)
+        .filter_map(|entry| match entry.target {
+            SceneTarget::Client(window) => surfaces
                 .iter()
                 .find(|record| {
-                    record.workspace == index && record.role == SurfaceRole::Modal(surface)
+                    record.workspace == index && record.role == SurfaceRole::Client(window)
                 })
-                .map(|record| (&record.surface, entry.geometry))
-        });
-        let modal_elements = modal
-            .map(|(surface, geometry)| {
-                let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
-                let clip = smithay_rect(geometry).to_physical_precise_round(scale);
-                let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
-                render_elements_from_surface_tree(
-                    renderer,
-                    surface,
-                    origin,
-                    scale,
-                    1.0,
-                    Kind::Unspecified,
-                )
-                .into_iter()
-                .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
-            })
-            .into_iter()
-            .flatten()
-            .collect::<Vec<CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>>>();
-        let wallpaper = MemoryRenderBufferRenderElement::from_buffer(
-            renderer,
-            (0.0, 0.0),
-            wallpaper,
-            None,
-            Some(Rectangle::from_size(physical_size.to_logical(1)).to_f64()),
-            Some((workspace.output().width, workspace.output().height).into()),
-            Kind::Unspecified,
-        )?;
-        let damage = smithay_rect(damage).to_physical_precise_round(scale);
-        let mut target = renderer.bind(&mut image)?;
-        let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
-        let canvas = palette.canvas.as_srgba_f32();
-        frame.clear(
-            Color32F::new(canvas[0], canvas[1], canvas[2], canvas[3]),
-            &[damage],
-        )?;
-        draw_render_elements(&mut frame, scale, &[wallpaper], &[damage])?;
-        let rail = Rectangle::<i32, Logical>::new(
-            (workspace.output().x, workspace.output().y).into(),
-            (
-                workspace.work_area().x - workspace.output().x,
-                workspace.output().height,
+                .map(|record| {
+                    (
+                        &record.surface,
+                        entry.geometry,
+                        Some(focused_window == Some(window)),
+                        false,
+                        false,
+                    )
+                }),
+            SceneTarget::Rail => surfaces
+                .iter()
+                .find(|record| record.workspace == index && record.role == SurfaceRole::Rail)
+                .map(|record| (&record.surface, entry.geometry, None, false, true)),
+            SceneTarget::EmptyState => surfaces
+                .iter()
+                .find(|record| record.workspace == index && record.role == SurfaceRole::Empty)
+                .map(|record| (&record.surface, entry.geometry, None, false, false)),
+            SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => popups
+                .iter()
+                .find(|popup| popup.workspace == index && popup.id == surface)
+                .map(|popup| {
+                    (
+                        &popup.surface,
+                        entry.geometry,
+                        None,
+                        matches!(popup.role, PopupRole::Modal(_))
+                            || (popup.role == PopupRole::Overlay && !modal_present),
+                        false,
+                    )
+                }),
+            _ => None,
+        })
+        .flat_map(|(surface, geometry, focused, overlay, rail)| {
+            let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
+            let clip = smithay_rect(geometry).to_physical_precise_round(scale);
+            let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
+            let surfaces = render_elements_from_surface_tree(
+                renderer,
+                surface,
+                origin,
+                scale,
+                1.0,
+                Kind::Unspecified,
             )
-                .into(),
-        );
-        let rail_color = palette.rail.as_srgba_f32();
-        let rail = rail.to_physical_precise_round(scale);
-        if let Some(rail_damage) = rail.intersection(damage) {
-            frame.clear(
-                Color32F::new(rail_color[0], rail_color[1], rail_color[2], rail_color[3]),
-                &[rail_damage],
-            )?;
+            .into_iter()
+            .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
+            .map(move |element| (WorkspaceRenderElement::from(element), overlay, rail));
+            let borders = focused
+                .map(|focused| {
+                    window_border_elements(geometry, scale, focused, palette)
+                        .into_iter()
+                        .map(|element| (WorkspaceRenderElement::from(element), false, false))
+                })
+                .into_iter()
+                .flatten();
+            borders.chain(surfaces)
+        })
+        .collect::<Vec<_>>();
+    let mut base_elements = Vec::new();
+    let mut rail_elements = Vec::new();
+    let mut overlay_elements = Vec::new();
+    for (element, overlay, rail) in elements {
+        if overlay {
+            overlay_elements.push(element);
+        } else if rail {
+            rail_elements.push(element);
+        } else {
+            base_elements.push(element);
         }
-        draw_render_elements(&mut frame, scale, &rail_elements, &[damage])?;
-        let rail_edge = smithay_rect(rail_edge_rect(workspace.output(), workspace.work_area()))
-            .to_physical_precise_round(scale);
-        if let Some(rail_edge_damage) = rail_edge.intersection(damage) {
-            let color = outpost_tokens::RAIL_EDGE.as_srgba_f32();
-            frame.clear(
-                Color32F::new(color[0], color[1], color[2], color[3]),
-                &[rail_edge_damage],
-            )?;
-        }
-        // The rail divider belongs to the desktop background. Application
-        // surfaces and their popups must remain above it when they overlap
-        // the rail.
-        draw_render_elements(&mut frame, scale, &base_elements, &[damage])?;
-        if let Some(geometry) = snap_preview {
-            let preview = snap_preview_border_elements(geometry, scale, palette);
-            draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &preview, &[damage])?;
-        }
-        if modal_present {
-            let scrim_color = outpost_tokens::Color(4, 5, 6, 184).as_srgba_f32();
-            let scrim = solid_color_rect_element(workspace.work_area(), scale, scrim_color);
-            draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &[scrim], &[damage])?;
-            draw_render_elements(&mut frame, scale, &modal_elements, &[damage])?;
-        }
+    }
+    let modal = scene.entries().iter().find_map(|entry| {
+        let SceneTarget::Modal(surface) = entry.target else {
+            return None;
+        };
+        surfaces
+            .iter()
+            .find(|record| record.workspace == index && record.role == SurfaceRole::Modal(surface))
+            .map(|record| (&record.surface, entry.geometry))
+    });
+    let modal_elements = modal
+        .map(|(surface, geometry)| {
+            let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
+            let clip = smithay_rect(geometry).to_physical_precise_round(scale);
+            let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
+            render_elements_from_surface_tree(
+                renderer,
+                surface,
+                origin,
+                scale,
+                1.0,
+                Kind::Unspecified,
+            )
+            .into_iter()
+            .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
+        })
+        .into_iter()
+        .flatten()
+        .collect::<Vec<CropRenderElement<WaylandSurfaceRenderElement<R>>>>();
+    let wallpaper = MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        (0.0, 0.0),
+        wallpaper,
+        None,
+        Some(Rectangle::from_size(physical_size.to_logical(1)).to_f64()),
+        Some((workspace.output().width, workspace.output().height).into()),
+        Kind::Unspecified,
+    )?;
+    let damage = smithay_rect(damage).to_physical_precise_round(scale);
+    let mut frame = renderer.render(target, physical_size, Transform::Normal)?;
+    let canvas = palette.canvas.as_srgba_f32();
+    frame.clear(
+        Color32F::new(canvas[0], canvas[1], canvas[2], canvas[3]),
+        &[damage],
+    )?;
+    draw_render_elements(&mut frame, scale, &[wallpaper], &[damage])?;
+    let rail = Rectangle::<i32, Logical>::new(
+        (workspace.output().x, workspace.output().y).into(),
+        (
+            workspace.work_area().x - workspace.output().x,
+            workspace.output().height,
+        )
+            .into(),
+    );
+    let rail_color = palette.rail.as_srgba_f32();
+    let rail = rail.to_physical_precise_round(scale);
+    if let Some(rail_damage) = rail.intersection(damage) {
+        frame.clear(
+            Color32F::new(rail_color[0], rail_color[1], rail_color[2], rail_color[3]),
+            &[rail_damage],
+        )?;
+    }
+    draw_render_elements(&mut frame, scale, &rail_elements, &[damage])?;
+    let rail_edge = smithay_rect(rail_edge_rect(workspace.output(), workspace.work_area()))
+        .to_physical_precise_round(scale);
+    if let Some(rail_edge_damage) = rail_edge.intersection(damage) {
+        let color = outpost_tokens::RAIL_EDGE.as_srgba_f32();
+        frame.clear(
+            Color32F::new(color[0], color[1], color[2], color[3]),
+            &[rail_edge_damage],
+        )?;
+    }
+    // The rail divider belongs to the desktop background. Application
+    // surfaces and their popups must remain above it when they overlap
+    // the rail.
+    draw_render_elements(&mut frame, scale, &base_elements, &[damage])?;
+    if let Some(geometry) = snap_preview {
+        let preview = snap_preview_border_elements(geometry, scale, palette);
+        draw_render_elements::<R, _, _>(&mut frame, scale, &preview, &[damage])?;
+    }
+    if modal_present {
+        let scrim_color = outpost_tokens::Color(4, 5, 6, 184).as_srgba_f32();
+        let scrim = solid_color_rect_element(workspace.work_area(), scale, scrim_color);
+        draw_render_elements::<R, _, _>(&mut frame, scale, &[scrim], &[damage])?;
+        draw_render_elements(&mut frame, scale, &modal_elements, &[damage])?;
+    }
+    frame.finish()?.wait()?;
+    // Sidebar panels leave the live Workspace visible and undimmed.
+    if !overlay_elements.is_empty() {
+        let mut frame = renderer.render(target, physical_size, Transform::Normal)?;
+        draw_render_elements(&mut frame, scale, &overlay_elements, &[damage])?;
         frame.finish()?.wait()?;
-        // Sidebar panels leave the live Workspace visible and undimmed.
-        if !overlay_elements.is_empty() {
-            let mut target = renderer.bind(&mut image)?;
-            let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
-            draw_render_elements(&mut frame, scale, &overlay_elements, &[damage])?;
-            frame.finish()?.wait()?;
-        }
-        Ok(vec![Rectangle::new(
-            (damage.loc.x, damage.loc.y).into(),
-            (damage.size.w, damage.size.h).into(),
-        )])
-    })?;
+    }
     Ok(())
 }
 
@@ -12721,6 +12982,13 @@ fn create_direct_output(
 
     Ok((
         DirectOutput {
+            cursor: hardware_cursor::HardwareCursor::new(&device, crtc).ok(),
+            gpu: DesktopGpu::new(&device, output_size)
+                .map_err(|error| {
+                    tracing::info!(%error, "desktop CPU fallback");
+                    error
+                })
+                .ok(),
             device,
             crtc,
             scanouts,
