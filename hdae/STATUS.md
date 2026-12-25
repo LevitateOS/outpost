@@ -7,7 +7,9 @@
 - Core 20 tests, Rocky compositor 203 tests (4 ignored), strict Clippy pass.
 - Fix 57ad674 installed as RPM 57ad674a1609; rpm -V clean. Login manager
   restarted and active. This deployment includes the settings ownership audit.
-- Next: owner checks lock-screen Settings interaction. No push/merge.
+- Follow-up: owner requests no Settings on lock screen. Removed in source;
+  login settings retained. Strict greeter Clippy passes; known catalog-index
+  test still fails (3 others pass). Removal not yet installed. No push/merge.
 - Active skill .agents/skills/hdae-development/SKILL.md; reload required.
 
 ## Settings ownership audit checkpoint

@@ -122,3 +122,10 @@ requested diagnosis, repair and restart with the fix. Same branch and gate.
   Login manager restarted successfully and is active. Deployment log:
   .cache/outpost-rpm/overview-review/lock-popup-redeploy.log.
 - Native lock-screen interaction remains owner review; no push or merge.
+
+## Lock-screen simplification
+Owner requests removing Settings from the lock screen. Build the settings
+button, popup and callbacks only in login mode; preserve login settings.
+Host greeter strict Clippy passes; tests have 3 passes and the previously
+recorded background-catalog index failure. This UI-only follow-up is not yet
+installed; the running VM contains the tested popup repair (57ad674).

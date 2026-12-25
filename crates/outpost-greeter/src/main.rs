@@ -393,35 +393,27 @@ fn build_ui(application: &Application) {
     footer.set_valign(Align::End);
     footer.set_margin_end(25);
     footer.set_margin_bottom(20);
-    let settings = Button::new();
-    let settings_icon = Image::from_icon_name("emblem-system-symbolic");
-    settings_icon.set_pixel_size(20);
-    settings.set_child(Some(&settings_icon));
-    settings.set_tooltip_text(Some(if lock_mode {
-        "Accessibility"
-    } else {
-        "Login settings"
-    }));
-    settings.add_css_class("footer-icon");
-    let settings_popover = Popover::new();
-    settings_popover.add_css_class("login-settings-popover");
-    settings_popover.set_position(gtk::PositionType::Top);
-    settings_popover.set_parent(&settings);
-    let settings_content = GtkBox::new(Orientation::Vertical, 10);
-    settings_content.set_margin_top(14);
-    settings_content.set_margin_bottom(14);
-    settings_content.set_margin_start(16);
-    settings_content.set_margin_end(16);
-    let settings_title = Label::new(Some(if lock_mode {
-        "Accessibility"
-    } else {
-        "Login settings"
-    }));
-    settings_title.add_css_class("login-settings-title");
-    settings_title.set_halign(Align::Start);
-    settings_content.append(&settings_title);
-
     if !lock_mode {
+        let settings = Button::new();
+        let settings_icon = Image::from_icon_name("emblem-system-symbolic");
+        settings_icon.set_pixel_size(20);
+        settings.set_child(Some(&settings_icon));
+        settings.set_tooltip_text(Some("Login settings"));
+        settings.add_css_class("footer-icon");
+        let settings_popover = Popover::new();
+        settings_popover.add_css_class("login-settings-popover");
+        settings_popover.set_position(gtk::PositionType::Top);
+        settings_popover.set_parent(&settings);
+        let settings_content = GtkBox::new(Orientation::Vertical, 10);
+        settings_content.set_margin_top(14);
+        settings_content.set_margin_bottom(14);
+        settings_content.set_margin_start(16);
+        settings_content.set_margin_end(16);
+        let settings_title = Label::new(Some("Login settings"));
+        settings_title.add_css_class("login-settings-title");
+        settings_title.set_halign(Align::Start);
+        settings_content.append(&settings_title);
+
         settings_content.append(&login_setting_row("Session", &session));
 
         let background_names = std::iter::once("Current background")
@@ -468,41 +460,39 @@ fn build_ui(application: &Application) {
                 update_clock(&time_label, &date_label, twelve_hour_clock.get());
             }
         });
-    }
 
-    let reduced = Switch::new();
-    reduced.set_active(reduced_motion.get());
-    reduced
-        .set_sensitive(lock_mode || env::var_os("OUTPOST_LOGIN_REDUCED_MOTION_LOCKED").is_none());
-    settings_content.append(&login_setting_row("Reduced motion", &reduced));
-    reduced.connect_active_notify({
-        let reduced_motion = Rc::clone(&reduced_motion);
-        move |reduced| reduced_motion.set(reduced.is_active())
-    });
+        let reduced = Switch::new();
+        reduced.set_active(reduced_motion.get());
+        reduced.set_sensitive(env::var_os("OUTPOST_LOGIN_REDUCED_MOTION_LOCKED").is_none());
+        settings_content.append(&login_setting_row("Reduced motion", &reduced));
+        reduced.connect_active_notify({
+            let reduced_motion = Rc::clone(&reduced_motion);
+            move |reduced| reduced_motion.set(reduced.is_active())
+        });
 
-    let contrast = Switch::new();
-    contrast.set_active(high_contrast.get());
-    contrast
-        .set_sensitive(lock_mode || env::var_os("OUTPOST_LOGIN_HIGH_CONTRAST_LOCKED").is_none());
-    settings_content.append(&login_setting_row("High contrast", &contrast));
-    contrast.connect_active_notify({
-        let high_contrast = Rc::clone(&high_contrast);
-        let root = root.clone();
-        move |contrast| {
-            high_contrast.set(contrast.is_active());
-            if contrast.is_active() {
-                root.add_css_class("high-contrast");
-            } else {
-                root.remove_css_class("high-contrast");
+        let contrast = Switch::new();
+        contrast.set_active(high_contrast.get());
+        contrast.set_sensitive(env::var_os("OUTPOST_LOGIN_HIGH_CONTRAST_LOCKED").is_none());
+        settings_content.append(&login_setting_row("High contrast", &contrast));
+        contrast.connect_active_notify({
+            let high_contrast = Rc::clone(&high_contrast);
+            let root = root.clone();
+            move |contrast| {
+                high_contrast.set(contrast.is_active());
+                if contrast.is_active() {
+                    root.add_css_class("high-contrast");
+                } else {
+                    root.remove_css_class("high-contrast");
+                }
             }
-        }
-    });
-    settings_popover.set_child(Some(&settings_content));
-    settings.connect_clicked({
-        let settings_popover = settings_popover.clone();
-        move |_| settings_popover.popup()
-    });
-    footer.append(&settings);
+        });
+        settings_popover.set_child(Some(&settings_content));
+        settings.connect_clicked({
+            let settings_popover = settings_popover.clone();
+            move |_| settings_popover.popup()
+        });
+        footer.append(&settings);
+    }
     let restart = Button::new();
     let restart_icon = Image::from_icon_name("view-refresh-symbolic");
     restart_icon.set_pixel_size(20);
