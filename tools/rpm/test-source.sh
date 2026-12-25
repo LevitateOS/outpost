@@ -7,7 +7,11 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' 0 HUP INT TERM
 export GIT_INDEX_FILE="$work/index"
 git -C "$root" read-tree HEAD
-git -C "$root" add -A -- . ':!.DS_Store' ':!**/.DS_Store'
+# Let Git honor ignore rules during discovery. Negative pathspecs for an
+# already ignored .DS_Store can make git add fail on macOS.
+git -C "$root" add -A -- .
+# Strip Finder metadata from the temporary index even if it is not ignored.
+git -C "$root" rm -q --cached --ignore-unmatch -- .DS_Store ':(glob)**/.DS_Store'
 tree=$(git -C "$root" write-tree)
 head=$(git -C "$root" rev-parse --short=12 HEAD)
 release="0.1.git$head"
