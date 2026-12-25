@@ -166,3 +166,10 @@ selection in Overview rename. Both repairs stay on this settings polish branch.
 - Fresh evidence: Rocky compositor 208 passed/4 ignored, strict all-target
   compositor and Shell Clippy passed. Host Shell 50 passed/1 ignored. Formatting
   and diff checks passed. Log /tmp/rail-title-check.log. Deployment next.
+- Deployment: RPM 9c92ef7d4493 installed, rpm -V clean, login manager active.
+  Log .cache/outpost-rpm/overview-review/rail-title-redeploy.log. New session
+  450760 mapped its own Shell 450820, confirming no old-session activation.
+- Live bounded recovery: SIGTERM of verified child Shell 450820 was detected
+  at 05:07:17.205, replacement 450933 launched at .207, both rail/empty surfaces
+  mapped at .583. Compositor 450760 stayed alive; no session restart.
+  Native title interaction and visual acceptance remain owner review.

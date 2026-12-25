@@ -6,7 +6,12 @@
 - Live logs show new shell activated an older session GTK instance and exited;
   compositor had no shell recovery. NON_UNIQUE shells/settings and bounded
   shell restart added. Title caret/selection added in existing rendering path.
-- Next: Rocky tests/lint, signed commit and VM deployment; native review pending.
+- Commit 9c92ef7 deployed as matching RPM; rpm -V clean. Rocky compositor
+  208 passed/4 ignored; Shell 50 passed/1 ignored; strict lint passes.
+- Live recovery verified: terminating shell 450820 caused automatic replacement
+  450933 and mapped rail/empty surfaces within 0.4 s of detection. Compositor
+  450760 and authenticated session remained running.
+- Next: owner reviews title selection and sidebar interaction. No Git push/merge.
 - Active skill .agents/skills/hdae-development/SKILL.md; reload required.
 
 ## Random screensaver settings
