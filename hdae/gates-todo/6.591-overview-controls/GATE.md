@@ -143,3 +143,7 @@ screensaver starts, not periodic switching. Same settings branch and review.
   suite and strict compositor all-target Clippy passed. Formatting/diff clean.
   Test log /tmp/random-screensaver-check.log in guest. Source-only; native
   appearance review pending deployment. VM remains on 57ad674.
+- Owner-authorized deployment: make qemu-redeploy completed successfully for
+  RPM 3e5162a93b85. rpm -V clean; login manager active and greeter running after
+  restart. Includes lock-screen Settings removal. Evidence:
+  .cache/outpost-rpm/overview-review/random-redeploy.log. Native review pending.
