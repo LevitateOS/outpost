@@ -1,3 +1,14 @@
+# GTK4 Workspace wizard — deployed to local VM
+
+Owner requested deployment for validation. Compositor and Shell release binaries
+from 34039c5 are installed; build-source and installed-artifact checksums match.
+Outpost Login Manager restarted successfully, active/running with zero restarts;
+new greeter started. Rollback binaries: /var/tmp/outpost-before-workspace-gtk.u6deu4.
+Development binary deployment; RPM metadata unchanged. Owner should sign in and
+review Overview → New Workspace, profile tiles, footer, Isolation and Capabilities.
+Installed-session visual acceptance remains pending. No push, merge or gate closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # GTK4 Workspace creation — ready for review
 
 Gate 6.593, improve/user-experience. New Workspace, Isolation/shares and

@@ -829,3 +829,11 @@ their edges. Scoped dialog-action padding restores 16px horizontal label breathi
 room, 12px button spacing and existing 20px window insets. Native wizard test
 passes (12.68s), with explicit footer bounds at 800x560 and 620x430 and GTK minimum
 size assertions for label padding. Updated screenshot inspected. No deployment.
+
+
+Owner-requested VM deployment: 34039c5 compositor and Shell built in the isolated
+VM source tree, source SHA256 manifest verified, installed artifact hashes matched.
+Atomic replacement with rollback hardlinks at
+/var/tmp/outpost-before-workspace-gtk.u6deu4. Login manager restart successful,
+active/running, NRestarts=0; new greeter logged at 09:17:17 VM time. Development
+binary deployment only; RPM metadata unchanged. Await owner installed UI review.
