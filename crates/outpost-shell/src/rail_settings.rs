@@ -29,91 +29,16 @@ pub fn controls(workspace: usize) -> GtkBox {
         ]
         .map(|(title, value)| (title, format!("v1 rail-edge {value}\n"), edge == value)),
     ));
-    let row = GtkBox::new(Orientation::Vertical, 8);
-    row.add_css_class("outpost-setting-row");
-    let title = Label::new(Some("Rail size"));
-    title.add_css_class("outpost-card-title");
-    title.set_xalign(0.0);
-    row.append(&title);
-    let detail = Label::new(Some(
-        "Adjust thickness; icons keep a readable minimum size.",
+    content.append(&setting_choice_row(
+        "Rail size",
+        "Small, Medium (default), or Large.",
+        [
+            ("Small", RAIL_MIN_WIDTH),
+            ("Medium", RAIL_WIDTH),
+            ("Large", RAIL_MAX_WIDTH),
+        ]
+        .map(|(label, width)| (label, format!("v1 rail-size {width}\n"), size == width)),
     ));
-    detail.set_xalign(0.0);
-    detail.add_css_class("outpost-card-detail");
-    row.append(&detail);
-    let scale = GtkScale::with_range(
-        Orientation::Horizontal,
-        RAIL_MIN_WIDTH as f64,
-        RAIL_MAX_WIDTH as f64,
-        2.0,
-    );
-    scale.set_digits(0);
-    scale.set_draw_value(true);
-    scale.set_value(size as f64);
-    scale.add_mark(RAIL_WIDTH as f64, PositionType::Bottom, Some("Default"));
-    // Observe the native range gesture without claiming it. Applying the setting
-    // disables the control and repositions its popup, so wait until release.
-    let held = Rc::new(Cell::new(false));
-    let events = gtk::EventControllerLegacy::new();
-    events.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let pointer_held = held.clone();
-    events.connect_event(move |_, event| {
-        match event.event_type() {
-            gtk::gdk::EventType::ButtonPress | gtk::gdk::EventType::TouchBegin => {
-                pointer_held.set(true);
-            }
-            gtk::gdk::EventType::ButtonRelease
-            | gtk::gdk::EventType::TouchEnd
-            | gtk::gdk::EventType::TouchCancel => pointer_held.set(false),
-            _ => {}
-        }
-        glib::Propagation::Proceed
-    });
-    scale.add_controller(events);
-    let pending = Rc::new(std::cell::RefCell::new(None::<glib::SourceId>));
-    let accepted = Rc::new(Cell::new(size));
-    scale.connect_value_changed(move |scale| {
-        if let Some(source) = pending.borrow_mut().take() {
-            source.remove();
-        }
-        let value = scale.value().round() as i32;
-        if value == accepted.get() {
-            return;
-        }
-        let weak = scale.downgrade();
-        let pending_again = pending.clone();
-        let accepted = accepted.clone();
-        let held = held.clone();
-        *pending.borrow_mut() = Some(glib::timeout_add_local(
-            Duration::from_millis(180),
-            move || {
-                let Some(scale) = weak.upgrade() else {
-                    pending_again.borrow_mut().take();
-                    return glib::ControlFlow::Break;
-                };
-                if held.get() {
-                    return glib::ControlFlow::Continue;
-                }
-                pending_again.borrow_mut().take();
-                let accepted = accepted.clone();
-                let reset = scale.clone();
-                let focused = scale.has_focus();
-                settings_command(&scale, format!("v1 rail-size {value}\n"), move |ok| {
-                    if ok {
-                        accepted.set(value);
-                    } else {
-                        reset.set_value(accepted.get() as f64);
-                    }
-                    if focused {
-                        reset.grab_focus();
-                    }
-                });
-                glib::ControlFlow::Break
-            },
-        ));
-    });
-    row.append(&scale);
-    content.append(&row);
     content
 }
 
@@ -283,8 +208,8 @@ mod tests {
 
     #[test]
     #[ignore = "requires private tools/test-overview-ui.sh"]
-    fn native_size_slider_drag() {
-        use crate::overview::tests::{key, pointer};
+    fn native_size_choices() {
+        use crate::overview::tests::{button, click, point, pointer};
         use std::sync::{Arc, Mutex};
         gtk::init().unwrap();
         let requests = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -318,7 +243,7 @@ mod tests {
             }
         });
         let app = Application::builder()
-            .application_id("org.resf.outpost.RailSliderTest")
+            .application_id("org.resf.outpost.RailChoicesTest")
             .flags(gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.register(None::<&gio::Cancellable>).unwrap();
@@ -332,10 +257,11 @@ mod tests {
         content.set_valign(Align::Center);
         content.set_margin_start(80);
         content.set_margin_end(80);
-        let scale = descendants(content.upcast_ref())
-            .into_iter()
-            .find_map(|w| w.downcast::<GtkScale>().ok())
-            .unwrap();
+        assert!(
+            !descendants(content.upcast_ref())
+                .iter()
+                .any(|w| w.is::<GtkScale>())
+        );
         let w = ApplicationWindow::builder()
             .application(&app)
             .child(&content)
@@ -343,37 +269,38 @@ mod tests {
         w.fullscreen();
         w.present();
         settle();
-        let r = scale.compute_bounds(&w).unwrap();
-        let range = scale.range_rect();
-        let (start, end) = (range.x(), range.x() + range.width());
-        let y = (r.y() + range.y() as f32 + range.height() as f32 / 2.0) as i32;
-        let x =
-            |fraction: f64| (r.x() as f64 + start as f64 + (end - start) as f64 * fraction) as i32;
-        // Pause mid-drag longer than the save debounce, then reach the endpoint.
-        pointer((x(0.5), y), 0);
-        pointer((x(0.5), y), 1);
-        pointer((x(0.75), y), 1);
-        assert!(scale.is_sensitive());
+        let w: gtk::Window = w.upcast();
+        let small = button(&w, "Small");
+        let medium = button(&w, "Medium");
+        let large = button(&w, "Large");
+        let selected = |b: &Button| b.downcast_ref::<ToggleButton>().unwrap().is_active();
+        assert!(selected(&medium));
+        capture(&w, "rail-size-choices");
+        let p = point(&w, &large);
+        pointer(p, 0);
+        pointer(p, 1);
+        assert!(requests.lock().unwrap().is_empty());
+        pointer(p, 0);
+        settle();
+        assert!(selected(&large));
+        click(&w, &small);
+        settle();
+        assert!(selected(&small));
+        click(&w, &medium);
+        settle();
         assert!(
-            requests.lock().unwrap().is_empty(),
-            "drag must not save before release"
+            selected(&small),
+            "rejected choice must restore the accepted preset"
         );
-        pointer((x(1.0), y), 1);
-        assert_eq!(scale.value(), scale.adjustment().upper());
-        pointer((x(1.0), y), 0);
-        settle();
-        assert_eq!(requests.lock().unwrap().len(), 1);
-        // Keyboard endpoints still save, and rejection restores the accepted value.
-        scale.grab_focus();
-        key(0xff50, true);
-        key(0xff50, false);
-        settle();
-        assert_eq!(scale.value(), scale.adjustment().lower());
-        key(0xff57, true);
-        key(0xff57, false);
-        settle();
-        assert_eq!(scale.value(), scale.adjustment().lower());
-        assert_eq!(requests.lock().unwrap().len(), 3);
+        assert!(!selected(&medium));
+        assert_eq!(
+            *requests.lock().unwrap(),
+            [
+                "v1 rail-size 68\n",
+                "v1 rail-size 44\n",
+                "v1 rail-size 56\n"
+            ]
+        );
         server.join().unwrap();
         w.close();
         settle();
@@ -502,6 +429,28 @@ mod tests {
                     "{edge} requested {size}, allocated {actual}"
                 );
                 let controls = descendants(rail.upcast_ref());
+                for icon in controls.iter().filter_map(|w| w.downcast_ref::<Image>()) {
+                    let mut ancestor = icon.parent();
+                    let mut in_popup = false;
+                    while let Some(parent) = ancestor {
+                        in_popup |= parent.is::<gtk::Popover>();
+                        ancestor = parent.parent();
+                    }
+                    if in_popup {
+                        continue;
+                    }
+                    let bounds = icon.compute_bounds(&w).unwrap();
+                    let pixels = icon.pixel_size() as f32;
+                    for origin in [
+                        bounds.x() + (bounds.width() - pixels) / 2.0,
+                        bounds.y() + (bounds.height() - pixels) / 2.0,
+                    ] {
+                        assert!(
+                            (origin - origin.round()).abs() < 0.01,
+                            "{edge}/{size}: icon lands between logical pixels at {origin}"
+                        );
+                    }
+                }
                 let date = controls
                     .iter()
                     .find(|w| w.has_css_class("outpost-date-button"))

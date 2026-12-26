@@ -1006,3 +1006,22 @@ without restarting compositor or logging out. Rollback:
 /var/tmp/outpost-before-rail-resize.YYmWDD. Running executable matches installed
 hash; live 44px capture inspected. Owner fast-drag acceptance remains pending.
 No push/merge or gate closure.
+
+
+### Three native rail size presets
+Owner approved replacing the slider with Small (44), Medium (56, default), and
+Large (68) after the 46/47px sharpness comparison. Reuse the existing GTK choice
+row and save/rejection handling. Shared preference loading maps former slider
+values to the nearest preset; compositor commands accept only those presets.
+Removed obsolete slider gesture/debounce handling.
+
+Verification: Shell 56 pass / 15 opt-in ignored; nine compositor rail tests pass;
+Tokens 31 pass excluding the previously recorded unrelated stylesheet geometry
+failure. Strict Shell/compositor Clippy and formatting pass. Native GTK choice
+regression verifies initial Medium, activation on release, exact requests and
+rejected-selection restoration (4.13s). Four-edge/three-size matrix verifies whole
+logical-pixel icon origins, contained clock and working popups (23.38s); rapid
+shrink with Settings open passes (2.88s). Selector capture inspected for layout;
+isolated capture has no opaque themed backdrop. Fractional output scaling is not
+newly verified. Coherent signed implementation commit; no deployment, push,
+merge or gate closure. Next: owner review or requested VM deployment.

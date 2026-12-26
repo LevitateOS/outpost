@@ -228,9 +228,11 @@ Rail placement and logical thickness are per-Workspace preferences. The domain
 model owns rail/work-area rectangles for all four edges; scene drawing and input
 routing consume those same rectangles. GTK observes persisted settings to rotate
 its containers and scale targets, without restarting the Workspace. Thickness
-ranges from 44 to 68 logical pixels with a centered 56px default. Symbolic icons
-retain readable 24px main / 20px status minima and grow in even-pixel steps. Rail
-size saves wait until pointer release so resizing cannot interrupt a native drag. Main workflow panels anchor inward at top-left for left/top rails,
+uses three native GTK choices: Small (44), Medium (56, default), and Large (68).
+Former slider values migrate to the nearest preset. Symbolic icons retain
+readable 24px main / 20px status minima and grow in even-pixel steps. GTK updates
+its preferred window size after changing controls so rapid resizing settles to
+the current preference. Main workflow panels anchor inward at top-left for left/top rails,
 top-right for right rails, and bottom-left for bottom rails. Status panels remain
 near the status/date end. The compositor clamps every popup within the work area.
 

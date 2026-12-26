@@ -1,3 +1,17 @@
+# Three rail size presets — tested, not deployed
+
+Owner approved Small/Medium/Large after observing fuzzy icons at odd widths.
+Native GTK choices now select 44/56/68px, Medium default; old widths migrate to
+nearest preset. Shell 56 tests, nine compositor rail tests, three native GTK
+regressions, strict Shell/compositor Clippy and formatting pass. Native matrix
+checks whole logical-pixel icon origins on every edge at each preset, popup
+opening, clock containment and rapid shrinking with Settings open. Fractional
+output scaling is not newly verified. Tokens 31 pass with the known unrelated
+stylesheet geometry failure excluded. Running VM retains 201e9d0 Shell.
+Next: owner review or requested deployment. Signed implementation commit on
+improve/user-experience; no push/merge/closure. Gate 6.593 remains open.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Rapid rail shrink fix — deployed
 
 201e9d0 Shell installed and active rail restarted; compositor/session retained.

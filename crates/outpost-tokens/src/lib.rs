@@ -652,11 +652,16 @@ pub const RAIL_MIN_WIDTH: i32 = 44;
 pub const RAIL_WIDTH: i32 = 56;
 pub const RAIL_MAX_WIDTH: i32 = 68;
 
-/// Retain existing choices, bounding sizes from the former 48–96 range.
+pub const RAIL_SIZES: [i32; 3] = [RAIL_MIN_WIDTH, RAIL_WIDTH, RAIL_MAX_WIDTH];
+
+/// Migrate former slider values to the nearest supported preset.
 pub fn saved_rail_width(size: i32) -> Option<i32> {
-    (RAIL_MIN_WIDTH..=96)
-        .contains(&size)
-        .then(|| size.min(RAIL_MAX_WIDTH))
+    (RAIL_MIN_WIDTH..=96).contains(&size).then(|| {
+        RAIL_SIZES
+            .into_iter()
+            .min_by_key(|width| (width - size).abs())
+            .unwrap()
+    })
 }
 pub const CONTROL_TARGET: i32 = 44;
 pub const STATUS_CONTROL_TARGET: i32 = 28;
@@ -1469,7 +1474,10 @@ mod tests {
         assert_eq!(RAIL_WIDTH, 56);
         assert_eq!(RAIL_WIDTH * 2, RAIL_MIN_WIDTH + RAIL_MAX_WIDTH);
         assert_eq!(saved_rail_width(96), Some(68));
-        assert_eq!(saved_rail_width(62), Some(62));
+        assert_eq!(saved_rail_width(62), Some(56));
+        assert_eq!(saved_rail_width(47), Some(44));
+        assert_eq!(saved_rail_width(53), Some(56));
+        assert_eq!(saved_rail_width(67), Some(68));
         assert_eq!(saved_rail_width(44), Some(44));
         assert_eq!(saved_rail_width(43), None);
         assert_eq!(saved_rail_width(999), None);

@@ -6598,11 +6598,8 @@ impl State {
                     rail.1 = value
                         .parse::<i32>()
                         .ok()
-                        .filter(|n| {
-                            (outpost_tokens::RAIL_MIN_WIDTH..=outpost_tokens::RAIL_MAX_WIDTH)
-                                .contains(n)
-                        })
-                        .ok_or("Rail size must be 44–68 pixels.")?;
+                        .filter(|n| outpost_tokens::RAIL_SIZES.contains(n))
+                        .ok_or("Rail size must be Small (44), Medium (56), or Large (68).")?;
                 }
                 self.preferences.workspace_rails[index] = rail;
                 self.workspace_models[index].set_rail(rail.0, rail.1);
@@ -17623,7 +17620,7 @@ mod tests {
             vec![
                 (RailEdge::Left, 56),
                 (RailEdge::Right, 68),
-                (RailEdge::Top, 48),
+                (RailEdge::Top, 44),
                 (RailEdge::Bottom, 56)
             ]
         );
