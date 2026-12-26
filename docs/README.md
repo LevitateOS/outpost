@@ -30,6 +30,8 @@ to understand Outpost.
 
 ## Developing Outpost
 
+- [Contributing to Outpost](../CONTRIBUTING.md) explains why issues and RFEs
+  are preferred, when pull requests are appropriate, and how to sign off work.
 - [Developing Outpost](DEVELOPING-OUTPOST.md) is the contributor entry point.
 - [Engineering contract](ENGINEERING-CONTRACT.md) defines implementation
   boundaries that changes must preserve.

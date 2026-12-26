@@ -16,6 +16,10 @@ for file in /usr/local/bin/outpost-compositor /usr/local/bin/outpost-shell \
     /usr/lib/systemd/system/outpost-login-manager.service; do
     grep -Fxq "$file" "$work/files"
 done
+grep -Fxq '/usr/share/licenses/outpost/LICENSE' "$work/files"
+grep -Fxq '/usr/share/licenses/outpost/NOTICE' "$work/files"
+grep -Fxq '/usr/share/licenses/outpost/THIRD-PARTY-NOTICES.md' "$work/files"
+grep -q '^/usr/share/licenses/outpost/vendor/' "$work/files"
 rpm -qp --qf '[%{FILENAMES} %{FILEMODES:perms}\n]' "$binary_rpm" > "$work/modes"
 grep -Fxq '/usr/local/bin/outpost-workspace-launcher -rwsr-xr-x' "$work/modes"
 rpm2cpio "$source_rpm" > "$work/source.cpio"

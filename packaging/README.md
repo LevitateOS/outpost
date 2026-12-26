@@ -53,10 +53,13 @@ the new selection takes effect at the next boot. Uninstallation does not
 automatically re-enable GDM. RPMs are unsigned local development
 artifacts, not a release or repository publication.
 
-There is no project-wide LICENSE file yet. The spec uses
-`LicenseRef-Unspecified` rather than inventing a license grant. Bundled imagery
-credits and vendored dependency licenses remain in the source archive. Resolve
-project licensing before distributing a release.
+Outpost's original code, documentation and assets are licensed under the
+Apache License, Version 2.0. Third-party assets retain their existing terms.
+The spec records the Apache-2.0 and CC-BY-4.0 content installed in the binary
+RPM together with the MIT, ISC, Zlib, Unicode-3.0 and Apache-2.0 with LLVM
+exception terms present in statically linked Rust dependencies. The source
+archive retains every vendored dependency license, and the binary RPM installs
+those license and notice files under `/usr/share/licenses/outpost/vendor/`.
 
 Run `make rpm-check` for staging, source inventory, mode and ignore-rule checks.
 

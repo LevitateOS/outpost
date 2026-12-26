@@ -3,9 +3,9 @@ Name:           outpost
 Version:        0.1.0
 Release:        %{?outpost_release}%{!?outpost_release:0.1}%{?dist}
 Summary:        Outpost native Wayland desktop and bundled applications
-# No project-wide license grant exists in this checkout. This field does not
-# grant redistribution rights; individual asset/vendor licenses remain intact.
-License:        LicenseRef-Unspecified
+# Outpost's original work is Apache-2.0. The remaining terms cover bundled
+# imagery and statically linked Rust dependencies.
+License:        Apache-2.0 AND MIT AND ISC AND Zlib AND Unicode-3.0 AND (Apache-2.0 WITH LLVM-exception) AND CC-BY-4.0
 URL:            https://github.com/gmkurtzer/outpost
 Source0:        outpost-%{version}.tar.gz
 BuildRequires:  gcc make cargo >= 1.92 rust >= 1.92
@@ -46,6 +46,13 @@ done < tools/rpm/manifests
 %install
 export CARGO_TARGET_DIR="$PWD/target"
 DESTDIR="%{buildroot}" sh tools/rpm/install.sh
+find vendor -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) |
+while IFS= read -r file; do
+    relative=${file#vendor/}
+    destination="%{buildroot}%{_licensedir}/%{name}/vendor/${relative%/*}"
+    install -d "$destination"
+    install -m 0644 "$file" "$destination/${relative##*/}"
+done
 
 %check
 # Verify packaging inputs, not hardware-dependent desktop sessions.
@@ -80,7 +87,9 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 # removing a policy while a session still owns labeled resources is unsafe.
 
 %files
-%doc packaging/README.md design/solar/CREDITS.md
+%license LICENSE NOTICE THIRD-PARTY-NOTICES.md design/solar/CREDITS.md
+%license %{_licensedir}/%{name}/vendor/
+%doc packaging/README.md
 /usr/local/bin/outpost-*
 /usr/local/sbin/outpost-*
 /usr/libexec/outpost-example-extension

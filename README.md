@@ -136,21 +136,32 @@ Outpost is intended to become a community-built enterprise desktop. The product
 architecture, major security boundaries, and testing laboratory are in place,
 and contributions are welcome.
 
-For substantial work, begin with the problem, desired behavior, constraints,
-and evidence of success. Aligning the outcome before generating a large patch
-keeps review focused on the product rather than reverse-engineering a proposed
-implementation. Small, already aligned fixes can begin directly as focused
-changes.
+The best contribution is usually an issue or request for enhancement that
+describes the problem, desired behavior, constraints, and evidence of success.
+Please coordinate before preparing a substantial pull request. Pull requests
+require considerably more maintainer time to understand and validate across
+architecture, security, user experience, packaging, and Rocky Linux runtime
+behavior. Small fixes and previously agreed work may be submitted as focused
+pull requests.
 
-Start with [Developing Outpost](docs/DEVELOPING-OUTPOST.md), the
+Start with [Contributing to Outpost](CONTRIBUTING.md),
+[Developing Outpost](docs/DEVELOPING-OUTPOST.md), the
 [documentation index](docs/README.md), and the
 [engineering contract](docs/ENGINEERING-CONTRACT.md).
+
+## License
+
+Outpost's original code, documentation, artwork, and other original materials
+are licensed under the [Apache License, Version 2.0](LICENSE). Third-party
+software and assets retain their existing terms; see
+[Third-party notices](THIRD-PARTY-NOTICES.md).
 
 ## Documentation
 
 - [Using Outpost](docs/USING-OUTPOST.md)
 - [Managing Outpost](docs/MANAGING-OUTPOST.md)
 - [Developing Outpost](docs/DEVELOPING-OUTPOST.md)
+- [Contributing to Outpost](CONTRIBUTING.md)
 - [Complete documentation index](docs/README.md)
 - [Product intent](hdae/PROJECT.md)
 - [Architecture and invariants](hdae/ARCHITECTURE.md)

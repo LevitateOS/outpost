@@ -92,8 +92,9 @@ subjective composition still require review in the running desktop.
 
 ## Contribution workflow
 
-For substantial features or architectural changes, begin with an issue that
-states:
+The preferred contribution is an issue or request for enhancement. Begin there
+before writing a substantial feature, architectural change, or behavioral
+patch. State:
 
 - the user or administrator problem;
 - the intended observable behavior;
@@ -101,11 +102,17 @@ states:
 - positive and negative evidence of success; and
 - the affected security, compatibility, or operational boundaries.
 
-Aligning those points before implementation avoids large pull requests that
-force maintainers to reconstruct product intent. Small, already aligned fixes
-may begin as focused pull requests. Keep unrelated changes separate, add
-deterministic regressions for behavior, and include the commands and runtime
-evidence used for verification.
+Aligning those points before implementation avoids pull requests that force
+maintainers to reconstruct product intent and then repeat broad validation.
+Pull requests generally require more maintainer time than a clear issue or RFE.
+Small fixes and previously agreed work may begin as focused pull requests. Keep
+unrelated changes separate, add deterministic regressions for behavior, and
+include the commands and runtime evidence used for verification. All commits
+must carry a Developer Certificate of Origin sign-off created with
+`git commit -s`.
+
+See [Contributing to Outpost](../CONTRIBUTING.md) for the complete contribution
+and licensing terms.
 
 ## HDAE project records
 
