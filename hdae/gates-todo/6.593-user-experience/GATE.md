@@ -400,3 +400,12 @@ pass; strict compositor and Shell Clippy pass. Final capability mapping regressi
 and GTK page walk pass with exact default/corner-label assertions. Compact Power
 and Screen Saver screenshots inspected. Hardware DPMS/suspend remains not run;
 gate remains open for owner review. No deployment, push or merge.
+
+## Hardware sleep/wake validation and recovery fix
+Owner authorized real hardware validation. Display sleep/wake passed; suspend
+entered with a mapped lock screen, but transient DRM permission loss caused GPU
+fallback/CPU restore failure and session exit. Implemented bounded retry preserving
+GPU/session on transient DRM access errors. Seven resume scheduling tests and
+strict Clippy pass. Hardware repeat required after deployment; gate remains open.
+See [hardware evidence](evidence/hardware-sleep-wake.md). AC test timeout restored
+to Never; display 30 minutes and battery 10 minutes retained. No push or merge.

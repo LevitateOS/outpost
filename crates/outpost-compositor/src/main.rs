@@ -7416,9 +7416,23 @@ impl State {
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let accelerated = self.output.gpu.is_some();
         match self.render_frame_if_dirty() {
+            Err(error) if transient_output_access_error(error.as_ref()) => {
+                // DRM access may disappear during system suspend without a seat
+                // deactivation event. Preserve GPU resources and the locked session.
+                self.defer_output_recovery();
+                tracing::warn!(%error, "display access temporarily unavailable; retaining session for recovery");
+                Ok(())
+            }
             Err(error) if accelerated => {
                 tracing::warn!(%error, "GPU desktop failed; restoring CPU composition");
-                self.output.restore_cpu_output()?;
+                if let Err(restore_error) = self.output.restore_cpu_output() {
+                    if transient_output_access_error(restore_error.as_ref()) {
+                        self.defer_output_recovery();
+                        tracing::warn!(%restore_error, "CPU scanout temporarily unavailable; retaining session for recovery");
+                        return Ok(());
+                    }
+                    return Err(restore_error);
+                }
                 for (buffers, workspace) in self
                     .workspace_buffers
                     .iter_mut()
@@ -7434,6 +7448,13 @@ impl State {
             }
             result => result,
         }
+    }
+
+    fn defer_output_recovery(&mut self) {
+        self.output.flip_pending = true;
+        self.output.flip_deadline = Some(Instant::now() + Duration::from_secs(1));
+        self.output_dirty = true;
+        self.full_output_damage = true;
     }
 
     fn sync_hardware_cursor(&mut self) {
@@ -12307,6 +12328,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
+// Permission/busy errors describe temporary DRM ownership during suspend or VT
+// changes. Other failures retain the existing GPU fallback/error handling.
+fn transient_output_access_error(mut error: &(dyn std::error::Error + 'static)) -> bool {
+    loop {
+        if let Some(error) = error.downcast_ref::<io::Error>()
+            && matches!(
+                error.raw_os_error(),
+                Some(libc::EACCES | libc::EPERM | libc::EBUSY | libc::EAGAIN | libc::EINTR)
+            )
+        {
+            return true;
+        }
+        match error.source() {
+            Some(source) => error = source,
+            None => return false,
+        }
+    }
+}
+
 // Re-establish scanout before releasing either buffer for rendering. A failed
 // modeset retains the pending state and gets a bounded retry, never a busy loop.
 fn recover_pending_flip<E>(
@@ -12349,6 +12389,54 @@ fn blocked_output_wait(
 #[cfg(test)]
 mod resume_scheduling_tests {
     use super::*;
+    #[test]
+    fn temporary_drm_errors_preserve_session_and_recovery_is_bounded() {
+        for code in [
+            libc::EACCES,
+            libc::EPERM,
+            libc::EBUSY,
+            libc::EAGAIN,
+            libc::EINTR,
+        ] {
+            assert!(transient_output_access_error(
+                &io::Error::from_raw_os_error(code)
+            ));
+        }
+        assert!(!transient_output_access_error(
+            &io::Error::from_raw_os_error(libc::EINVAL)
+        ));
+        let now = Instant::now();
+        let mut pending = true;
+        let mut deadline = Some(now);
+        assert!(
+            recover_pending_flip(true, &mut pending, &mut deadline, now, || Err::<(), _>(
+                io::Error::from_raw_os_error(libc::EACCES)
+            ))
+            .unwrap()
+            .is_err()
+        );
+        assert!(pending);
+        assert_eq!(deadline, Some(now + Duration::from_secs(1)));
+        assert!(
+            recover_pending_flip::<()>(true, &mut pending, &mut deadline, now, || panic!(
+                "must not retry before deadline"
+            ))
+            .is_none()
+        );
+        assert!(
+            recover_pending_flip(
+                true,
+                &mut pending,
+                &mut deadline,
+                now + Duration::from_secs(1),
+                || Ok::<_, ()>(())
+            )
+            .unwrap()
+            .is_ok()
+        );
+        assert!(!pending);
+        assert_eq!(deadline, None);
+    }
     #[test]
     fn lost_flip_recovers_once_and_releases_rendering() {
         let now = Instant::now();

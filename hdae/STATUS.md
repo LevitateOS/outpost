@@ -1,3 +1,18 @@
+# Hardware suspend recovery — fix ready for deployment
+
+Active gate 6.593, branch improve/user-experience. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+Owner authorized hardware tests and logged in to deployed fe8610f. Display sleep
+and input wake passed; system suspend locked first but compositor exited after
+transient DRM EACCES during suspend, returning to login. Kernel suspend/resume
+itself succeeded. Restored AC sleep Never; display 30 minutes, battery 10 minutes.
+Implemented bounded transient DRM recovery preserving session/GPU resources.
+Seven resume tests and strict Clippy pass. Hardware fix not deployed or retested.
+Next: deployment agent installs signed fix; user logs in and repeats timed suspend,
+then verify same session survives and password is needed to unlock. User must wake
+with power button: no RTC wakealarm. Gate remains open; no push/merge.
+See gates-todo/6.593-user-experience/evidence/hardware-sleep-wake.md.
+
 # Global Settings idle controls — ready for review
 
 Active gate 6.593, branch improve/user-experience. Active skill
