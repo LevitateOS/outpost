@@ -20918,10 +20918,10 @@ mod tests {
             1280 - outpost_tokens::RAIL_WIDTH,
             800,
         );
-        assert_eq!(outpost_tokens::RAIL_WIDTH, 72);
+        assert_eq!(outpost_tokens::RAIL_WIDTH, 62);
         assert_eq!(
             default_floating_rect(work_area),
-            CoreRect::new(220, 100, 912, 600)
+            CoreRect::new(215, 100, 912, 600)
         );
         assert_eq!(
             default_floating_rect(CoreRect::new(
@@ -20930,7 +20930,7 @@ mod tests {
                 2194 - outpost_tokens::RAIL_WIDTH,
                 1234,
             )),
-            CoreRect::new(677, 317, 912, 600)
+            CoreRect::new(672, 317, 912, 600)
         );
         assert_eq!(
             default_floating_rect(CoreRect::new(
@@ -20939,7 +20939,7 @@ mod tests {
                 800 - outpost_tokens::RAIL_WIDTH,
                 480,
             )),
-            CoreRect::new(104, 32, 664, 416)
+            CoreRect::new(94, 32, 674, 416)
         );
     }
 

@@ -558,3 +558,8 @@ compositor root/child placement checks cover 640x360 through 3840x2160. Native
 settings page walks and persistence/resize checks pass. Shared-catalog widget
 assertion passes for every named background in both pickers. Hardware zoom/wallpaper confirmation and deployment
 remain pending; installed VM unchanged.
+
+### Narrower rail
+Owner requested 10 fewer logical pixels before redeployment. Shared rail width
+changed from 72 to 62; icon sizes, control targets and internal spacing unchanged.
+32 Tokens tests and six Linux compositor rail/layout regressions pass. Not deployed.

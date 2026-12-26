@@ -1,3 +1,10 @@
+# Rail width adjustment — ready
+
+Gate 6.593, improve/user-experience. Rail is 62 logical pixels (was 72);
+icons and controls unchanged. Tokens 32 and rail/layout regressions 6 pass.
+Not deployed. Next: requested redeployment/review alongside pending settings fixes.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Settings zoom and wallpaper corrections — ready for review
 
 Gate 6.593, improve/user-experience. Transparent Global Settings surroundings;
