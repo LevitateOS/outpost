@@ -1,3 +1,16 @@
+# Workspace Settings heading and interface review
+
+Gate 6.593 on improve/user-experience. Requested heading changed and native
+regression passed. Fresh Shell tests: 58 passed; Settings harness 13 invocations
+passed; real-input Overview/wizard tests passed; four-edge/three-size rail matrix
+passed. Review and scope limitations:
+[gated evidence](gates-todo/6.593-user-experience/evidence/interface-release-review.md).
+Full installed-session click-through blocked: QEMU is not exposed to desktop UI
+controls even after owner brought it forward. No deployment or release approval.
+Next: owner review of prioritized findings, then accessible installed-session
+validation. Only the heading/test changed; other findings remain recommendations.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
+
 # Live battery rail status — tested, not deployed
 
 Gate 6.593 on improve/user-experience. Battery rail icon now reflects capacity,

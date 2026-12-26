@@ -84,12 +84,30 @@ fn settings_restore_page_and_scroll_after_reconstruction() {
     );
     window.close();
     settle();
-    let (workspace_panel, _) = settings_panel_for(902, false);
+    let (workspace_panel, select) = settings_panel_for(902, false);
+    assert!(
+        descendants(workspace_panel.upcast_ref())
+            .iter()
+            .any(|widget| {
+                widget
+                    .clone()
+                    .downcast::<Label>()
+                    .is_ok_and(|label| label.text() == "Workspace Settings")
+            })
+    );
     let stack = descendants(workspace_panel.upcast_ref())
         .into_iter()
         .find_map(|w| w.downcast::<gtk::Stack>().ok())
         .unwrap();
     assert_eq!(stack.visible_child_name().as_deref(), Some("appearance"));
+    let window = show(&workspace_panel);
+    for page in ["appearance", "workspace", "privacy"] {
+        select(page);
+        settle();
+        assert_eq!(stack.visible_child_name().as_deref(), Some(page));
+        overview::tests::capture(&window, &format!("workspace-settings-{page}"));
+    }
+    window.close();
 }
 
 #[test]

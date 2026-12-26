@@ -1259,3 +1259,14 @@ full, removal and unavailable data update the actual icon/tooltip. Strict
 all-target Shell Clippy, formatting and diff checks pass. Standard charge and
 fallback icon files verified installed. Physical battery transitions remain for
 owner review after requested deployment; running VM/host unchanged.
+
+## Interface release review and explicit Workspace Settings title
+
+Owner requested the specific heading and a broad graphical review. Heading is
+Workspace Settings; Global Settings unchanged. Native restoration test asserts
+heading and visits all three Workspace destinations. Fresh Shell 58 tests,
+13 Settings harness invocations, real-input Overview/wizard and 12 rail layouts
+pass. [Review findings and incomplete coverage](evidence/interface-release-review.md)
+remain separate from implementation authorization. QEMU could not be controlled
+through desktop tooling; this is not a complete installed-session review or gate
+acceptance. No deployment, push, release or closure.

@@ -3353,7 +3353,7 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
         if system {
             "Global Settings"
         } else {
-            "Settings"
+            "Workspace Settings"
         },
         "",
     );
