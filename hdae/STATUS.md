@@ -1,18 +1,18 @@
-# Global Settings expansion — UI ready, behavior choices pending
+# Global Settings idle controls — ready for review
 
 Active gate 6.593, branch improve/user-experience. Active skill
 .agents/skills/hdae-development/SKILL.md; reload after context shifts.
-Owner requested Global Settings naming, compact shortcuts, Screen Saver naming
-with display sleep, four dwell hot corners, and separate AC/battery system sleep.
-Implemented the independent naming and shortcut grid; tested capture/save, clear,
-cancel, rejected assignment rollback and default reset on private GTK display.
-51 Shell tests and strict Clippy pass; compact/standard/2x page walk passes.
-No installed desktop changed. Remaining implementation depends on pending answers:
-1. Inhibit only while pointer stays in corner, or toggle until activated again?
-2. New sleep timers initially disabled, or display 10min / battery 30min / AC never?
-Next: collect those choices, implement persisted timing/corner behavior with power
-capability handling and deterministic tests. Hot corners belong under Keyboard &
-Input, with 2-second default dwell. Existing locking/policy boundaries remain.
+Owner confirmed temporary corner inhibitors only while the pointer stays there,
+one-shot lock/saver activation, system sleep Never on AC/no battery and 10 minutes
+on battery. Latest decision supersedes Never: display sleep defaults to 30 minutes
+on every power source. All four corners default to No action, dwell two seconds.
+Naming/shortcut grid committed in c7bbb0e. Persisted idle settings, native controls,
+corner dwell, bounded power worker and display wake handling now implemented.
+Automatic suspend locks first and honors OS inhibitors; managed lock policy remains.
+235 compositor tests, 51 Shell tests, 27 Platform tests and strict Clippy pass.
+Native compact/standard/2x/managed page walks and asynchronous control tests pass.
+No installed desktop changed. Signed implementation commit includes this checkpoint.
+Next: owner review and coordinated deployment; hardware sleep/wake remains pending.
 
 # Settings scrolling — deployed to local VM
 

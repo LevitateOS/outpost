@@ -377,13 +377,26 @@ Screen Saver naming plus display-sleep timeout, four configurable dwell hot corn
 Use Keyboard & Input for hot corners. Remain on improve/user-experience.
 - Completed UI: visible naming and compact shortcut grid; clicking binding records
   and auto-saves, reset icon disabled at default, Escape cancels and Backspace clears.
-- Pending decisions: inhibitors last only while pointer stays in corner, or toggle
-  until activated again; new sleep timers disabled initially or suggested timeouts.
-- Pending implementation: sleep capability/backend, persisted timer choices, corner
-  selection/dwell/inhibitors/actions. Preserve manual locking and administrator
-  policy; no automatic physical-host deployment. Behavior tests must exercise dwell
-  cancellation/rearming, limits/persistence, AC/battery choice, wake and fallback.
-- UI evidence: 51 regular Shell tests, strict Clippy, native recorder and page walk
-  at compact/standard/2x sizes. Final recorder also verifies cancel/conflict rollback.
-UI work is independent of unanswered policy choices; do not implement dependent
-power/corner behavior until answers arrive. No gate closure or push.
+- Owner resolved behavior: inhibitors apply only while the pointer stays in the
+  corner; lock/saver activate once per visit. Wake never unlocks. System sleep
+  defaults Never on AC/no battery and ten minutes on battery. Display sleep
+  defaults thirty minutes on all power sources (supersedes the initial Never).
+- Implemented persisted timing and four corner controls in Keyboard & Input;
+  display timeout in Screen Saver and AC/battery suspend in Power. OS requests
+  run on a bounded worker. Automatic suspend waits for locking, respects system
+  inhibitors and reports denied/unavailable actions without repeated attempts.
+  Display sleep uses connector DPMS and consumes wake input. Machine keybinding,
+  power-action and required-lock policies remain enforced.
+- Verification passed: defaults/persistence/bounds, power-source fixtures,
+  dwell cancellation/rearming, temporary inhibition, held inputs, failed attempts,
+  display timing and explicit saver activation. Native GTK page walk verifies
+  controls and labels at compact/standard/2x sizes.
+- No installed desktop changed. Hardware sleep/wake and owner visual acceptance
+  remain pending. No gate closure or push.
+
+Idle controls delivery: one coherent signed commit for the shared preference model,
+compositor runtime and native controls. 235 compositor / 51 Shell / 27 Platform tests
+pass; strict compositor and Shell Clippy pass. Final capability mapping regression
+and GTK page walk pass with exact default/corner-label assertions. Compact Power
+and Screen Saver screenshots inspected. Hardware DPMS/suspend remains not run;
+gate remains open for owner review. No deployment, push or merge.

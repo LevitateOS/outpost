@@ -117,7 +117,7 @@ impl Worker {
         self.pending != 0
     }
 }
-fn run(program: &str, args: &[&str]) -> io::Result<String> {
+pub(super) fn run(program: &str, args: &[&str]) -> io::Result<String> {
     let mut child = Command::new(program)
         .args(args)
         .env("LC_ALL", "C")

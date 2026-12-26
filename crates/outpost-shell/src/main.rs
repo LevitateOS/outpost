@@ -28,6 +28,7 @@ use outpost_tokens::{Appearance, RAIL_WIDTH};
 use system_status::{BatteryState, parse_audio_state, parse_network_state, read_battery_state};
 
 mod file_client;
+mod idle_settings;
 mod shortcuts;
 mod system_settings;
 mod system_status;
@@ -3318,6 +3319,7 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
     ));
     input_page.append(&natural_scrolling_toggle_row(natural_scroll == "enabled"));
     if system {
+        input_page.append(&idle_settings::hot_corners());
         input_page.append(&shortcuts::editor());
     }
 
@@ -3477,7 +3479,7 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
             page.add_css_class("outpost-settings-status");
         }
         network_page.append(&information_row("Connections", "Connection setup is not available here yet. Manage saved connections with the system network tools."));
-        power_page.append(&information_row("Power management", "Battery status is shown above. Power profiles and sleep configuration are not available here yet."));
+        power_page.append(&idle_settings::power_settings());
     }
     let date_time_page = if system {
         date_time_settings_page()
@@ -3827,7 +3829,7 @@ fn setting_dropdown_row<const N: usize>(
 fn setting_dropdown_row_vec(
     title: &str,
     detail: &str,
-    choices: Vec<(&'static str, String, bool)>,
+    choices: Vec<(&str, String, bool)>,
 ) -> GtkBox {
     assert!(!choices.is_empty(), "setting dropdown requires a choice");
     let row = GtkBox::new(Orientation::Vertical, 4);
@@ -3879,7 +3881,8 @@ fn setting_dropdown_row_vec(
     let accepted = std::rc::Rc::new(Cell::new(selected));
     let option_buttons = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Button>::new()));
     for (index, (label, command, _)) in choices.into_iter().enumerate() {
-        let option = Button::with_label(label);
+        let label = label.to_owned();
+        let option = Button::with_label(&label);
         option.add_css_class("outpost-dropdown-option");
         if index == selected {
             option.add_css_class("active");
@@ -3899,10 +3902,11 @@ fn setting_dropdown_row_vec(
             let selected_label = selected_label.clone();
             let buttons = option_buttons_for_click.clone();
             let selected_option = selected_option.clone();
+            let label = label.clone();
             settings_command(&owner, command.clone(), move |ok| {
                 if ok {
                     accepted.set(index);
-                    selected_label.set_text(label);
+                    selected_label.set_text(&label);
                     for button in buttons.borrow().iter() {
                         button.remove_css_class("active");
                     }

@@ -423,6 +423,7 @@ pub fn screen_lock_page() -> GtkBox {
         delay_row
     };
     page.append(&delay_row);
+    page.append(&idle_settings::display_sleep());
     if !idle_row.is_sensitive() || !delay_row.is_sensitive() {
         page.append(&information_row(
             "Managed settings",
@@ -752,6 +753,33 @@ mod tests {
                 window.width()
             );
             let children = descendants(&page);
+            for text in match name {
+                "input" => vec![
+                    "Hot Corners",
+                    "Top left",
+                    "Top right",
+                    "Bottom left",
+                    "Bottom right",
+                    "2 seconds",
+                ],
+                "power" => vec![
+                    "Automatic Sleep",
+                    "Plugged in / no battery",
+                    "On battery",
+                    "10 minutes",
+                    "Never",
+                ],
+                "screen-lock" => vec!["Put display to sleep", "30 minutes"],
+                _ => vec![],
+            } {
+                assert!(
+                    children.iter().any(|w| w
+                        .clone()
+                        .downcast::<Label>()
+                        .is_ok_and(|l| l.text() == text)),
+                    "{name} missing {text}"
+                );
+            }
             if name == "display" {
                 assert!(children.iter().any(|w| w.is::<gtk::MenuButton>()));
             }

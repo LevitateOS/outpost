@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod idle;
 pub mod shortcuts;
 
 use std::{

@@ -58,6 +58,7 @@ use smithay::{
         input::{
             AbsolutePositionEvent, Axis, AxisRelativeDirection, AxisSource, ButtonState, Event,
             InputEvent, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+            TouchEvent,
         },
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
@@ -466,6 +467,13 @@ fn shell_command_capability(words: &[&str]) -> Option<WorkspaceCapability> {
             ..,
         ] => Some(WorkspaceCapability::Theming),
         ["v1", "session-action", "restart" | "poweroff"] => Some(WorkspaceCapability::PowerActions),
+        [
+            "v1",
+            "idle-setting",
+            "sleep-ac-seconds" | "sleep-battery-seconds" | "display-sleep-seconds",
+            _,
+        ] => Some(WorkspaceCapability::PowerActions),
+        ["v1", "idle-setting", ..] => Some(WorkspaceCapability::Keybindings),
         ["v1", "shortcut" | "shortcut-record", ..] => Some(WorkspaceCapability::Keybindings),
         _ => None,
     }
@@ -691,6 +699,7 @@ fn bounded_wheel_distance(current: f64, added: f64) -> f64 {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Preferences {
+    idle: outpost_platform::idle::Settings,
     shortcuts: Shortcuts,
     appearance: AppearanceMode,
     theme: outpost_tokens::Theme,
@@ -729,6 +738,7 @@ struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            idle: outpost_platform::idle::Settings::default(),
             shortcuts: Shortcuts::default(),
             appearance: AppearanceMode::Dark,
             theme: outpost_tokens::Theme::Horizon,
@@ -888,6 +898,7 @@ impl Preferences {
 
     fn parse(contents: &str) -> Self {
         let mut preferences = Self {
+            idle: outpost_platform::idle::Settings::parse(contents),
             shortcuts: Shortcuts::parse(contents),
             ..Self::default()
         };
@@ -1076,6 +1087,7 @@ impl Preferences {
             self.layouts.len(),
         );
         contents.push_str(&self.shortcuts.serialize());
+        contents.push_str(&self.idle.serialize());
         contents.push_str(&format!(
             "screensaver-random={}\nscreensaver-pool={}\n",
             if self.screensaver_random {
@@ -4009,10 +4021,13 @@ impl Drop for DirectOutput {
     }
 }
 
+mod idle;
+mod idle_integration;
 mod native_settings;
 use native_settings::NativeSettings;
 
 struct State {
+    idle_runtime: idle::Runtime,
     hardware_keys: hardware_keys::Worker,
     held_hardware_keys: hardware_keys::HeldKeys,
     hardware_notice_id: Option<u64>,
@@ -4292,6 +4307,9 @@ impl State {
             if let Err(error) = self.lock_session() {
                 tracing::error!(%error, "required session lock restart failed closed");
             }
+            return;
+        }
+        if self.saver_inhibited() {
             return;
         }
         let settings = self.effective_screensaver_settings();
@@ -5545,6 +5563,9 @@ impl State {
     }
 
     fn recover_stalled_output(&mut self) {
+        if self.idle_runtime.display_asleep {
+            return;
+        }
         let device = &self.output.device;
         let crtc = self.output.crtc;
         let framebuffer = self
@@ -5585,7 +5606,7 @@ impl State {
         ) {
             return wait;
         }
-        let timeout = self.render_timeout_base();
+        let timeout = self.render_timeout_base().min(Duration::from_millis(200));
         if screensaver_worker::pending() {
             timeout.min(Duration::from_millis(2))
         } else if self.hardware_keys.pending() || self.held_hardware_keys.repeating() {
@@ -5605,9 +5626,12 @@ impl State {
             .filter(|toast| !toast.hovered)
             .map(|toast| toast.remaining)
             .min();
-        let screensaver_timeout = self
-            .screensaver
-            .next_deadline(self.effective_screensaver_settings())
+        let screensaver_timeout = (!self.saver_inhibited())
+            .then(|| {
+                self.screensaver
+                    .next_deadline(self.effective_screensaver_settings())
+            })
+            .flatten()
             .map(|deadline| deadline.saturating_duration_since(now));
         let screensaver_animation_active =
             self.screensaver.active_started_at().is_some() || self.screensaver_preview.is_some();
@@ -6805,6 +6829,33 @@ impl State {
                 self.persist_preferences();
                 Ok(())
             }
+            ["v1", "idle-setting", key, value] => {
+                if requesting_workspace.is_some() || !self.native_settings_visible() {
+                    return Err("Idle controls belong to Global Settings.".into());
+                }
+                let mut settings = self.preferences.idle.clone();
+                settings.set(key, value).map_err(str::to_owned)?;
+                if key.starts_with("hot-corner.")
+                    && outpost_platform::idle::CornerAction::parse(value)
+                        .is_some_and(|a| a.inhibits_saver())
+                    && self.saver_inhibition_managed()
+                {
+                    return Err(
+                        "Automatic screen locking is managed by administrator policy.".into(),
+                    );
+                }
+                if *key == "display-sleep-seconds"
+                    && settings.display_sleep_seconds.is_some()
+                    && self.display_sleep_property().is_err()
+                {
+                    return Err("Display sleep is unavailable on this output.".into());
+                }
+                self.preferences.idle = settings;
+                self.idle_runtime.corners = idle::Corners::default();
+                self.idle_runtime.activity(Instant::now());
+                self.persist_preferences();
+                Ok(())
+            }
             ["v1", "screensaver-idle-seconds", seconds] => {
                 let seconds = parse_screensaver_idle_seconds(seconds).ok_or_else(|| {
                     "The requested screensaver idle delay is not available.".to_owned()
@@ -7457,7 +7508,10 @@ impl State {
             self.output_dirty = true;
             self.full_output_damage = true;
         }
-        if !self.output.device.is_active() || self.output.flip_pending {
+        if !self.output.device.is_active()
+            || self.output.flip_pending
+            || self.idle_runtime.display_asleep
+        {
             return Ok(());
         }
         if !compositor_frame_needed(
@@ -8992,6 +9046,43 @@ impl State {
     }
 
     fn process_input(&mut self, event: InputEvent<LibinputInputBackend>) {
+        let waking_display = self.idle_runtime.display_asleep;
+        if !matches!(
+            &event,
+            InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
+        ) {
+            self.idle_runtime.activity(Instant::now());
+            match &event {
+                InputEvent::Keyboard { event } => self.idle_runtime.held(
+                    0,
+                    u32::from(event.key_code()),
+                    event.state() == smithay::backend::input::KeyState::Pressed,
+                ),
+                InputEvent::PointerButton { event } => self.idle_runtime.held(
+                    1,
+                    event.button_code(),
+                    event.state() == ButtonState::Pressed,
+                ),
+                InputEvent::TouchDown { event } => {
+                    self.idle_runtime
+                        .held(2, i32::from(event.slot()) as u32, true)
+                }
+                InputEvent::TouchUp { event } => {
+                    self.idle_runtime
+                        .held(2, i32::from(event.slot()) as u32, false)
+                }
+                InputEvent::TouchCancel { .. } => {
+                    self.idle_runtime.held.retain(|(kind, _)| *kind != 2)
+                }
+                _ => {}
+            }
+            if self.idle_runtime.display_asleep
+                && let Err(error) = self.set_display_sleep(false)
+            {
+                tracing::warn!(%error, "display wake failed");
+                return;
+            }
+        }
         if !matches!(
             &event,
             InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
@@ -9037,6 +9128,9 @@ impl State {
                 }
             }
         }
+        if waking_display {
+            return;
+        }
         match event {
             InputEvent::DeviceAdded { mut device } => {
                 let sysname = device.sysname().to_owned();
@@ -9046,6 +9140,7 @@ impl State {
                 self.input_devices.push(device);
             }
             InputEvent::DeviceRemoved { device } => {
+                self.idle_runtime.held.clear();
                 self.held_hardware_keys = hardware_keys::HeldKeys::default();
                 let sysname = device.sysname().to_owned();
                 self.input_devices
@@ -11785,6 +11880,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handle()
         .insert_source(session_notifier, move |event, _, state| match event {
             SessionEvent::PauseSession => {
+                state.idle_runtime.held.clear();
                 state.held_hardware_keys = hardware_keys::HeldKeys::default();
                 state.shortcut_recording_until = None;
                 session_input.suspend();
@@ -11798,8 +11894,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 tracing::info!("seat paused; display and input suspended");
             }
             SessionEvent::ActivateSession => {
+                state.idle_runtime.activity(Instant::now());
+                state.idle_runtime.held.clear();
                 if let Err(error) = state.output.device.activate(false) {
                     tracing::warn!(?error, "could not activate DRM device");
+                }
+                if state.idle_runtime.display_asleep
+                    && let Err(error) = state.set_display_sleep(false)
+                {
+                    tracing::warn!(%error, "display wake after resume failed");
                 }
                 if let Err(error) = session_input.resume() {
                     tracing::warn!(?error, "could not resume input");
@@ -12012,6 +12115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut state = State {
+        idle_runtime: idle::Runtime::new()?,
         hardware_keys: hardware_keys::Worker::new()?,
         held_hardware_keys: hardware_keys::HeldKeys::default(),
         hardware_notice_id: None,
@@ -12187,6 +12291,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         state.recover_stalled_output();
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
+        state.advance_idle(Instant::now());
         state.advance_screensaver(Instant::now());
         state.advance_session_lock();
         state.advance_native_settings();
@@ -16818,6 +16923,20 @@ mod tests {
             None
         );
         assert_eq!(shell_command_capability(&["v1", "overview"]), None);
+        for key in [
+            "display-sleep-seconds",
+            "sleep-ac-seconds",
+            "sleep-battery-seconds",
+        ] {
+            assert_eq!(
+                shell_command_capability(&["v1", "idle-setting", key, "600"]),
+                Some(WorkspaceCapability::PowerActions)
+            );
+        }
+        assert_eq!(
+            shell_command_capability(&["v1", "idle-setting", "hot-corner.top-left", "lock"]),
+            Some(WorkspaceCapability::Keybindings)
+        );
     }
 
     #[test]
@@ -18402,6 +18521,7 @@ mod tests {
     #[test]
     fn preferences_round_trip_all_supported_settings() {
         let preferences = Preferences {
+            idle: outpost_platform::idle::Settings::default(),
             shortcuts: Shortcuts::parse("shortcut.mute=6d:8\nshortcut.settings=73:10\n"),
             appearance: AppearanceMode::Light,
             theme: outpost_tokens::Theme::Aurora,

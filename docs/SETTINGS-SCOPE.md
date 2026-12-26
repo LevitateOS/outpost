@@ -50,9 +50,9 @@ separate from these checks.
 
 ## Built-in shortcuts
 
-Global Settings → Keyboard & Input contains the shortcut recorder. Record,
-press a key or combination, and Save. Escape cancels; unattended recording
-expires after 15 seconds. Clear disables a binding; Restore Default restores
+Global Settings → Keyboard & Input contains the shortcut recorder. Click a binding,
+then press a key or combination to save it. Escape cancels; unattended recording
+expires after 15 seconds. Backspace disables a binding; the reset icon restores
 that action only and refuses conflicts. Plain typing keys need a modifier;
 Workspace selection and virtual-terminal shortcuts remain reserved.
 
@@ -71,3 +71,21 @@ Pictures/Screenshots, and is disabled at the greeter and lock screen. Lock,
 Overview and Settings shortcuts remain compositor-owned. Camera privacy is
 not represented as a software toggle; firmware-only Fn events cannot be
 recorded if the OS does not receive them.
+
+## Idle and hot corners
+
+Global Settings → Keyboard & Input provides four independent corner actions and
+one dwell time (two seconds by default). Corners start with No action. Disable
+saver/automatic lock, Disable sleep, and Disable all idle actions apply only while
+the pointer remains in the corner. Disable sleep covers display and system sleep.
+Lock/saver/Overview/Settings fire once per visit; leaving rearms the corner.
+Administrator-required locking cannot be inhibited, and waking never unlocks.
+
+Screen Saver includes display sleep, default thirty minutes on any power source.
+Power includes system sleep: Never plugged in or without a battery, ten minutes
+idle on battery. Keyboard, pointer and touch activity restart the timers; held
+inputs prevent sleep. Display sleep does not suspend the system. Automatic system
+sleep locks first and respects operating-system inhibitors. Unsupported or denied
+power operations report errors; the timers remain configurable, including Never.
+Settings persist with the other global preferences; explicit saved values survive
+updates. No automatic change is made to an existing explicit Never selection.

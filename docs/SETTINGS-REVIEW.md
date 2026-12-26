@@ -91,3 +91,24 @@ Native tests cover capture/save, clear, cancel, conflict rejection and reset.
 Display sleep, separate plugged-in/battery suspend timers and hot corners are
 requested follow-up work, pending the owner's inhibitor-lifetime and timer-default
 choices; these controls are not implemented by this UI-only commit.
+
+## Idle timers and hot corners
+
+Implemented four corner selectors and shared two-second dwell in Keyboard & Input,
+display sleep in Screen Saver, and separate AC/battery system sleep in Power.
+Defaults: display thirty minutes on every power source; system sleep Never on
+AC/no battery and ten minutes on battery. Explicit saved values are preserved.
+Corner inhibitors end when the pointer leaves. Lock and saver are one-shot;
+waking never unlocks. Automatic suspend locks first and honors OS inhibitors.
+
+Verification: 235 compositor tests pass (13 opt-in tests ignored), 51 Shell tests
+pass, Platform 25 library plus two executable tests pass. Strict compositor/Shell
+all-target Clippy passes. Native delayed/rejected saves, shortcut capture and
+Audio/Wi-Fi tests pass; twelve-page compact/standard/2x and managed page walks pass.
+The native walk asserts all four corner labels, dwell and sleep defaults. Inspected
+compact Power and Screen Saver screenshots; thirty-minute display control fits.
+Reproduce with tools/test-settings-ui.sh; images /tmp/outpost-idle-settings in the
+validation VM. Unit tests cover dwell cancellation/rearming, all corners, inhibition
+exit, held input, AC/battery/unknown source, defaults and failed-attempt suppression.
+Actual DPMS off/on, suspend/resume and hardware policy authorization were not
+actuated; these remain hardware acceptance checks. No installed session changed.
