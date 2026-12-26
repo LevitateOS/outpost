@@ -379,3 +379,56 @@ fn rail_buttons_open_and_switch_popovers() {
     }
     window.close();
 }
+
+#[test]
+#[ignore = "requires isolated native GTK display and config"]
+fn hot_corner_controls_follow_screen_positions() {
+    assert_eq!(env::var("OUTPOST_SETTINGS_TEST").as_deref(), Ok("1"));
+    gtk::init().unwrap();
+    let panel = idle_settings::hot_corners();
+    let window = show(&panel);
+    window.set_default_size(480, 650);
+    settle();
+    let grid = descendants(panel.upcast_ref())
+        .into_iter()
+        .find_map(|w| w.downcast::<gtk::Grid>().ok())
+        .unwrap();
+    for (x, y, title) in [
+        (0, 0, "Top left"),
+        (1, 0, "Top right"),
+        (0, 2, "Bottom left"),
+        (1, 2, "Bottom right"),
+    ] {
+        let row = grid.child_at(x, y).unwrap();
+        assert!(
+            descendants(&row)
+                .into_iter()
+                .any(|w| w.downcast::<Label>().is_ok_and(|l| l.text() == title))
+        );
+    }
+    assert!(
+        grid.child_at(0, 1)
+            .unwrap()
+            .has_css_class("outpost-corner-display")
+    );
+    assert!(
+        window.width() <= 480,
+        "corner selectors overflow compact page"
+    );
+    if let Some(directory) = env::var_os("OUTPOST_UI_REVIEW_DIR") {
+        fs::create_dir_all(&directory).unwrap();
+        let snapshot = gtk::Snapshot::new();
+        gtk::WidgetPaintable::new(Some(&window)).snapshot(
+            &snapshot,
+            f64::from(window.width()),
+            f64::from(window.height()),
+        );
+        window
+            .renderer()
+            .unwrap()
+            .render_texture(snapshot.to_node().unwrap(), None)
+            .save_to_png(PathBuf::from(directory).join("hot-corners.png"))
+            .unwrap();
+    }
+    window.close();
+}

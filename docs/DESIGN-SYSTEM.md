@@ -69,9 +69,9 @@ The approved material reference is the smooth, flat part of Ember Reach: quiet
 matte shading, not fibers, leather, noise or animated grain. Rail, Files, Settings
 and status panels share the existing background-derived palette and a very faint
 broad gradient. Settings controls sit on shallow grouped surfaces; screensaver
-stills fill proportional preview frames. Overview keeps floating actions, adds a
-thin matte frame and a persistent Workspace name/profile caption below each live
-view. The live Workspace is never replaced with a screenshot.
+stills fill proportional preview frames. Overview groups its bottom actions on one background-tinted matte strip, adds a
+thin matte frame and a persistent Workspace name/profile/application-count caption
+below each live view. The live Workspace is never replaced with a screenshot.
 
 Workflow panels default to 1120×780 logical pixels, capped at 1440×1000, with
 screen-relative height and space outside the rail. Small outputs constrain those
@@ -89,3 +89,8 @@ restores shared navigation, while explicit search links still open their request
 page. The native controls remain authoritative; restoration never replays commands,
 opens a confirmation, or resumes shortcut capture. State lives in private atomic
 files beneath `$XDG_CONFIG_HOME/outpost/panels` (or `~/.config/outpost/panels`).
+
+Hot Corners uses four existing acknowledged selectors arranged around a display
+diagram. Rail selection has a shallow raised treatment; keyboard focus remains
+visible on rail buttons and Files rows. Dropdown text explicitly follows the same
+palette rather than inheriting the platform theme foreground.

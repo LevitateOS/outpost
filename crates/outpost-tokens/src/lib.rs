@@ -867,6 +867,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-settings-panel .error {{ color: #ffb4ab; }}\n\
          .outpost-settings-status .outpost-status-header {{ margin-bottom: 8px; }}\n\
          .outpost-settings-status .outpost-status-title {{ font-size: 18px; font-weight: 700; }}\n\
+         .outpost-corner-display {{ padding: 12px; border: 1px solid transparent; border-radius: 9px; }}\n\
          .outpost-setting-row {{ min-height: 68px; padding: 12px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 9px; }}\n\
          .outpost-background-catalog {{ padding: 2px 0 6px; }}\n\
          button.outpost-background-back {{ min-height: 34px; padding: 0 10px 0 7px; background: transparent; border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 7px; box-shadow: none; }}\n\
@@ -1044,14 +1045,18 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
     // Every color goes through the existing background palette replacement path.
     stylesheet.push_str(&format!(
         "\n.outpost-panel-surface, .outpost-status-surface {{ background-color: {surface}; background-image: linear-gradient(145deg, alpha({text}, 0.025), alpha({canvas}, 0.08)); border-color: alpha({muted}, 0.24); box-shadow: 0 8px 20px rgba(0,0,0,0.18); }}
-        .outpost-rail {{ background-color: {rail}; background-image: linear-gradient(100deg, alpha({text}, 0.018), transparent); border-right-color: alpha({muted}, 0.18); }}
-        .outpost-rail button.outpost-panel-control.active {{ background: {selected}; color: {text};  }}
+        .outpost-rail {{ background-color: {rail}; background-image: linear-gradient(100deg, alpha({text}, 0.018), transparent); box-shadow: inset -1px 0 alpha({text}, 0.13), inset -5px 0 8px alpha({canvas}, 0.18); }}
+        .outpost-rail button.outpost-panel-control.active {{ background: {selected}; color: {text}; box-shadow: inset 0 1px alpha({text}, 0.10), 0 2px 3px rgba(0,0,0,0.16); }}
+        menubutton.outpost-setting-dropdown > button {{ color: {text}; }}
         .outpost-setting-row {{ background: alpha({text}, 0.025); border-color: alpha({muted}, 0.13); }}
         .outpost-files-list, columnview.outpost-files-column-view, columnview.outpost-files-column-view listview {{ background: transparent; }}
         .outpost-files-toolbar, .outpost-files-footer {{ background: alpha({text}, 0.018); }}
         .outpost-files-panel button.outpost-file-row, .outpost-files-panel .outpost-file-name {{ color: {text}; }}
         .outpost-files-footer button {{ color: {text}; background: alpha({text}, 0.04); border-color: alpha({muted}, 0.20); }}
         .outpost-files-sidebar {{ background: alpha({canvas}, 0.30); }}
+        .outpost-rail button:focus-visible {{ box-shadow: inset 0 0 0 2px {text}; }}
+        columnview.outpost-files-column-view row:focus-within {{ outline: 2px solid {text}; outline-offset: -2px; }}
+        .outpost-corner-display {{ border-color: alpha({muted}, 0.30); background: alpha({canvas}, 0.30); color: {text}; }}
         button.outpost-background-tile {{ box-shadow: none; }}
 \n",
         surface = colors.surface.css(), canvas = colors.canvas.css(), rail = colors.rail.css(),

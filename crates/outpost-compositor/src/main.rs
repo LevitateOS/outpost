@@ -2568,7 +2568,7 @@ struct DirectOutput {
     overview_wallpaper: cairo::ImageSurface,
     overview_chrome: MemoryRenderBuffer,
     overview_chrome_state: OverviewChromeState,
-    overview_captions: Vec<(String, String)>,
+    overview_captions: Vec<(String, String, u32)>,
     overview_hover_overlay: Option<MemoryRenderBuffer>,
     overview_hover_state: (Vec<bool>, Option<OverviewHoverFrame>),
     overview_menu_buffer: Option<MemoryRenderBuffer>,
@@ -2687,7 +2687,8 @@ enum WorkspaceCreationAction {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct OverviewChromeState {
-    captions: Vec<(String, String)>,
+    tint: outpost_tokens::WorkspaceTint,
+    captions: Vec<(String, String, u32)>,
     active: Vec<bool>,
     hovered: Option<usize>,
     hovered_action: Option<OverviewFooterAction>,
@@ -3450,6 +3451,7 @@ impl DirectOutput {
         background: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.overview_wallpaper = create_overview_wallpaper(self.physical_size, background)?;
+        self.overview_chrome_state.tint = workspace_tint(background);
         self.overview_chrome = create_overview_chrome(
             self.physical_size,
             self.size,
@@ -3644,6 +3646,7 @@ impl DirectOutput {
         R::TextureId: Clone + Send + 'static,
     {
         let chrome_state = OverviewChromeState {
+            tint: self.overview_chrome_state.tint,
             captions: self.overview_captions.clone(),
             active: workspace_active.to_vec(),
             hovered: overview_hover.as_ref().map(|frame| frame.summary.workspace),
@@ -4711,7 +4714,10 @@ impl State {
                 return;
             }
         };
+        let mut counts_changed = false;
         for (workspace, snapshot) in snapshots {
+            counts_changed |= self.workspace_resource_samples[workspace].map_or(0, |s| s.app_count)
+                != snapshot.app_count;
             let cpu_tenths_percent = self.workspace_resource_samples[workspace]
                 .and_then(|previous| cpu_tenths_percent(previous, snapshot));
             self.workspace_resource_samples[workspace] = Some(WorkspaceResourceSample {
@@ -4724,7 +4730,9 @@ impl State {
                 process_count: snapshot.process_count,
             });
         }
-        if self.overview_hovered.is_some() {
+        if self.overview_hovered.is_some()
+            || (counts_changed && self.view_mode == ViewMode::Overview)
+        {
             self.output_dirty = true;
             self.full_output_damage = true;
         }
@@ -7690,7 +7698,11 @@ impl State {
                 .enumerate()
                 .map(|(index, _)| {
                     let summary = self.overview_workspace_summary(index);
-                    (summary.title.clone(), summary.profile_label().to_owned())
+                    (
+                        summary.title.clone(),
+                        summary.profile_label().to_owned(),
+                        self.overview_workspace_stats(index).app_count,
+                    )
                 })
                 .collect();
             self.output.render(
@@ -13260,6 +13272,7 @@ fn create_direct_output(
     ))?;
     let output_size = (i32::from(width), i32::from(height)).into();
     let overview_chrome_state = OverviewChromeState {
+        tint: workspace_tint(overview_background),
         captions: Vec::new(),
         active: vec![true, true],
         hovered: None,
@@ -13369,12 +13382,12 @@ fn create_overview_chrome(
                 overview_card_frame(*view),
                 state.hovered == Some(*workspace),
             )?;
-            if let Some((title, profile)) = state.captions.get(*workspace) {
-                draw_overview_caption(&context, *view, title, profile)?;
+            if let Some((title, profile, count)) = state.captions.get(*workspace) {
+                draw_overview_caption(&context, *view, title, profile, *count)?;
             }
         }
 
-        draw_overview_actions(&context, size, state.hovered_action)?;
+        draw_overview_actions(&context, size, state.hovered_action, state.tint)?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -15291,16 +15304,22 @@ fn draw_overview_card(
     context.stroke()
 }
 
+fn overview_caption_text(title: &str, profile: &str, app_count: u32) -> String {
+    let noun = if app_count == 1 { "app" } else { "apps" };
+    format!("{title}  ·  {profile}  ·  {app_count} {noun}")
+}
+
 fn draw_overview_caption(
     context: &cairo::Context,
     viewport: CoreRect,
     title: &str,
     profile: &str,
+    app_count: u32,
 ) -> Result<(), cairo::Error> {
     context.save()?;
     context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
     context.set_font_size(13.0);
-    let mut label = format!("{title}  ·  {profile}");
+    let mut label = overview_caption_text(title, profile, app_count);
     while context.text_extents(&label)?.width() > f64::from(viewport.width.saturating_sub(16))
         && label.chars().count() > 2
     {
@@ -16708,27 +16727,50 @@ fn draw_overview_actions(
     context: &cairo::Context,
     size: Size<i32, Physical>,
     hovered: Option<OverviewFooterAction>,
+    tint: outpost_tokens::WorkspaceTint,
 ) -> Result<(), cairo::Error> {
     let baseline = f64::from(size.h) - 43.0;
     let actions = overview_footer_actions(size);
-    if let Some((_, frame)) = actions.iter().find(|(action, _)| Some(*action) == hovered) {
-        let center_x = f64::from(frame.x) + f64::from(frame.width) / 2.0;
-        // Center the glow on the visible glyph row rather than the taller hit target.
-        let center_y = baseline - 5.0;
-        context.save()?;
-        context.translate(center_x, center_y);
-        context.scale(
-            (f64::from(frame.width) + 16.0) / 2.0,
-            (f64::from(frame.height) + 16.0) / 2.0,
+    let left = (actions[0].1.x - 10).max(4);
+    let right = (actions[3].1.right() + 10).min(size.w - 4);
+    let surface = CoreRect::new(left, actions[0].1.y - 7, right - left, 62);
+    // One quiet matte surface behind the same shared action hit targets.
+    for spread in (1..=6).rev() {
+        rounded_rectangle(
+            context,
+            CoreRect::new(
+                surface.x - spread,
+                surface.y - spread + 3,
+                surface.width + spread * 2,
+                surface.height + spread * 2,
+            ),
+            13.0 + f64::from(spread),
         );
-        context.arc(0.0, 0.0, 1.0, 0.0, std::f64::consts::TAU);
-        let glow = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
-        glow.add_color_stop_rgba(0.0, 0.82, 0.58, 0.25, 0.16);
-        glow.add_color_stop_rgba(0.52, 0.82, 0.58, 0.25, 0.09);
-        glow.add_color_stop_rgba(1.0, 0.82, 0.58, 0.25, 0.0);
-        context.set_source(&glow)?;
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.025);
         context.fill()?;
-        context.restore()?;
+    }
+    rounded_rectangle(context, surface, 13.0);
+    let palette = outpost_tokens::workspace_palette(
+        outpost_tokens::Theme::default(),
+        outpost_tokens::Accent::default(),
+        outpost_tokens::Appearance::Dark,
+        Some(tint),
+    );
+    let color = palette.surface;
+    context.set_source_rgba(
+        f64::from(color.0) / 255.0,
+        f64::from(color.1) / 255.0,
+        f64::from(color.2) / 255.0,
+        0.96,
+    );
+    context.fill_preserve()?;
+    context.set_source_rgba(0.94, 0.86, 0.73, 0.20);
+    context.set_line_width(1.0);
+    context.stroke()?;
+    if let Some((_, frame)) = actions.iter().find(|(action, _)| Some(*action) == hovered) {
+        rounded_rectangle(context, *frame, 8.0);
+        context.set_source_rgba(0.94, 0.86, 0.73, 0.09);
+        context.fill()?;
     }
     context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
     context.set_font_size(18.0);
@@ -17553,9 +17595,10 @@ mod tests {
                 1.0,
                 &wallpaper,
                 OverviewChromeState {
+                    tint: workspace_tint("ember-reach"),
                     captions: vec![
-                        ("Workspace A".into(), "Host Access".into()),
-                        ("Workspace B".into(), "Sandboxed".into()),
+                        ("Workspace A".into(), "Host Access".into(), 1),
+                        ("Workspace B".into(), "Sandboxed".into(), 0),
                     ],
                     active: vec![true, true],
                     hovered,
@@ -18001,6 +18044,60 @@ mod tests {
             ),
             Some(200)
         );
+    }
+
+    #[test]
+    fn matte_overview_footer_preserves_targets_and_caption_counts() {
+        assert_eq!(
+            overview_caption_text("Work", "Host Access", 1),
+            "Work  ·  Host Access  ·  1 app"
+        );
+        assert!(overview_caption_text("Work", "Sandboxed", 3).ends_with("3 apps"));
+        for (width, height) in [(640, 480), (1280, 800), (2560, 1440)] {
+            let size = (width, height).into();
+            let mut image = create_overview_wallpaper(size, "ember-reach").unwrap();
+            let before = image.data().unwrap().to_vec();
+            let context = cairo::Context::new(&image).unwrap();
+            draw_overview_actions(
+                &context,
+                size,
+                Some(OverviewFooterAction::Settings),
+                workspace_tint("ember-reach"),
+            )
+            .unwrap();
+            drop(context);
+            image.flush();
+            let data = image.data().unwrap();
+            // The matte strip must not paint a screen-wide scrim over the live views.
+            assert_eq!(
+                &data[..(width * (height - 110) * 4) as usize],
+                &before[..(width * (height - 110) * 4) as usize]
+            );
+            assert_ne!(&*data, before.as_slice());
+            drop(data);
+            for (action, rect) in overview_footer_actions(size) {
+                assert_eq!(
+                    overview_footer_action_at(
+                        size,
+                        (
+                            f64::from(rect.x + rect.width / 2),
+                            f64::from(rect.y + rect.height / 2)
+                        )
+                            .into()
+                    ),
+                    Some(action)
+                );
+            }
+            if let Ok(dir) = std::env::var("OUTPOST_UI_REVIEW_DIR") {
+                std::fs::create_dir_all(&dir).unwrap();
+                image
+                    .write_to_png(
+                        &mut std::fs::File::create(format!("{dir}/overview-footer-{width}.png"))
+                            .unwrap(),
+                    )
+                    .unwrap();
+            }
+        }
     }
 
     #[test]

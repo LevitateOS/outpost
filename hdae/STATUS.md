@@ -1,3 +1,16 @@
+# Six-item matte UI audit — ready for review
+
+Gate 6.593, improve/user-experience. Owner clarified the missing Overview action
+strip must be implemented. Audited all six original recommendations; completed
+action strip, live app counts, spatial Hot Corners, rail edge/selected tab, Files
+keyboard focus, and a dropdown foreground defect discovered visually. Detailed
+coverage table is in the active gate. Tokens 32 / Shell 54 / Compositor 239 pass,
+strict Clippy passes, native compact/standard/2x/managed page walks pass with no
+GTK warnings. Native captures reviewed. Not deployed; installed VM remains on the
+previous sidebar sizing fix. First-run root default is also awaiting deployment.
+Next: owner review/deployment request. No push/merge/gate closure. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # First Workspace root default — ready
 
 Gate 6.593, improve/user-experience. New users' automatically created Host Access

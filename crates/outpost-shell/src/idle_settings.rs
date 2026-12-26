@@ -89,8 +89,13 @@ pub fn hot_corners() -> GtkBox {
             )
         }),
     ));
+    let layout = gtk::Grid::new();
+    layout.set_column_homogeneous(true);
+    layout.set_column_spacing(12);
+    layout.set_row_spacing(12);
+    layout.set_hexpand(true);
     for (index, (id, label)) in CORNERS.into_iter().enumerate() {
-        page.append(&setting_dropdown_row(
+        let row = setting_dropdown_row(
             label,
             "",
             CornerAction::ALL.map(|action| {
@@ -106,8 +111,48 @@ pub fn hot_corners() -> GtkBox {
                     settings.corners[index] == action,
                 )
             }),
-        ));
+        );
+        // Reuse the acknowledged dropdown controls, stacked to fit compact pages.
+        let heading = row.first_child().unwrap().downcast::<GtkBox>().unwrap();
+        heading.set_orientation(Orientation::Vertical);
+        heading.set_spacing(6);
+        if let Some(detail) = heading.first_child().and_then(|labels| labels.last_child()) {
+            detail.set_visible(false);
+        }
+        let dropdown = heading
+            .last_child()
+            .unwrap()
+            .downcast::<gtk::MenuButton>()
+            .unwrap();
+        dropdown.set_size_request(0, -1);
+        dropdown.set_hexpand(true);
+        let selected = dropdown
+            .child()
+            .unwrap()
+            .first_child()
+            .unwrap()
+            .downcast::<Label>()
+            .unwrap();
+        selected.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        selected.set_max_width_chars(18);
+        layout.attach(
+            &row,
+            (index % 2) as i32,
+            if index < 2 { 0 } else { 2 },
+            1,
+            1,
+        );
     }
+    let display = GtkBox::new(Orientation::Vertical, 6);
+    display.add_css_class("outpost-corner-display");
+    display.set_halign(Align::Center);
+    display.set_size_request(160, 80);
+    let icon = Image::from_icon_name("video-display-symbolic");
+    icon.set_pixel_size(36);
+    display.append(&icon);
+    display.append(&Label::new(Some("Your display")));
+    layout.attach(&display, 0, 1, 2, 1);
+    page.append(&layout);
     page.append(&information_row("Disable sleep", "Prevents both display sleep and automatic system sleep. Administrator-required locking always remains active."));
     page
 }

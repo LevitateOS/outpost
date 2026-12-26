@@ -500,3 +500,31 @@ normal authenticated escalation; it does not grant sudo authorization.
 The targeted release regression passes on Rocky: fresh default, serialized reload,
 existing/legacy blocked profiles, and administrator root denial. Not deployed; no
 existing Workspace policy changed.
+
+### Six-item visual completeness audit
+Owner supplied original recommendations and reported that the Overview action
+strip was missed. The prior checkpoint treated the strip as mockup-only; owner
+clarified it belongs in the implementation. The audit also found missing app
+counts, the spatial Hot Corners layout, and incomplete rail/focus details.
+
+| Original item | Result and evidence |
+| --- | --- |
+| Matte rail, edge, selected tab | Background palette retained; inset optical edge and raised active tab added. Smooth finish, no grain per later direction. Focus remains visible. |
+| Workspace identity and depth | Existing live preview/contact shadow preserved; persistent caption now includes app count from existing resource samples. Cache redraws when count changes. |
+| Overview action strip | Shared matte surface added behind existing targets; tinted from Overview background. Compact/standard/large rendering regression checks targets and untouched area above the footer. |
+| Layered Settings | Existing smaller headings/grouped surfaces retained; four Hot Corners selectors now surround a display diagram using existing acknowledged widgets. Native test checks positions and compact width. |
+| Larger saver previews | Already implemented and rechecked in compact, standard, 2x and managed page walks. |
+| Unified Files | Existing matte palette and subdued separators retained; explicit keyboard row focus added. Native restoration and Files screenshots rechecked. |
+
+Visual review additionally found dropdown foreground could inherit a dark platform
+color; shared CSS now specifies the palette foreground. Native captures inspected:
+`/tmp/matte-audit-captures/overview-footer-{640,1280,2560}.png`,
+`interaction/hot-corners.png`, and the existing Settings/Files review captures.
+Footer captures use the production compositor drawing function, not a design mockup;
+Hot Corners is a native GTK fixture. Installed desktop was not replaced this pass.
+
+Verification: Tokens 32, Shell 54 and Compositor 239 tests pass (9 native Shell tests
+run through the isolated UI harness; 13 unrelated compositor opt-in tests skipped).
+Strict all-target Shell and release Compositor Clippy pass. Native page walks and
+state/resize/popup regressions pass with no GTK warnings. Format/diff checks pass.
+Owner visual acceptance and deployment remain pending; no push/merge/gate closure.
