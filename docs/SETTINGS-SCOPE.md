@@ -18,10 +18,10 @@ not separate Workspace preferences.
 | Audio | Global | Default output volume/mute and microphone-mute shortcuts through PipeWire. |
 | Host networking | Global | Existing NetworkManager status and Wi-Fi radio control. Connection editing/VPN configuration is not implemented here. |
 | Date/time | Global | Clock format, calendar, current date and zone. System time synchronization and time-zone administration remain managed by Rocky Linux. |
-| Power | Global | Existing power-source/battery status. Restart/shutdown remain in the Overview Power dialog. Power-profile configuration is not implemented. |
+| Power | Global | Power-source and battery status, separate AC/battery system-sleep timers, and operating-system-inhibitor-aware automatic suspend. Restart/shutdown remain in the Overview Power dialog. Power-profile selection is not implemented. |
 | Notifications | Global | Toast location and duration across the session. |
 | Accessibility | Global | Reduced motion and high contrast. |
-| Screensavers and screen lock | Global | Scene, preview, idle delay and unlock requirement, bounded by machine policy. |
+| Screensavers and screen lock | Global | Scene, preview, idle delay, unlock requirement and display-sleep timer, bounded by machine policy. |
 | Application defaults information and About | Global | Existing informational pages; file-type association editing is not yet exposed. |
 | Fingerprint and face authentication | Future global | No enrollment backend or controls are added by this audit. |
 

@@ -5,6 +5,11 @@ Outpost. For features provided by another service or application, the check
 covers the desktop interaction. Blank **Status** and **Notes** cells mean the
 capability has not been assessed.
 
+This is the release capability target, not a claim that every row is currently
+implemented. See [Using Outpost](USING-OUTPOST.md) and
+[Managing Outpost](MANAGING-OUTPOST.md) for verified current behavior and
+boundaries.
+
 **Users control their desktop by default.** Unless an administrator explicitly
 restricts a setting or action, the user can access and change it. An
 administrator-supplied default is editable. A feature that starts off can

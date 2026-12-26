@@ -88,9 +88,9 @@ Backspace clears, and rejected assignments restore the accepted binding. Reset
 is disabled when already at the default. No separate Save or Clear button group.
 
 Native tests cover capture/save, clear, cancel, conflict rejection and reset.
-Display sleep, separate plugged-in/battery suspend timers and hot corners are
-requested follow-up work, pending the owner's inhibitor-lifetime and timer-default
-choices; these controls are not implemented by this UI-only commit.
+Display sleep, separate plugged-in/battery suspend timers and hot corners were
+implemented in the subsequent idle-timer work documented below. They were not
+part of this earlier UI-only checkpoint.
 
 ## Idle timers and hot corners
 
