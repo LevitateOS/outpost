@@ -2584,6 +2584,7 @@ struct DirectOutput {
     overview_wallpaper: cairo::ImageSurface,
     overview_chrome: MemoryRenderBuffer,
     overview_chrome_state: OverviewChromeState,
+    footer_interaction: FooterInteraction,
     overview_captions: Vec<(String, String, u32)>,
     overview_hover_overlay: Option<MemoryRenderBuffer>,
     overview_hover_state: (Vec<bool>, Option<OverviewHoverFrame>),
@@ -2700,13 +2701,28 @@ enum WorkspaceCreationAction {
     Create,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct FooterInteraction {
+    pressed: Option<OverviewFooterAction>,
+}
+impl FooterInteraction {
+    fn depressed(self, hovered: Option<OverviewFooterAction>) -> Option<OverviewFooterAction> {
+        self.pressed.filter(|action| Some(*action) == hovered)
+    }
+    fn release(&mut self, hovered: Option<OverviewFooterAction>) -> Option<OverviewFooterAction> {
+        self.pressed
+            .take()
+            .filter(|action| Some(*action) == hovered)
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct OverviewChromeState {
     tint: outpost_tokens::WorkspaceTint,
     captions: Vec<(String, String, u32)>,
     active: Vec<bool>,
     hovered: Option<usize>,
-    hovered_action: Option<OverviewFooterAction>,
+    pressed_action: Option<OverviewFooterAction>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3665,13 +3681,16 @@ impl DirectOutput {
             captions: self.overview_captions.clone(),
             active: workspace_active.to_vec(),
             hovered: overview_hover.as_ref().map(|frame| frame.summary.workspace),
-            hovered_action: (view_mode == ViewMode::Overview
+            pressed_action: (view_mode == ViewMode::Overview
                 && overview_context_menu.is_none()
                 && workspace_close_confirmation.is_none()
                 && overview_power_open.is_none()
                 && workspace_creation.is_none()
                 && native_settings.is_empty())
-            .then(|| overview_footer_action_at(self.size, pointer_location))
+            .then(|| {
+                self.footer_interaction
+                    .depressed(overview_footer_action_at(self.size, pointer_location))
+            })
             .flatten(),
         };
         let chrome_changed = self.overview_chrome_state != chrome_state;
@@ -8218,6 +8237,63 @@ impl State {
         self.full_output_damage = true;
     }
 
+    fn footer_controls_available(&self) -> bool {
+        self.view_mode == ViewMode::Overview
+            && self.view_transition.is_none()
+            && !self.native_settings_visible()
+            && !self.overview_power_open
+            && self.workspace_creation.is_none()
+            && self.workspace_close_confirmation.is_none()
+            && self.overview_context_menu.is_none()
+            && self.workspace_title_edit.is_none()
+    }
+
+    fn activate_footer_action(&mut self, action: OverviewFooterAction) {
+        match action {
+            OverviewFooterAction::NewWorkspace => {
+                self.overview_click_intercepted = false;
+                let target_index = self
+                    .workspace_active
+                    .iter()
+                    .position(|active| !active)
+                    .unwrap_or(self.workspace_models.len());
+                self.workspace_creation = Some(WorkspaceCreationState::for_workspace(
+                    &self.machine_policy,
+                    target_index,
+                ));
+                self.overview_context_menu = None;
+                self.workspace_close_confirmation = None;
+                self.set_overview_hovered(None);
+                self.output_dirty = true;
+                self.full_output_damage = true;
+            }
+            OverviewFooterAction::Settings => {
+                self.overview_click_intercepted = false;
+                if let Err(error) = self.open_native_settings() {
+                    let _ = self.add_notification("Settings unavailable", error, Instant::now());
+                }
+                self.overview_interaction = OverviewInteraction::default();
+                self.overview_context_menu = None;
+                self.workspace_close_confirmation = None;
+                self.workspace_creation = None;
+                self.set_overview_hovered(None);
+                self.output_dirty = true;
+                self.full_output_damage = true;
+            }
+            OverviewFooterAction::Power => {
+                self.overview_click_intercepted = false;
+                self.overview_power_open = true;
+                self.overview_interaction = OverviewInteraction::default();
+                self.overview_context_menu = None;
+                self.workspace_close_confirmation = None;
+                self.workspace_creation = None;
+                self.set_overview_hovered(None);
+                self.output_dirty = true;
+                self.full_output_damage = true;
+            }
+        }
+    }
+
     fn update_overview_hover(&mut self) {
         let footer_hovered = (self.view_mode == ViewMode::Overview
             && !self.native_settings_visible()
@@ -9587,6 +9663,25 @@ impl State {
                 }
             }
             InputEvent::PointerButton { event } => {
+                // Complete our own grab before forwarding any release to GTK or
+                // another Overview control. Dragging out cancels activation.
+                if event.button_code() == 0x110
+                    && event.state() == ButtonState::Released
+                    && self.output.footer_interaction.pressed.is_some()
+                {
+                    let hovered = self
+                        .footer_controls_available()
+                        .then(|| overview_footer_action_at(self.output.size, self.pointer_location))
+                        .flatten();
+                    let action = self.output.footer_interaction.release(hovered);
+                    self.output_dirty = true;
+                    self.full_output_damage = true;
+                    if let Some(action) = action {
+                        self.activate_footer_action(action);
+                    }
+                    return;
+                }
+
                 if transition_blocks_pointer_button(
                     self.view_transition.is_some(),
                     self.view_mode,
@@ -9738,64 +9833,17 @@ impl State {
                             }
                             return;
                         }
-                        if self.view_mode == ViewMode::Overview
+                        if self.footer_controls_available()
                             && let Some(action) = overview_footer_action(
                                 self.output.size,
                                 self.pointer_location,
                                 event.button_code(),
                             )
                         {
-                            match action {
-                                OverviewFooterAction::NewWorkspace => {
-                                    self.overview_click_intercepted = true;
-                                    let target_index = self
-                                        .workspace_active
-                                        .iter()
-                                        .position(|active| !active)
-                                        .unwrap_or(self.workspace_models.len());
-                                    self.workspace_creation =
-                                        Some(WorkspaceCreationState::for_workspace(
-                                            &self.machine_policy,
-                                            target_index,
-                                        ));
-                                    self.overview_context_menu = None;
-                                    self.workspace_close_confirmation = None;
-                                    self.set_overview_hovered(None);
-                                    self.output_dirty = true;
-                                    self.full_output_damage = true;
-                                    return;
-                                }
-                                OverviewFooterAction::Settings => {
-                                    self.overview_click_intercepted = true;
-                                    if let Err(error) = self.open_native_settings() {
-                                        let _ = self.add_notification(
-                                            "Settings unavailable",
-                                            error,
-                                            Instant::now(),
-                                        );
-                                    }
-                                    self.overview_interaction = OverviewInteraction::default();
-                                    self.overview_context_menu = None;
-                                    self.workspace_close_confirmation = None;
-                                    self.workspace_creation = None;
-                                    self.set_overview_hovered(None);
-                                    self.output_dirty = true;
-                                    self.full_output_damage = true;
-                                    return;
-                                }
-                                OverviewFooterAction::Power => {
-                                    self.overview_click_intercepted = true;
-                                    self.overview_power_open = true;
-                                    self.overview_interaction = OverviewInteraction::default();
-                                    self.overview_context_menu = None;
-                                    self.workspace_close_confirmation = None;
-                                    self.workspace_creation = None;
-                                    self.set_overview_hovered(None);
-                                    self.output_dirty = true;
-                                    self.full_output_damage = true;
-                                    return;
-                                }
-                            }
+                            self.output.footer_interaction.pressed = Some(action);
+                            self.output_dirty = true;
+                            self.full_output_damage = true;
+                            return;
                         }
                         let target = self.view_target().map(|target| target.0);
                         let target_is_overlay_popup = target.as_ref().is_some_and(|target| {
@@ -12052,6 +12100,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handle()
         .insert_source(session_notifier, move |event, _, state| match event {
             SessionEvent::PauseSession => {
+                state.output.footer_interaction = FooterInteraction::default();
                 state.idle_runtime.held.clear();
                 state.held_hardware_keys = hardware_keys::HeldKeys::default();
                 state.shortcut_recording_until = None;
@@ -13370,7 +13419,7 @@ fn create_direct_output(
         captions: Vec::new(),
         active: vec![true, true],
         hovered: None,
-        hovered_action: None,
+        pressed_action: None,
     };
     let overview_wallpaper = create_overview_wallpaper(output_size, overview_background)?;
     let overview_chrome = create_overview_chrome(
@@ -13405,6 +13454,7 @@ fn create_direct_output(
             overview_wallpaper,
             overview_chrome,
             overview_chrome_state,
+            footer_interaction: FooterInteraction::default(),
             overview_captions: Vec::new(),
             overview_hover_overlay: None,
             overview_hover_state: (vec![true, true], None),
@@ -13496,7 +13546,7 @@ fn create_overview_chrome(
             }
         }
 
-        draw_overview_actions(&context, size, state.hovered_action, state.tint)?;
+        draw_overview_actions(&context, size, state.pressed_action, state.tint)?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -16939,7 +16989,7 @@ fn draw_overview_actions(
         context.set_source_rgba(0.0, 0.0, 0.0, 0.55);
         context.set_line_width(1.0);
         context.stroke()?;
-        // Dark upper edge and light lower lip make the hovered control inset.
+        // Dark upper edge and light lower lip make the pressed control inset.
         context.move_to(f64::from(frame.x + 8), f64::from(frame.y + 1));
         context.line_to(f64::from(frame.right() - 8), f64::from(frame.y + 1));
         context.set_source_rgba(0.0, 0.0, 0.0, 0.35);
@@ -17761,7 +17811,7 @@ mod tests {
                     ],
                     active: vec![true, true],
                     hovered,
-                    hovered_action: None,
+                    pressed_action: None,
                 },
             )
             .unwrap();
@@ -18260,7 +18310,52 @@ mod tests {
     }
 
     #[test]
-    fn overview_footer_hover_is_inset_and_limited_to_the_target() {
+    fn footer_click_requires_matching_press_and_release() {
+        for (action, _) in overview_footer_actions((1280, 800).into()) {
+            let mut interaction = FooterInteraction::default();
+            assert_eq!(
+                interaction.depressed(Some(action)),
+                None,
+                "hover is not a press"
+            );
+            assert_eq!(
+                interaction.release(Some(action)),
+                None,
+                "release without press"
+            );
+            interaction.pressed = Some(action);
+            assert_eq!(interaction.depressed(Some(action)), Some(action));
+            assert_eq!(
+                interaction.depressed(None),
+                None,
+                "dragging out lifts the button"
+            );
+            assert_eq!(interaction.release(None), None, "release outside cancels");
+            interaction.pressed = Some(action);
+            let different = overview_footer_actions((1280, 800).into())
+                .into_iter()
+                .find(|(other, _)| *other != action)
+                .unwrap()
+                .0;
+            assert_eq!(interaction.release(Some(different)), None);
+            interaction.pressed = Some(action);
+            assert_eq!(interaction.depressed(None), None);
+            assert_eq!(
+                interaction.depressed(Some(action)),
+                Some(action),
+                "drag back in rearms"
+            );
+            assert_eq!(interaction.release(Some(action)), Some(action));
+            assert_eq!(
+                interaction.release(Some(action)),
+                None,
+                "activate only once"
+            );
+        }
+    }
+
+    #[test]
+    fn overview_footer_press_is_inset_and_limited_to_the_target() {
         let size = Size::<i32, Physical>::from((1280, 800));
         let render = |hovered| {
             let mut image = cairo::ImageSurface::create(cairo::Format::ARgb32, 1280, 800).unwrap();
@@ -18282,7 +18377,7 @@ mod tests {
             };
             assert!(
                 brightness(&hovered) < brightness(&idle),
-                "hover should look recessed"
+                "press should look recessed"
             );
             for y in 0..800 {
                 for x in 0..1280 {

@@ -1,3 +1,16 @@
+# Overview footer click behavior — ready for review
+
+Gate 6.593, improve/user-experience. Footer controls now depress only while the
+left button is held over the original target and activate on matching release.
+Releasing outside or over another target cancels; dragging back inside rearms.
+The custom release is consumed before forwarding input to native panels.
+Four targeted Rocky release tests and strict all-target Clippy pass; formatting
+and diff checks pass. Not deployed: owner is testing the login transitions and
+this change does not restart the VM. Next: review/deploy when requested. Footer
+remains compositor-drawn; a GTK migration is a separate prospective change.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+No push, merge or gate closure.
+
 # Continuous login branding — deployed for review
 
 Gate 6.593, improve/user-experience. Logo stays visible through successful login;

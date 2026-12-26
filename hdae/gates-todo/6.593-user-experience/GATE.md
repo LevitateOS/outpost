@@ -664,3 +664,19 @@ Development binaries deployed to the local VM, with rollback at
 RPM metadata is unchanged. Hardware modeset/visual smoothness still needs owner
 review; no claim that journal ordering alone proves flicker-free presentation.
 No push, merge or gate closure.
+
+### Overview footer press and release correction
+Owner clarified that recessed styling belongs to a held click, not hover, and
+actions must run on release. Existing shared hit geometry now drives a held
+footer interaction: matching release activates once, release outside or over a
+different control cancels, dragging back inside rearms. Releases are consumed
+before native-panel forwarding; seat pause clears held state. Existing action
+implementations remain unchanged apart from running after release.
+
+Four targeted release tests pass: all action targets, press/release cancellation,
+pressed raster bounds and matte footer/caption geometry. Strict all-target Clippy,
+formatting and diff checks pass. Log: /tmp/outpost-footer-final-check.log on host.
+No deployment or desktop restart while the owner tests login transitions. Native
+pointer review remains pending. Footer is still compositor-drawn; owner asked
+about GTK controls and a migration was explained but is not implemented here.
+No push, merge or gate closure.
