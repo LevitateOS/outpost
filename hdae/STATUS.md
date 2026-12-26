@@ -1,3 +1,22 @@
+# RTX redeployment of d976bfa — awaiting SSH access
+
+Owner requested redeploying current improve/user-experience. Pinned clean HEAD
+d976bfaaa77e26fe744065423dc870df92e889c4 (touchscreen routing, rail polish,
+Firefox automatic display scaling). Source archive SHA256 matches locally/RTX:
+2bf18c1c52c3bb8dd0d16e5db0ab3ca12797540a93b745ee8d5b9fc760016a69.
+Source-only build succeeded under outpost-srpm-d976bfa.service. Clean mock build
+in rocky+epel-10-aarch64 compiled all ten manifests and passed RPM %check.
+SSH timed out during final packaging; final mock exit/artifacts unverified.
+Nothing installed or restarted. RTX last verified on d0e695f and CIQ 7.3.
+
+Next: after owner wakes/reconnects laptop, inspect
+/home/gmk/outpost-enablement/outpost-mock-epel-d976bfa/{state.log,build.log},
+verify resulting RPM/SRPM with tools/rpm/verify.sh, install, notify before OLM
+restart, and verify running executable digests. Retain d0e695f RPM rollback.
+Retrieve both artifacts and logs locally. Physical touch/scaling review remains
+with owner. No kernel/sleep changes, push, merge or gate closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Application display scaling — tested, not deployed
 
 Gate 6.593, improve/user-experience. Owner requested correcting application scale
