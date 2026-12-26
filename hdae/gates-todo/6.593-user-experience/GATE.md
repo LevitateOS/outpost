@@ -1182,3 +1182,21 @@ Retrieve both artifacts and logs locally. Physical touch/scaling review remains
 with owner. No kernel/sleep changes, push, merge or gate closure.
 Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 
+
+
+### RTX d976bfa deployment completed
+Owner woke the laptop; mock completed packaging with rpmbuild exit 0. All ten
+manifests and %check passed, then source/payload/architecture/setuid verifier
+passed. Both artifacts and build logs copied locally; local/remote SHA256 match:
+- Binary: 0d29b18bf2746883bec9938e460b78690cb1b8a9aacd7f179381a0d0eddd2a28
+- SRPM: ff4f0535c2a506421de7e85e3e7b7254af3e52ebc22283b2dd6b817715694add
+Remote artifacts: /home/gmk/outpost-enablement/outpost-mock-epel-d976bfa/.
+Local RPMs: repository root, ignored. Logs: .cache/outpost-rpm/mock-d976bfa/.
+DNF upgraded only Outpost to 0.1.0-0.1.gitd976bfaaa77e.el10.aarch64.
+Owner notified before OLM restart at 21:33:56 UTC; active/running, MainPID 41295,
+NRestarts=0. Running OLM (41295/41327), compositor (41353), greeter (41421)
+SHA256 match RPM digests. rpm -V returned clean. Kernel remains
+7.3.9-1.2.spark1.el10_clk.aarch64+clk7.3, SELinux Enforcing. Previous d0e695f
+RPM retained in outpost-mock-epel-d0e695f for rollback. No kernel/sleep changes.
+Next: owner physical touchscreen and visual rail/scaling review. Gate remains
+open; no push, merge or closure. This supersedes the SSH-blocked checkpoint.
