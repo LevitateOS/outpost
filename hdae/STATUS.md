@@ -1,3 +1,13 @@
+# Rapid rail shrink fix — verified, VM update pending
+
+Owner reported clipping on rapid shrink. Reproduced GTK retaining 68px after a
+44px request. Update preferred toplevel size after native layout changes; remove
+size-repair code from tests. New open-Settings shrink regression fails before and
+passes after; all edges/sizes/popup checks and Shell 56/strict Clippy pass. Next:
+install Shell only and restart active rail, preserving the desktop session.
+Gate 6.593 on improve/user-experience remains open. No push/merge/closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Rail size polish — deployed to local VM
 
 Owner requested deployment of 02499b1. Tracked crate inputs match the build tree

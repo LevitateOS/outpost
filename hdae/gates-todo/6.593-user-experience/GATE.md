@@ -987,3 +987,16 @@ Installed hashes match build artifacts. Rollback retained at
 restarts; fresh greeter started at 10:33:51 VM time. Includes weekday addition.
 Development binaries only, RPM metadata unchanged. Await owner installed-session
 review; no push, merge or gate closure.
+
+
+### Rapid rail shrink correction
+Owner found intermittent clipping when quickly shrinking the rail. Reproduced
+with Settings open: native GTK retained a 68px window after preferences changed
+to 44px. Compositor configuration can precede GTK's reduced minimum. The previous
+layout test masked this by explicitly setting the window size after every change.
+Shell now reasserts the desired toplevel size from the monitor and rail preference
+after changing widgets/styles. Removed the test-only size repair. A new regression
+keeps Settings open while jumping 68→44→68→44→56→44 and asserts the current window
+size and contained controls. It failed before the fix (68 versus 44), passes after
+(2.71s); four-edge/three-size layout and popups also pass (23.41s). Shell56 and strict
+Clippy pass. No changes to chosen range or readable icon minima. VM update pending.

@@ -214,6 +214,26 @@ pub fn watch(workspace: usize, window: &ApplicationWindow, layout: Layout) {
             }
         }
         resize_icons(layout.rail.upcast_ref(), icon, status_icon, false);
+        // A compositor configure can arrive before the preference monitor has
+        // reduced GTK's minimum size. Reassert the desired toplevel size after
+        // updating the widgets, rather than retaining that larger allocation.
+        let display = gtk::prelude::WidgetExt::display(&window);
+        let monitor = window
+            .surface()
+            .and_then(|surface| display.monitor_at_surface(&surface))
+            .or_else(|| {
+                display
+                    .monitors()
+                    .item(0)
+                    .and_downcast::<gtk::gdk::Monitor>()
+            });
+        if let Some(monitor) = monitor {
+            let output = monitor.geometry();
+            window.set_default_size(
+                if horizontal { output.width() } else { size },
+                if horizontal { size } else { output.height() },
+            );
+        }
         window.queue_resize();
     });
     apply();
@@ -361,6 +381,64 @@ mod tests {
 
     #[test]
     #[ignore = "requires private tools/test-overview-ui.sh"]
+    fn native_rail_shrinks_with_settings_open() {
+        gtk::init().unwrap();
+        let app = Application::builder()
+            .application_id("org.resf.outpost.RailResizeTest")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(None::<&gio::Cancellable>).unwrap();
+        let path = preferences_path();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            "workspace.1.rail-edge=top\nworkspace.1.rail-size=68\n",
+        )
+        .unwrap();
+        build_ui(&app, 1);
+        let w = window(&app, "Outpost Shell Workspace 1");
+        // Simulate the initial compositor allocation only. Subsequent changes
+        // must converge without the test repairing GTK's preferred size.
+        w.set_default_size(1280, 68);
+        settle();
+        let rail = w.child().unwrap();
+        let popup = descendants(&rail)
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk::Popover>().ok())
+            .find(|p| p.parent().and_then(|w| w.tooltip_text()).as_deref() == Some("Settings"))
+            .unwrap();
+        popup.popup();
+        settle();
+        for size in [44, 68, 44, 56, 44] {
+            fs::write(
+                &path,
+                format!("workspace.1.rail-edge=top\nworkspace.1.rail-size={size}\n"),
+            )
+            .unwrap();
+            settle();
+            assert_eq!(
+                w.height(),
+                size,
+                "live rail must adopt the latest thickness"
+            );
+            assert!(popup.is_mapped());
+            for button in descendants(&rail)
+                .iter()
+                .filter(|w| w.is::<Button>() && w.parent().as_ref() == Some(&rail))
+            {
+                let bounds = button.compute_bounds(&w).unwrap();
+                assert!(bounds.y() >= 0.0 && bounds.y() + bounds.height() <= size as f32);
+            }
+        }
+        capture(&w, "rail-live-shrink");
+        for window in app.windows() {
+            window.close();
+        }
+        settle();
+    }
+
+    #[test]
+    #[ignore = "requires private tools/test-overview-ui.sh"]
     fn native_rail_edges_and_sizes() {
         gtk::init().unwrap();
         let app = Application::builder()
@@ -387,11 +465,7 @@ mod tests {
                 .unwrap();
                 settle();
                 let horizontal = matches!(edge, "top" | "bottom");
-                w.set_default_size(
-                    if horizontal { 1200 } else { size },
-                    if horizontal { size } else { 1000 },
-                );
-                settle();
+
                 let rail = w.child().unwrap().downcast::<GtkBox>().unwrap();
                 assert_eq!(
                     rail.orientation(),
