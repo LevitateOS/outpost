@@ -1,4 +1,4 @@
-# Mock rebuild passed; RTX package installed
+# Mock rebuild and RTX deployment verified
 
 Packaging commit d0e695f on improve/user-experience includes bd45706 rail presets.
 Clean rocky+epel-10-aarch64 mock rebuild passed (5m47s), all ten manifests and
@@ -7,10 +7,10 @@ CRB plus EPEL and the source-only make srpm path. Build tools are repository RPM
 Cargo uses bundled sources and a fresh offline home. RPMs and logs retained locally.
 DNF upgraded only Outpost; notified owner and restarted OLM, observed active/running
 with zero restarts. rpm -V passed; CIQ 7.3 and SELinux Enforcing unchanged.
-SSH subsequently timed out during the final process-hash check. Owner asked to
-wake the laptop and confirm login screen. Next: finish that check when reachable;
-physical login/rail acceptance remains pending. Gate 6.593 has detailed evidence
-and remains open. No push/merge/closure.
+SSH briefly timed out, then recovered. Running OLM, compositor and greeter
+executable hashes match the new RPM; OLM remains active with zero restarts.
+No cause is assigned to the transient SSH loss. Next: owner physical login/rail
+review. Gate 6.593 has detailed evidence and remains open. No push/merge/closure.
 Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 
 # Three rail size presets — tested, not deployed

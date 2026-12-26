@@ -1065,3 +1065,9 @@ stopped responding during the final running-executable check; asked owner to
 wake the laptop and confirm the login screen. That final process check and
 physical login/rail review remain pending. No kernel/sleep configuration edits,
 Git push, merge or gate closure.
+
+Final check completed after SSH recovered: running login-manager PIDs 25397 and
+25430, compositor 25454 and greeter 25519 SHA256 values all match installed RPM
+file digests. A fresh SSH check confirms the same OLM MainPID active and zero
+restarts. No cause established for transient SSH unresponsiveness; no sleep
+fix was attempted. Deployment verification complete; physical review pending.
