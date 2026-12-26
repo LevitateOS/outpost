@@ -1,5 +1,6 @@
 //! Per-Workspace rail layout using the existing native surface and preference path.
 use super::*;
+use outpost_tokens::{RAIL_MAX_WIDTH, RAIL_MIN_WIDTH};
 use std::cell::RefCell;
 
 pub(super) fn configuration(workspace: usize) -> (String, i32) {
@@ -9,7 +10,7 @@ pub(super) fn configuration(workspace: usize) -> (String, i32) {
         .unwrap_or_else(|| "left".into());
     let size = scoped_preference(&text, workspace, "rail-size")
         .and_then(|s| s.parse::<i32>().ok())
-        .filter(|n| (48..=96).contains(n))
+        .and_then(outpost_tokens::saved_rail_width)
         .unwrap_or(RAIL_WIDTH);
     (edge, size)
 }
@@ -34,15 +35,41 @@ pub fn controls(workspace: usize) -> GtkBox {
     title.add_css_class("outpost-card-title");
     title.set_xalign(0.0);
     row.append(&title);
-    let detail = Label::new(Some("Thickness, icons and click targets scale together."));
+    let detail = Label::new(Some(
+        "Adjust thickness; icons keep a readable minimum size.",
+    ));
     detail.set_xalign(0.0);
     detail.add_css_class("outpost-card-detail");
     row.append(&detail);
-    let scale = GtkScale::with_range(Orientation::Horizontal, 48.0, 96.0, 2.0);
+    let scale = GtkScale::with_range(
+        Orientation::Horizontal,
+        RAIL_MIN_WIDTH as f64,
+        RAIL_MAX_WIDTH as f64,
+        2.0,
+    );
     scale.set_digits(0);
     scale.set_draw_value(true);
     scale.set_value(size as f64);
     scale.add_mark(RAIL_WIDTH as f64, PositionType::Bottom, Some("Default"));
+    // Observe the native range gesture without claiming it. Applying the setting
+    // disables the control and repositions its popup, so wait until release.
+    let held = Rc::new(Cell::new(false));
+    let events = gtk::EventControllerLegacy::new();
+    events.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let pointer_held = held.clone();
+    events.connect_event(move |_, event| {
+        match event.event_type() {
+            gtk::gdk::EventType::ButtonPress | gtk::gdk::EventType::TouchBegin => {
+                pointer_held.set(true);
+            }
+            gtk::gdk::EventType::ButtonRelease
+            | gtk::gdk::EventType::TouchEnd
+            | gtk::gdk::EventType::TouchCancel => pointer_held.set(false),
+            _ => {}
+        }
+        glib::Propagation::Proceed
+    });
+    scale.add_controller(events);
     let pending = Rc::new(std::cell::RefCell::new(None::<glib::SourceId>));
     let accepted = Rc::new(Cell::new(size));
     scale.connect_value_changed(move |scale| {
@@ -56,21 +83,32 @@ pub fn controls(workspace: usize) -> GtkBox {
         let weak = scale.downgrade();
         let pending_again = pending.clone();
         let accepted = accepted.clone();
-        *pending.borrow_mut() = Some(glib::timeout_add_local_once(
+        let held = held.clone();
+        *pending.borrow_mut() = Some(glib::timeout_add_local(
             Duration::from_millis(180),
             move || {
-                pending_again.borrow_mut().take();
                 let Some(scale) = weak.upgrade() else {
-                    return;
+                    pending_again.borrow_mut().take();
+                    return glib::ControlFlow::Break;
                 };
+                if held.get() {
+                    return glib::ControlFlow::Continue;
+                }
+                pending_again.borrow_mut().take();
+                let accepted = accepted.clone();
                 let reset = scale.clone();
+                let focused = scale.has_focus();
                 settings_command(&scale, format!("v1 rail-size {value}\n"), move |ok| {
                     if ok {
                         accepted.set(value);
                     } else {
                         reset.set_value(accepted.get() as f64);
                     }
+                    if focused {
+                        reset.grab_focus();
+                    }
                 });
+                glib::ControlFlow::Break
             },
         ));
     });
@@ -152,13 +190,12 @@ pub fn watch(workspace: usize, window: &ApplicationWindow, layout: Layout) {
         layout.tray.set_halign(Align::Center);
         layout.tray.set_valign(Align::Center);
         let ratio = size as f64 / RAIL_WIDTH as f64;
-        let target = (44.0 * ratio).round() as i32;
+        let padding = (6.0 * ratio).floor() as i32;
+        let target = size - 2 * padding;
         let status_target = (28.0 * ratio).round() as i32;
-        let icon = (24.0 * ratio).round() as i32;
-        let status_icon = (20.0 * ratio).round() as i32;
-        let padding = (6.0 * ratio).round() as i32;
-        let clock_padding = (2.0 * ratio).round() as i32;
-        provider.load_from_data(&format!(".outpost-rail {{ padding: {padding}px; }} .outpost-rail > button, .outpost-rail .outpost-running-windows > button {{ min-width: {target}px; min-height: {target}px; }} .outpost-rail button.outpost-status-button {{ min-width: {status_target}px; min-height: {status_target}px; }} .outpost-rail button.outpost-date-button {{ padding: {clock_padding}px 2px; }} .outpost-rail .outpost-date-day {{ font-size: {}px; }} .outpost-rail .outpost-date-time {{ font-size: {}px; }}", (9.0*ratio).round(), (11.0*ratio).round()));
+        let icon = icon_size(size, 24);
+        let status_icon = icon_size(size, 20);
+        provider.load_from_data(&format!(".outpost-rail {{ padding: {padding}px; }} .outpost-rail > button, .outpost-rail .outpost-running-windows > button {{ min-width: {target}px; min-height: {target}px; }} .outpost-rail button.outpost-status-button {{ min-width: {status_target}px; min-height: {status_target}px; }} .outpost-rail button.outpost-date-button {{ padding: 0px 2px; }} .outpost-rail .outpost-date-day {{ font-size: {}px; }} .outpost-rail .outpost-date-time {{ font-size: {}px; }}", (9.0*ratio).round(), (11.0*ratio).round()));
         fn resize_icons(widget: &gtk::Widget, normal: i32, small: i32, status: bool) {
             if widget.is::<Button>() {
                 widget.set_size_request(-1, -1);
@@ -194,12 +231,16 @@ pub fn watch(workspace: usize, window: &ApplicationWindow, layout: Layout) {
     }
 }
 
+// Keep small rails legible; even logical sizes avoid arbitrary one-pixel steps
+// through the symbolic icon theme. GTK still renders at the output scale.
+fn icon_size(rail_size: i32, minimum: i32) -> i32 {
+    ((minimum as f64 * rail_size as f64 / RAIL_WIDTH as f64 / 2.0).round() as i32 * 2).max(minimum)
+}
+
 pub fn scale_running_icon(workspace: usize, button: &Button) {
     button.set_size_request(-1, -1);
     if let Some(image) = button.child().and_then(|w| w.downcast::<Image>().ok()) {
-        image.set_pixel_size(
-            (24.0 * configuration(workspace).1 as f64 / RAIL_WIDTH as f64).round() as i32,
-        );
+        image.set_pixel_size(icon_size(configuration(workspace).1, 24));
     }
 }
 
@@ -207,6 +248,116 @@ pub fn scale_running_icon(workspace: usize, button: &Button) {
 mod tests {
     use super::*;
     use crate::overview::tests::{capture, descendants, settle, window};
+
+    #[test]
+    fn small_rail_icons_remain_readable() {
+        for size in RAIL_MIN_WIDTH..=RAIL_MAX_WIDTH {
+            for minimum in [20, 24] {
+                let pixels = icon_size(size, minimum);
+                assert!(pixels >= minimum);
+                assert_eq!(pixels % 2, 0);
+                assert!(pixels <= size - 12);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires private tools/test-overview-ui.sh"]
+    fn native_size_slider_drag() {
+        use crate::overview::tests::{key, pointer};
+        use std::sync::{Arc, Mutex};
+        gtk::init().unwrap();
+        let requests = Arc::new(Mutex::new(Vec::<String>::new()));
+        let received = requests.clone();
+        let listener = std::os::unix::net::UnixListener::bind(outpost_tokens::runtime_path(
+            CONTROL_SOCKET_FILE,
+        ))
+        .unwrap();
+        let server = std::thread::spawn(move || {
+            let mut index = 0;
+            while index < 3 {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut request = String::new();
+                stream.read_to_string(&mut request).unwrap();
+                if !request.starts_with("v1 rail-size ") {
+                    stream.write_all(b"ok\n").unwrap();
+                    continue;
+                }
+                received.lock().unwrap().push(request);
+                stream
+                    .write_all(if index == 2 {
+                        b"error Test rejection\n"
+                    } else {
+                        b"ok\n"
+                    })
+                    .unwrap();
+                index += 1;
+            }
+        });
+        let app = Application::builder()
+            .application_id("org.resf.outpost.RailSliderTest")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(None::<&gio::Cancellable>).unwrap();
+        build_ui(&app, 1);
+        for w in app.windows() {
+            w.close();
+        }
+        fs::create_dir_all(preferences_path().parent().unwrap()).unwrap();
+        fs::write(preferences_path(), "workspace.1.rail-size=56\n").unwrap();
+        let content = controls(1);
+        content.set_valign(Align::Center);
+        content.set_margin_start(80);
+        content.set_margin_end(80);
+        let scale = descendants(content.upcast_ref())
+            .into_iter()
+            .find_map(|w| w.downcast::<GtkScale>().ok())
+            .unwrap();
+        let w = ApplicationWindow::builder()
+            .application(&app)
+            .child(&content)
+            .build();
+        w.fullscreen();
+        w.present();
+        settle();
+        let r = scale.compute_bounds(&w).unwrap();
+        let range = scale.range_rect();
+        let (start, end) = (range.x(), range.x() + range.width());
+        let y = (r.y() + range.y() as f32 + range.height() as f32 / 2.0) as i32;
+        let x =
+            |fraction: f64| (r.x() as f64 + start as f64 + (end - start) as f64 * fraction) as i32;
+        // Pause mid-drag longer than the save debounce, then reach the endpoint.
+        pointer((x(0.5), y), 0);
+        pointer((x(0.5), y), 1);
+        pointer((x(0.75), y), 1);
+        assert!(scale.is_sensitive());
+        assert!(
+            requests.lock().unwrap().is_empty(),
+            "drag must not save before release"
+        );
+        pointer((x(1.0), y), 1);
+        assert_eq!(scale.value(), scale.adjustment().upper());
+        pointer((x(1.0), y), 0);
+        settle();
+        assert_eq!(requests.lock().unwrap().len(), 1);
+        // Keyboard endpoints still save, and rejection restores the accepted value.
+        scale.grab_focus();
+        key(0xff50, true);
+        key(0xff50, false);
+        settle();
+        assert_eq!(scale.value(), scale.adjustment().lower());
+        key(0xff57, true);
+        key(0xff57, false);
+        settle();
+        assert_eq!(scale.value(), scale.adjustment().lower());
+        assert_eq!(requests.lock().unwrap().len(), 3);
+        server.join().unwrap();
+        w.close();
+        settle();
+    }
 
     #[test]
     #[ignore = "requires private tools/test-overview-ui.sh"]
@@ -221,14 +372,14 @@ mod tests {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(
             &path,
-            "workspace.1.rail-edge=left\nworkspace.1.rail-size=62\n",
+            "workspace.1.rail-edge=left\nworkspace.1.rail-size=56\n",
         )
         .unwrap();
         build_ui(&app, 1);
         settle();
         let w = window(&app, "Outpost Shell Workspace 1");
         for edge in ["left", "right", "top", "bottom"] {
-            for size in [48, 62, 96] {
+            for size in [RAIL_MIN_WIDTH, RAIL_WIDTH, RAIL_MAX_WIDTH] {
                 fs::write(
                     &path,
                     format!("workspace.1.rail-edge={edge}\nworkspace.1.rail-size={size}\n"),
@@ -251,6 +402,27 @@ mod tests {
                     }
                 );
                 let actual = if horizontal { w.height() } else { w.width() };
+                if actual > size {
+                    for child in descendants(rail.upcast_ref())
+                        .iter()
+                        .filter(|w| w.is::<Button>())
+                    {
+                        eprintln!(
+                            "rail fit: {:?} {}x{} minimum {:?}",
+                            child.tooltip_text(),
+                            child.width(),
+                            child.height(),
+                            child.measure(
+                                if horizontal {
+                                    Orientation::Vertical
+                                } else {
+                                    Orientation::Horizontal
+                                },
+                                -1
+                            )
+                        );
+                    }
+                }
                 assert!(
                     actual <= size,
                     "{edge} requested {size}, allocated {actual}"
@@ -327,8 +499,8 @@ mod tests {
                         settle();
                     }
                 }
-                if size == 62 {
-                    capture(&w, &format!("rail-{edge}"));
+                if size == RAIL_WIDTH || size == RAIL_MIN_WIDTH {
+                    capture(&w, &format!("rail-{edge}-{size}"));
                 }
             }
         }

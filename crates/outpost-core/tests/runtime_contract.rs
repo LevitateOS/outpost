@@ -552,7 +552,7 @@ fn modal_popups_receive_input_above_their_owner_and_disappear_with_it() {
 fn rails_reserve_the_selected_edge_and_scene_uses_that_geometry() {
     use outpost_core::RailEdge;
     let mut workspace = Workspace::new(WorkspaceId(1), "Work", OUTPUT, 62);
-    for size in [48, 62, 96] {
+    for size in [44, 56, 68] {
         for (edge, expected) in [
             (RailEdge::Left, Rect::new(size, 0, 1600 - size, 900)),
             (RailEdge::Right, Rect::new(0, 0, 1600 - size, 900)),

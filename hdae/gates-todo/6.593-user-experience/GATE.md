@@ -951,3 +951,30 @@ lines at 48px without enlarging the rail. Shell 55 tests pass; native four-edge,
 three-size check passes (25.67s), including label order and unclipped bounds.
 Top-rail screenshot inspected. Source committed; running VM not redeployed for
 this addition. No push/merge or gate closure.
+
+
+### Smaller rail and uninterrupted size control
+Owner selected 44–68 logical pixels with 56 centered as the default. Shared
+bounds/default now drive Settings, preference loading and compositor validation.
+Existing explicit sizes remain where supported; former sizes above 68 clamp to
+68. Invalid stored values still fall back safely. Icons retain 24px main / 20px
+status minima and grow in even-pixel steps, including running-window icons.
+
+The rail slider previously saved after a 180ms pause even during a drag; the
+shared request helper disabled the widget and rail changes resized its popup.
+Observe native pointer/touch state without claiming the GTK gesture and defer
+saving until release. Restore keyboard focus after acknowledgement. Keep existing
+error feedback and accepted-value rollback. Button sizes account for rounded rail
+padding exactly; remove surplus clock padding so the weekday/date/time fit 44px.
+
+Final validation: Core 21 and Tokens 31 tests pass (known unrelated light
+stylesheet geometry failure excluded); compositor 244 pass / 13 ignored. Shell
+56 pass / 14 opt-in ignored. Real GTK drag reaches maximum after pausing with the
+button held, produces no premature save, then saves once on release; Home/End
+and rejected-save restoration pass. Strict Shell/compositor Clippy pass.
+Native layout passes all four edges at 44/56/68 (26.50s), including popup opening
+and unclipped weekday/date/time. Minimum/default top captures and minimum left
+capture inspected. Native tests run separately because GTK requires one owning
+main thread per process. Early checks caught minimum-size padding overflow and
+keyboard focus loss; both are corrected and covered. No deployment, push, merge
+or gate closure. Continue on improve/user-experience.

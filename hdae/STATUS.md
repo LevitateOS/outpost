@@ -1,3 +1,19 @@
+# Rail size polish — tested, not deployed
+
+Gate 6.593, improve/user-experience. Owner selected 44–68px with centered 56px
+default. Slider waits for pointer release before saving and restores keyboard
+focus after acknowledgement; rejection rolls back. Main/status icons retain
+24/20px minima and even-pixel growth. Existing custom sizes remain, capped at 68.
+Compact padding keeps the three-line clock inside the smallest horizontal rail.
+
+Core 21, Tokens 31 (known unrelated stylesheet failure excluded), Shell 56 and
+compositor 244 tests pass. Real pointer/keyboard regression and four-edge/three-size
+native popup/layout tests pass; captures inspected. Strict Shell/compositor Clippy
+and formatting pass. Installed VM still runs the earlier rail build; neither this
+change nor the prior weekday addition has been deployed. Next: owner review or
+requested deployment. No push, merge or gate closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Rail weekday added — tested, not deployed
 
 Owner accepted the top-rail fix. Added localized abbreviated weekday above date

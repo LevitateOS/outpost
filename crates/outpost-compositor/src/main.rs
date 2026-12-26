@@ -1265,8 +1265,10 @@ impl Preferences {
                 }
             }
             "rail-size" => {
-                if let Ok(size) = value.parse::<i32>()
-                    && (48..=96).contains(&size)
+                if let Some(size) = value
+                    .parse::<i32>()
+                    .ok()
+                    .and_then(outpost_tokens::saved_rail_width)
                 {
                     self.workspace_rails[index].1 = size;
                 }
@@ -6596,8 +6598,11 @@ impl State {
                     rail.1 = value
                         .parse::<i32>()
                         .ok()
-                        .filter(|n| (48..=96).contains(n))
-                        .ok_or("Rail size must be 48–96 pixels.")?;
+                        .filter(|n| {
+                            (outpost_tokens::RAIL_MIN_WIDTH..=outpost_tokens::RAIL_MAX_WIDTH)
+                                .contains(n)
+                        })
+                        .ok_or("Rail size must be 44–68 pixels.")?;
                 }
                 self.preferences.workspace_rails[index] = rail;
                 self.workspace_models[index].set_rail(rail.0, rail.1);
@@ -16631,7 +16636,7 @@ mod tests {
             theme: outpost_tokens::Theme::Aurora,
             accent: outpost_tokens::Accent::Teal,
             workspace_appearances: vec![None; 3],
-            workspace_rails: vec![(RailEdge::Left, 62); 3],
+            workspace_rails: vec![(RailEdge::Left, 56); 3],
             workspace_backgrounds: vec![
                 "aurora-fold".to_owned(),
                 "ember-reach".to_owned(),
@@ -17540,7 +17545,7 @@ mod tests {
                 RailEdge::Top,
                 RailEdge::Bottom,
             ] {
-                for thickness in [48, 62, 96] {
+                for thickness in [44, 56, 68] {
                     let work = if matches!(edge, RailEdge::Top | RailEdge::Bottom) {
                         CoreRect::new(0, thickness, width, height - thickness)
                     } else {
@@ -17616,10 +17621,10 @@ mod tests {
         assert_eq!(
             saved.workspace_rails,
             vec![
-                (RailEdge::Left, 62),
-                (RailEdge::Right, 96),
+                (RailEdge::Left, 56),
+                (RailEdge::Right, 68),
                 (RailEdge::Top, 48),
-                (RailEdge::Bottom, 62)
+                (RailEdge::Bottom, 56)
             ]
         );
         assert_eq!(
@@ -17628,7 +17633,7 @@ mod tests {
         );
         let invalid =
             Preferences::parse("workspace.1.rail-edge=diagonal\nworkspace.1.rail-size=999\n");
-        assert_eq!(invalid.workspace_rails, vec![(RailEdge::Left, 62)]);
+        assert_eq!(invalid.workspace_rails, vec![(RailEdge::Left, 56)]);
     }
 
     #[test]
@@ -18835,10 +18840,10 @@ mod tests {
             1280 - outpost_tokens::RAIL_WIDTH,
             800,
         );
-        assert_eq!(outpost_tokens::RAIL_WIDTH, 62);
+        assert_eq!(outpost_tokens::RAIL_WIDTH, 56);
         assert_eq!(
             default_floating_rect(work_area),
-            CoreRect::new(215, 100, 912, 600)
+            CoreRect::new(212, 100, 912, 600)
         );
         assert_eq!(
             default_floating_rect(CoreRect::new(
@@ -18847,7 +18852,7 @@ mod tests {
                 2194 - outpost_tokens::RAIL_WIDTH,
                 1234,
             )),
-            CoreRect::new(672, 317, 912, 600)
+            CoreRect::new(669, 317, 912, 600)
         );
         assert_eq!(
             default_floating_rect(CoreRect::new(
@@ -18856,7 +18861,7 @@ mod tests {
                 800 - outpost_tokens::RAIL_WIDTH,
                 480,
             )),
-            CoreRect::new(94, 32, 674, 416)
+            CoreRect::new(88, 32, 680, 416)
         );
     }
 
