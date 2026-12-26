@@ -1,3 +1,15 @@
+# Live battery rail status — tested, not deployed
+
+Gate 6.593 on improve/user-experience. Battery rail icon now reflects capacity,
+charging and full state using installed standard symbolic icons. Tooltip shows
+percentage/status; absent battery shows external power, read failure unavailable.
+Existing sysfs reader is reused; refresh on map/hover and each ten seconds while
+mapped. No new sound or notifications. Shell 58 regular tests pass, native GTK
+sysfs-fixture icon lifecycle test passes (0.19s), strict all-target Clippy and
+formatting pass. Signed commit on current branch; no deployment/push/closure.
+Next: requested deployment and owner laptop review.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Rail identification, focus, clock and volume — tested, not deployed
 
 Gate 6.593 on improve/user-experience. Owner approved immediate temporary hover

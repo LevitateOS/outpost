@@ -231,6 +231,47 @@ mod tests {
 
     #[test]
     #[ignore = "requires isolated GTK display"]
+    fn native_battery_icon_tracks_capacity_charging_and_removal() {
+        gtk::init().unwrap();
+        let root = outpost_tokens::runtime_path("battery-icon-fixture");
+        let battery = root.join("BAT0");
+        fs::create_dir_all(&battery).unwrap();
+        fs::write(battery.join("type"), "Battery\n").unwrap();
+        let button = ui::icon_button("outpost-battery-symbolic", "Battery");
+        let image = button.child().and_downcast::<Image>().unwrap();
+        for (percent, status, icon) in [
+            (12, "Discharging", "battery-level-10-symbolic"),
+            (62, "Charging", "battery-level-60-charging-symbolic"),
+            (100, "Full", "battery-level-100-charged-symbolic"),
+        ] {
+            fs::write(battery.join("capacity"), percent.to_string()).unwrap();
+            fs::write(battery.join("status"), status).unwrap();
+            refresh_battery_icon(&button, &root);
+            assert_eq!(image.icon_name().as_deref(), Some(icon));
+            assert!(
+                button
+                    .tooltip_text()
+                    .unwrap()
+                    .contains(&format!("{percent}%"))
+            );
+        }
+        fs::remove_dir_all(&battery).unwrap();
+        refresh_battery_icon(&button, &root);
+        assert_eq!(image.icon_name().as_deref(), Some("ac-adapter-symbolic"));
+        fs::remove_dir_all(&root).unwrap();
+        refresh_battery_icon(&button, &root);
+        assert_eq!(
+            image.icon_name().as_deref(),
+            Some("battery-missing-symbolic")
+        );
+        assert_eq!(
+            button.tooltip_text().as_deref(),
+            Some("Battery information unavailable")
+        );
+    }
+
+    #[test]
+    #[ignore = "requires isolated GTK display"]
     fn native_volume_icon_tracks_published_sink_state() {
         gtk::init().unwrap();
         let button = ui::icon_button("outpost-audio-symbolic", "Audio");

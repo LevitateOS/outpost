@@ -651,6 +651,7 @@ fn build_ui(application: &Application, workspace: usize) {
     battery_button
         .popover()
         .connect_map(move |_| refresh_battery());
+    watch_battery_icon(battery_button.widget());
     status_tray.append(battery_button.widget());
     status_cluster.append(&status_tray);
     let clock_separator = Separator::new(Orientation::Horizontal);
@@ -5465,6 +5466,42 @@ fn wifi_panel() -> (GtkBox, Rc<dyn Fn()>) {
     panel.append(&retry);
     refresh();
     (panel, refresh)
+}
+
+fn refresh_battery_icon(button: &Button, root: &Path) {
+    let (icon, tooltip) = match read_battery_state(root) {
+        Ok(state) => (state.icon_name(), state.tooltip()),
+        Err(_) => (
+            "battery-missing-symbolic".into(),
+            "Battery information unavailable".into(),
+        ),
+    };
+    if let Some(image) = button.child().and_downcast::<Image>() {
+        image.set_icon_name(Some(&icon));
+    }
+    button.set_tooltip_text(Some(&tooltip));
+}
+
+fn watch_battery_icon(button: &Button) {
+    button.connect_map(|button| refresh_battery_icon(button, Path::new("/sys/class/power_supply")));
+    let hover = gtk::EventControllerMotion::new();
+    let weak = button.downgrade();
+    hover.connect_enter(move |_, _, _| {
+        if let Some(button) = weak.upgrade() {
+            refresh_battery_icon(&button, Path::new("/sys/class/power_supply"));
+        }
+    });
+    button.add_controller(hover);
+    let weak = button.downgrade();
+    glib::timeout_add_seconds_local(10, move || {
+        let Some(button) = weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        if button.is_mapped() {
+            refresh_battery_icon(&button, Path::new("/sys/class/power_supply"));
+        }
+        glib::ControlFlow::Continue
+    });
 }
 
 fn battery_panel() -> (GtkBox, Rc<dyn Fn()>) {

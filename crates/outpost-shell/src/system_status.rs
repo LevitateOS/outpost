@@ -34,6 +34,33 @@ pub enum BatteryState {
     NotPresent,
 }
 
+impl BatteryState {
+    pub fn icon_name(&self) -> String {
+        match self {
+            Self::NotPresent => "ac-adapter-symbolic".into(),
+            Self::Present { percent, status } => {
+                if status == "Full" {
+                    return "battery-level-100-charged-symbolic".into();
+                }
+                let charging = status == "Charging";
+                // Adwaita has charging levels 0..90 and a separate fully charged icon.
+                let level = (percent.min(&100) / 10 * 10).min(if charging { 90 } else { 100 });
+                format!(
+                    "battery-level-{level}{}-symbolic",
+                    if charging { "-charging" } else { "" }
+                )
+            }
+        }
+    }
+
+    pub fn tooltip(&self) -> String {
+        match self {
+            Self::NotPresent => "External power · No battery".into(),
+            Self::Present { percent, status } => format!("Battery · {percent}% · {status}"),
+        }
+    }
+}
+
 pub fn parse_audio_state(output: &str) -> Option<AudioState> {
     let line = output.lines().find(|line| line.contains("Volume:"))?;
     let fraction = line.split_whitespace().nth(1)?.parse::<f64>().ok()?;
@@ -98,6 +125,36 @@ pub fn read_battery_state(root: &Path) -> Result<BatteryState, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn battery_icons_follow_charge_level_and_power_state() {
+        for percent in 0..=100 {
+            for status in ["Discharging", "Charging", "Not charging", "Full"] {
+                let state = BatteryState::Present {
+                    percent,
+                    status: status.into(),
+                };
+                let expected = if status == "Full" {
+                    "battery-level-100-charged-symbolic".into()
+                } else if status == "Charging" {
+                    format!(
+                        "battery-level-{}-charging-symbolic",
+                        (percent / 10 * 10).min(90)
+                    )
+                } else {
+                    format!("battery-level-{}-symbolic", percent / 10 * 10)
+                };
+                assert_eq!(state.icon_name(), expected);
+                assert!(state.tooltip().contains(&format!("{percent}%")));
+                assert!(state.tooltip().contains(status));
+            }
+        }
+        assert_eq!(BatteryState::NotPresent.icon_name(), "ac-adapter-symbolic");
+        assert_eq!(
+            BatteryState::NotPresent.tooltip(),
+            "External power · No battery"
+        );
+    }
 
     #[test]
     fn volume_icons_follow_level_and_mute_overrides_level() {

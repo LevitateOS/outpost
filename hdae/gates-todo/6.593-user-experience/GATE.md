@@ -1242,3 +1242,20 @@ all-target Clippy, formatting and diff checks pass.
 Tick uses the installed freedesktop audio-volume-change.oga via display-independent
 pw-play; RPM requires player and sound-theme. Audible hardware playback and owner
 visual review remain pending. No deployment, push or gate closure.
+
+### Live battery rail status
+Owner requests a live battery status icon analogous to volume. Reuse the existing
+Linux power-supply reader and native GTK button. Charge uses ten-percent symbolic
+levels, charging adds a bolt, Full uses charged indication, no battery uses an
+external-power icon, and read failure uses an unavailable icon. Tooltip includes
+percentage and power status. Refresh on map/hover and every ten seconds while
+mapped; weak ownership stops the timer after button destruction. No new service,
+notifications, sounds or policy changes. Validate all charge levels/state mappings
+and native icon updates through temporary sysfs fixtures, then signed commit.
+No deployment or gate closure.
+Evidence: Shell 58 regular tests pass, including all 0–100% charge/status
+combinations. Native GTK sysfs-fixture test passes (0.19s): discharging, charging,
+full, removal and unavailable data update the actual icon/tooltip. Strict
+all-target Shell Clippy, formatting and diff checks pass. Standard charge and
+fallback icon files verified installed. Physical battery transitions remain for
+owner review after requested deployment; running VM/host unchanged.
