@@ -1,3 +1,14 @@
+# GTK4 checkpoint 1 — deployed to local VM
+
+Owner requested deployment. b02e877 compositor and Shell release binaries are
+installed with matching build/installed checksums. Login manager restarted;
+new greeter compositor started and service is active with zero restarts.
+Rollback: /var/tmp/outpost-before-gtk4.cbx6QZ. Development binary deployment;
+RPM metadata unchanged. Owner can sign in and review footer and Power controls.
+Full-session input/zoom/recovery and visual acceptance remain pending. Stop at
+checkpoint 1; no groups 2–3, push, merge or gate closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # GTK4 control consolidation — checkpoint 1 verification
 
 Owner approved the checkpoint plan. Overview footer and Power now use GTK4

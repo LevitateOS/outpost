@@ -770,3 +770,14 @@ Formatting, diff checks, shell syntax and Python compile pass (Python cache plac
 in /tmp after macOS denied its default cache path). Private Weston instances were
 stopped. Group 1 source is ready for review; integration/visual acceptance remains
 pending as listed above. Signed commit: Migrate Overview footer and Power to GTK4.
+
+
+### GTK4 checkpoint 1 local VM deployment
+Owner explicitly requested deployment. Built release compositor and Shell from
+b02e877 sources in /tmp/outpost-matte-review; source and artifact checksums match.
+Installed via staged files and atomic rename, retained previous executable inodes
+at /var/tmp/outpost-before-gtk4.cbx6QZ, and restarted outpost-login-manager.service.
+New greeter compositor PID 569631 started; service active, NRestarts=0. Development
+binary deployment only; RPM metadata unchanged. Build log:
+/tmp/outpost-gtk-deploy-build.log. Owner login and visual/interaction review pending.
+No migration beyond checkpoint 1, push, merge or gate closure.
