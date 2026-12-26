@@ -1,3 +1,13 @@
+# Overview footer feedback — ready for review
+
+Gate 6.593, improve/user-experience. Owner confirmed Overview footer changes:
+removed nonfunctional Search and centered the three remaining buttons; added
+recessed hover styling and explicit hover redraw for hardware cursor movement.
+Three Rocky footer tests and strict all-target Clippy pass; formatting/diff checks
+pass. Rendered compact preview inspected. Not deployed; next is owner review
+and coordinated deployment. Active skill .agents/skills/hdae-development/SKILL.md;
+reload after context shifts. No push/merge/gate closure.
+
 # Rail width adjustment — ready
 
 Gate 6.593, improve/user-experience. Rail is 62 logical pixels (was 72);

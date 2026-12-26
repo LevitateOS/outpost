@@ -563,3 +563,20 @@ remain pending; installed VM unchanged.
 Owner requested 10 fewer logical pixels before redeployment. Shared rail width
 changed from 72 to 62; icon sizes, control targets and internal spacing unchanged.
 32 Tokens tests and six Linux compositor rail/layout regressions pass. Not deployed.
+
+### Overview footer hover and Search removal
+Owner confirmed the summary page means Overview. Removed its nonfunctional
+Search button, icon and hit target; centered New Workspace, Settings and Power.
+Hover now draws a dark inset with an upper shadow and lower lip. Pointer entry,
+exit and movement between footer targets explicitly invalidate output so hardware
+cursor movement updates feedback without requiring unrelated scene damage.
+The same shared footer geometry serves rendering and hit testing.
+
+Verification: three Rocky release footer tests pass, including all action hit
+targets, removed Search area, no screen-wide scrim and per-button recessed pixels
+with unchanged pixels outside the target. Strict all-target Clippy, formatting
+and diff checks pass. Inspected the 640x480 rendered preview; three controls fit
+and the hovered Settings button is visibly inset. Preview retained in the test
+VM at /home/outpost/footer-review/overview-footer-640.png; test and Clippy logs at
+/home/outpost/footer-tests.log and /home/outpost/footer-clippy.log.
+Not deployed; owner visual/hardware-pointer review remains pending. No push/merge.

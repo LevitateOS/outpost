@@ -2607,7 +2607,6 @@ enum OverviewMenuAction {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum OverviewFooterAction {
-    Search,
     NewWorkspace,
     Settings,
     Power,
@@ -4141,6 +4140,7 @@ struct State {
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
     overview_power_open: bool,
     overview_interaction: OverviewInteraction,
+    overview_footer_hovered: Option<OverviewFooterAction>,
     workspace_creation: Option<WorkspaceCreationState>,
     workspace_title_edit: Option<WorkspaceTitleEdit>,
     interactive_action: Option<InteractiveAction>,
@@ -8156,6 +8156,20 @@ impl State {
     }
 
     fn update_overview_hover(&mut self) {
+        let footer_hovered = (self.view_mode == ViewMode::Overview
+            && !self.native_settings_visible()
+            && !self.overview_power_open
+            && self.workspace_creation.is_none()
+            && self.workspace_close_confirmation.is_none()
+            && self.overview_context_menu.is_none()
+            && self.workspace_title_edit.is_none())
+        .then(|| overview_footer_action_at(self.output.size, self.pointer_location))
+        .flatten();
+        if self.overview_footer_hovered != footer_hovered {
+            self.overview_footer_hovered = footer_hovered;
+            self.output_dirty = true;
+            self.full_output_damage = true;
+        }
         if let Some(edit) = self.workspace_title_edit.as_mut() {
             if edit.dragging
                 && let Some((viewport, _)) =
@@ -9717,7 +9731,6 @@ impl State {
                                     self.full_output_damage = true;
                                     return;
                                 }
-                                OverviewFooterAction::Search => {}
                             }
                         }
                         let target = self.view_target().map(|target| target.0);
@@ -10803,25 +10816,21 @@ fn overview_footer_action_at(
         .find_map(|(action, rect)| rect.contains(point).then_some(action))
 }
 
-fn overview_footer_actions(size: Size<i32, Physical>) -> [(OverviewFooterAction, CoreRect); 4] {
-    let center = size.w / 2;
+fn overview_footer_actions(size: Size<i32, Physical>) -> [(OverviewFooterAction, CoreRect); 3] {
+    let left = size.w / 2 - 249;
     let top = size.h - 76;
     [
         (
-            OverviewFooterAction::Search,
-            CoreRect::new(center - 318, top, 126, 48),
-        ),
-        (
             OverviewFooterAction::NewWorkspace,
-            CoreRect::new(center - 180, top, 210, 48),
+            CoreRect::new(left, top, 210, 48),
         ),
         (
             OverviewFooterAction::Settings,
-            CoreRect::new(center + 42, top, 150, 48),
+            CoreRect::new(left + 222, top, 150, 48),
         ),
         (
             OverviewFooterAction::Power,
-            CoreRect::new(center + 204, top, 114, 48),
+            CoreRect::new(left + 384, top, 114, 48),
         ),
     ]
 }
@@ -12310,6 +12319,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         workspace_close_confirmation: None,
         overview_power_open: false,
         overview_interaction: OverviewInteraction::default(),
+        overview_footer_hovered: None,
         workspace_creation: None,
         workspace_title_edit: None,
         interactive_action: None,
@@ -16743,7 +16753,7 @@ fn draw_overview_actions(
     let baseline = f64::from(size.h) - 43.0;
     let actions = overview_footer_actions(size);
     let left = (actions[0].1.x - 10).max(4);
-    let right = (actions[3].1.right() + 10).min(size.w - 4);
+    let right = (actions[2].1.right() + 10).min(size.w - 4);
     let surface = CoreRect::new(left, actions[0].1.y - 7, right - left, 62);
     // One quiet matte surface behind the same shared action hit targets.
     for spread in (1..=6).rev() {
@@ -16780,18 +16790,27 @@ fn draw_overview_actions(
     context.stroke()?;
     if let Some((_, frame)) = actions.iter().find(|(action, _)| Some(*action) == hovered) {
         rounded_rectangle(context, *frame, 8.0);
-        context.set_source_rgba(0.94, 0.86, 0.73, 0.09);
-        context.fill()?;
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.32);
+        context.fill_preserve()?;
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.55);
+        context.set_line_width(1.0);
+        context.stroke()?;
+        // Dark upper edge and light lower lip make the hovered control inset.
+        context.move_to(f64::from(frame.x + 8), f64::from(frame.y + 1));
+        context.line_to(f64::from(frame.right() - 8), f64::from(frame.y + 1));
+        context.set_source_rgba(0.0, 0.0, 0.0, 0.35);
+        context.stroke()?;
+        context.move_to(f64::from(frame.x + 8), f64::from(frame.bottom() - 1));
+        context.line_to(f64::from(frame.right() - 8), f64::from(frame.bottom() - 1));
+        context.set_source_rgba(0.94, 0.86, 0.73, 0.24);
+        context.stroke()?;
     }
     context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
     context.set_font_size(18.0);
     context.set_source_rgb(0.882, 0.847, 0.808);
-    let search = actions[0].1;
-    let new_workspace = actions[1].1;
-    let settings = actions[2].1;
-    let power = actions[3].1;
-    context.move_to(f64::from(search.x + 53), baseline);
-    context.show_text("Search")?;
+    let new_workspace = actions[0].1;
+    let settings = actions[1].1;
+    let power = actions[2].1;
     context.move_to(f64::from(new_workspace.x + 60), baseline);
     context.show_text("New Workspace")?;
     context.move_to(f64::from(settings.x + 65), baseline);
@@ -16800,11 +16819,7 @@ fn draw_overview_actions(
     context.show_text("Power")?;
     context.set_line_width(1.0);
     context.set_source_rgba(0.88, 0.85, 0.81, 0.35);
-    for x in [
-        search.right() + 9,
-        new_workspace.right() + 9,
-        settings.right() + 9,
-    ] {
+    for x in [new_workspace.right() + 9, settings.right() + 9] {
         let x = f64::from(x);
         context.move_to(x, baseline - 23.0);
         context.line_to(x, baseline + 7.0);
@@ -16812,17 +16827,6 @@ fn draw_overview_actions(
     context.stroke()?;
     context.set_source_rgb(0.882, 0.847, 0.808);
     context.set_line_width(2.0);
-    context.arc(
-        f64::from(search.x + 31),
-        baseline - 6.0,
-        8.0,
-        0.0,
-        std::f64::consts::TAU,
-    );
-    context.stroke()?;
-    context.move_to(f64::from(search.x + 37), baseline);
-    context.line_to(f64::from(search.x + 43), baseline + 6.0);
-    context.stroke()?;
     let new_workspace_icon_x = f64::from(new_workspace.x + 33);
     context.move_to(new_workspace_icon_x, baseline - 13.0);
     context.line_to(new_workspace_icon_x, baseline + 5.0);
@@ -18112,33 +18116,64 @@ mod tests {
     }
 
     #[test]
+    fn overview_footer_hover_is_inset_and_limited_to_the_target() {
+        let size = Size::<i32, Physical>::from((1280, 800));
+        let render = |hovered| {
+            let mut image = cairo::ImageSurface::create(cairo::Format::ARgb32, 1280, 800).unwrap();
+            let context = cairo::Context::new(&image).unwrap();
+            draw_overview_actions(&context, size, hovered, workspace_tint("ember-reach")).unwrap();
+            drop(context);
+            image.flush();
+            image.data().unwrap().to_vec()
+        };
+        let idle = render(None);
+        for (action, rect) in overview_footer_actions(size) {
+            let hovered = render(Some(action));
+            let offset = ((rect.y + 5) * 1280 + rect.x + rect.width / 2) as usize * 4;
+            let brightness = |pixels: &[u8]| {
+                pixels[offset..offset + 3]
+                    .iter()
+                    .map(|v| u32::from(*v))
+                    .sum::<u32>()
+            };
+            assert!(
+                brightness(&hovered) < brightness(&idle),
+                "hover should look recessed"
+            );
+            for y in 0..800 {
+                for x in 0..1280 {
+                    if !CoreRect::new(rect.x - 1, rect.y - 1, rect.width + 2, rect.height + 2)
+                        .contains(CorePoint::new(f64::from(x), f64::from(y)))
+                    {
+                        let offset = (y * 1280 + x) as usize * 4;
+                        assert_eq!(&hovered[offset..offset + 4], &idle[offset..offset + 4]);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn overview_footer_owns_workspace_creation_settings_and_power() {
         let size = Size::<i32, Physical>::from((1280, 800));
         assert_eq!(
             overview_footer_actions(size),
             [
                 (
-                    OverviewFooterAction::Search,
-                    CoreRect::new(322, 724, 126, 48),
-                ),
-                (
                     OverviewFooterAction::NewWorkspace,
-                    CoreRect::new(460, 724, 210, 48),
+                    CoreRect::new(391, 724, 210, 48),
                 ),
                 (
                     OverviewFooterAction::Settings,
-                    CoreRect::new(682, 724, 150, 48),
+                    CoreRect::new(613, 724, 150, 48),
                 ),
                 (
                     OverviewFooterAction::Power,
-                    CoreRect::new(844, 724, 114, 48),
+                    CoreRect::new(775, 724, 114, 48),
                 ),
             ]
         );
-        assert_eq!(
-            overview_footer_action_at(size, (430.0, 750.0).into()),
-            Some(OverviewFooterAction::Search)
-        );
+        assert_eq!(overview_footer_action_at(size, (330.0, 750.0).into()), None);
         assert_eq!(
             overview_footer_action(size, (560.0, 750.0).into(), 0x110),
             Some(OverviewFooterAction::NewWorkspace)
