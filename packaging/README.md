@@ -42,11 +42,12 @@ Prepare the SRPM on Linux with packaged `cargo`, `rust`, `rpm-build`, `git`,
 
 ```
 make srpm
-sudo mock -r rocky-10-aarch64 --rebuild /absolute/path/to/outpost-VERSION-RELEASE.src.rpm
+sudo mock -r rocky+epel-10-aarch64 --rebuild /absolute/path/to/outpost-VERSION-RELEASE.src.rpm
 ```
 
-Use `rocky-10-x86_64` on an x86_64 builder. The stock Rocky 10 mock configuration
-enables BaseOS, AppStream and CRB. Mock resolves the spec's `BuildRequires`
+Use `rocky+epel-10-x86_64` on an x86_64 builder. The stock Rocky+EPEL 10 mock
+configuration enables BaseOS, AppStream, CRB and EPEL. CRB supplies
+`libinput-devel`; EPEL supplies `libseat-devel`. Mock resolves the spec's `BuildRequires`
 inside its clean buildroot; no desktop development packages, Rustup installation,
 or Cargo cache from the host are inputs. Keep build networking disabled (mock's
 default). Cargo uses a fresh local home, the bundled vendor tree, and `--frozen`.

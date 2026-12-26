@@ -1025,3 +1025,43 @@ shrink with Settings open passes (2.88s). Selector capture inspected for layout;
 isolated capture has no opaque themed backdrop. Fractional output scaling is not
 newly verified. Coherent signed implementation commit; no deployment, push,
 merge or gate closure. Next: owner review or requested VM deployment.
+
+
+### Self-contained RPM rebuild and RTX deployment
+Owner required a mock-buildable SRPM after the RTX host lacked libinput-devel
+in its configured repositories. Packaging maintenance commit d0e695f explicitly
+adds direct GLib resource-compiler, Cairo, SELinux and shell-tool build inputs;
+isolates Cargo home/offline compilation; preserves commit Release in the
+embedded spec; adds make srpm without desktop compilation. Runtime source
+includes the approved bd45706 rail presets. Packaging staging/scriptlet checks
+pass locally.
+
+Clean mock 6.9 rebuild on AArch64 passed in 5m47s using the unmodified
+rocky+epel-10-aarch64 configuration, with only _smp_build_ncpus=8 supplied.
+All ten locked Cargo manifests compiled with --frozen; %check passed. Build
+network namespace differed from the host, with an empty build-local Cargo home.
+Rust/Cargo 1.97.1 and all native dependencies came from repositories. Plain
+rocky-10-aarch64 correctly failed to resolve libseat-devel: EPEL is required;
+CRB supplies libinput-devel. README records the corrected command. A transient
+systemd attempt to launch mock was denied at EXEC; ordinary sudo mock worked
+without changing SELinux or its policy.
+
+Generated artifacts retain 0.1.gitd0e695f70337.el10 without a release macro.
+Source/payload/architecture/setuid-mode verifier passed. Mock artifacts and logs
+are retained at /home/gmk/outpost-enablement/outpost-mock-epel-d0e695f on RTX;
+local RPMs are in the repository root (ignored), and logs are under
+.cache/outpost-rpm/mock-d0e695f/.
+Binary SHA256: 256ea264fcab4ed4d67500b978fe40538e6cd4738d355134626590ffc6bc6778
+Mock SRPM SHA256: c5acb0fbe9f3853f996070c3b53fac1498e38885790b823a8b7e677ca958cd0f
+Local and remote checksums match. Original source-only SRPM SHA256 was
+7ec55e0142a643884df3e9ba02e573e5090677849363ed99f487ff43e9a48e14;
+mock repacked it without changing its version/release.
+
+DNF upgraded only Outpost. After notifying the owner, restarted OLM; observed
+active/running, PID 25397, NRestarts=0. rpm -V outpost passed with no output.
+Kernel remains 7.3.9-1.2.spark1.el10_clk.aarch64+clk7.3 and SELinux Enforcing.
+Prior b710b7574c12 RPM remains in outpost-resume-rpms for rollback. SSH then
+stopped responding during the final running-executable check; asked owner to
+wake the laptop and confirm the login screen. That final process check and
+physical login/rail review remain pending. No kernel/sleep configuration edits,
+Git push, merge or gate closure.

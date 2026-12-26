@@ -1,13 +1,16 @@
-# Self-contained RPM rebuild and RTX deployment — in progress
+# Mock rebuild passed; RTX package installed
 
-Owner requires mock-buildable SRPMs with declared repository dependencies.
-Bounded packaging maintenance on improve/user-experience: declare direct GLib,
-Cairo and SELinux build inputs, isolate Cargo home/offline builds, preserve
-commit Release in generated specs, and add make srpm. RPM staging/scriptlet
-checks pass. Next: clean Rocky 10 AArch64 mock rebuild and artifact verification,
-then owner-requested RTX deployment with login-manager restart notice. No kernel
-or sleep changes. Existing bd45706 development-VM build is still packaging.
-Gate 6.593 remains open; no push/merge/closure.
+Packaging commit d0e695f on improve/user-experience includes bd45706 rail presets.
+Clean rocky+epel-10-aarch64 mock rebuild passed (5m47s), all ten manifests and
+%check; artifact verification and local/remote checksums passed. README documents
+CRB plus EPEL and the source-only make srpm path. Build tools are repository RPMs;
+Cargo uses bundled sources and a fresh offline home. RPMs and logs retained locally.
+DNF upgraded only Outpost; notified owner and restarted OLM, observed active/running
+with zero restarts. rpm -V passed; CIQ 7.3 and SELinux Enforcing unchanged.
+SSH subsequently timed out during the final process-hash check. Owner asked to
+wake the laptop and confirm login screen. Next: finish that check when reachable;
+physical login/rail acceptance remains pending. Gate 6.593 has detailed evidence
+and remains open. No push/merge/closure.
 Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 
 # Three rail size presets — tested, not deployed
