@@ -4,6 +4,7 @@ mod cosmic;
 mod desktop_gpu;
 mod hardware_cursor;
 mod hardware_keys;
+mod touch;
 use desktop_gpu::{DesktopBackend, DesktopGpu};
 use outpost_platform::shortcuts::{
     Action as ShortcutAction, Binding as ShortcutBinding, Shortcuts,
@@ -3860,6 +3861,7 @@ struct State {
     next_clipboard_capture_id: u64,
     seat_state: SeatState<Self>,
     seat: Seat<Self>,
+    touch: touch::Contacts,
     pointer_location: Point<f64, Logical>,
     cursor_image: CursorImageStatus,
     dnd_icon: Option<WlSurface>,
@@ -4039,6 +4041,7 @@ impl State {
         if self.greeter_mode || self.session_lock.is_some() {
             return Ok(());
         }
+        self.cancel_touch();
         self.screensaver.lock();
         self.output_dirty = true;
         self.full_output_damage = true;
@@ -4073,6 +4076,7 @@ impl State {
         };
         if status.success() {
             let previous_view = lock.previous_view;
+            self.cancel_touch();
             self.session_lock = None;
             self.lock_client = None;
             self.workspace_models[0].set_modal(None);
@@ -4119,6 +4123,7 @@ impl State {
         match self.screensaver.advance(now, settings) {
             screensaver::Advance::None => {}
             screensaver::Advance::Started => {
+                self.cancel_touch();
                 self.active_screensaver = self.choose_screensaver();
                 self.output_dirty = true;
                 self.full_output_damage = true;
@@ -5159,6 +5164,7 @@ impl State {
     }
 
     fn apply_zoom(&mut self, zoom_percent: u16) -> Result<(), String> {
+        self.cancel_touch();
         if !ZOOM_STEPS.contains(&zoom_percent) {
             return Err("The requested desktop zoom is not available.".to_owned());
         }
@@ -5331,6 +5337,10 @@ impl State {
     }
 
     fn notification_at_pointer(&self) -> Option<(usize, CoreRect)> {
+        self.notification_at(self.pointer_location)
+    }
+
+    fn notification_at(&self, location: Point<f64, Logical>) -> Option<(usize, CoreRect)> {
         notification_toast_rects(
             self.output.size,
             self.preferences.notification_location,
@@ -5338,12 +5348,7 @@ impl State {
         )
         .into_iter()
         .enumerate()
-        .find(|(_, frame)| {
-            frame.contains(CorePoint::new(
-                self.pointer_location.x,
-                self.pointer_location.y,
-            ))
-        })
+        .find(|(_, frame)| frame.contains(CorePoint::new(location.x, location.y)))
     }
 
     fn refresh_notification_toasts(
@@ -5618,6 +5623,7 @@ impl State {
     }
 
     fn remove_popup_surface(&mut self, surface: &WlSurface) {
+        self.cancel_touch_surface(surface);
         let Some(index) = self
             .popups
             .iter()
@@ -5666,6 +5672,7 @@ impl State {
     }
 
     fn remove_toplevel_surface(&mut self, surface: &WlSurface) {
+        self.cancel_touch_surface(surface);
         let Some(index) = self
             .surfaces
             .iter()
@@ -5840,12 +5847,16 @@ impl State {
     }
 
     fn view_target(&self) -> Option<ViewTarget> {
+        self.view_target_at(self.pointer_location)
+    }
+
+    fn view_target_at(&self, location: Point<f64, Logical>) -> Option<ViewTarget> {
         let (workspace_index, workspace_point) = view_hit(
             &self.workspace_models,
             &self.workspace_active,
             self.output.size,
             self.view_mode,
-            self.pointer_location,
+            location,
         )?;
         let model = self.workspace_models.get(workspace_index)?;
         let target = model
@@ -7921,6 +7932,7 @@ impl State {
 
     fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
         if self.view_mode != view_mode {
+            self.cancel_touch();
             let now = Instant::now();
             let from = self
                 .view_transition
@@ -8140,6 +8152,7 @@ impl State {
     }
 
     fn apply_workspace_rail(&mut self, index: usize, rail: (RailEdge, i32)) {
+        self.cancel_touch();
         self.preferences.workspace_rails[index] = rail;
         self.workspace_models[index].set_rail(rail.0, rail.1);
         self.persist_preferences();
@@ -8414,6 +8427,12 @@ impl State {
     }
 
     fn begin_move(&mut self, surface: &ToplevelSurface, serial: Serial) {
+        if !self.begin_touch_interaction(surface, serial, None) {
+            self.begin_pointer_move(surface, serial);
+        }
+    }
+
+    fn begin_pointer_move(&mut self, surface: &ToplevelSurface, serial: Serial) {
         if self.pressed_serial != Some(serial) {
             return;
         }
@@ -8463,6 +8482,17 @@ impl State {
     }
 
     fn begin_resize(
+        &mut self,
+        surface: &ToplevelSurface,
+        serial: Serial,
+        edges: xdg_toplevel::ResizeEdge,
+    ) {
+        if !self.begin_touch_interaction(surface, serial, Some(edges)) {
+            self.begin_pointer_resize(surface, serial, edges);
+        }
+    }
+
+    fn begin_pointer_resize(
         &mut self,
         surface: &ToplevelSurface,
         serial: Serial,
@@ -8831,10 +8861,10 @@ impl State {
         }
     }
 
-    fn process_input(&mut self, event: InputEvent<LibinputInputBackend>) {
+    fn input_deliverable(&mut self, event: &InputEvent<LibinputInputBackend>) -> bool {
         let waking_display = self.idle_runtime.display_asleep;
         if !matches!(
-            &event,
+            event,
             InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
         ) {
             if self.idle_runtime.sleep_fade.is_some() {
@@ -8842,7 +8872,7 @@ impl State {
                 self.full_output_damage = true;
             }
             self.idle_runtime.activity(Instant::now());
-            match &event {
+            match event {
                 InputEvent::Keyboard { event } => self.idle_runtime.held(
                     0,
                     u32::from(event.key_code()),
@@ -8853,33 +8883,22 @@ impl State {
                     event.button_code(),
                     event.state() == ButtonState::Pressed,
                 ),
-                InputEvent::TouchDown { event } => {
-                    self.idle_runtime
-                        .held(2, i32::from(event.slot()) as u32, true)
-                }
-                InputEvent::TouchUp { event } => {
-                    self.idle_runtime
-                        .held(2, i32::from(event.slot()) as u32, false)
-                }
-                InputEvent::TouchCancel { .. } => {
-                    self.idle_runtime.held.retain(|(kind, _)| *kind != 2)
-                }
                 _ => {}
             }
             if self.idle_runtime.display_asleep
                 && let Err(error) = self.set_display_sleep(false)
             {
                 tracing::warn!(%error, "display wake failed");
-                return;
+                return false;
             }
         }
         if !matches!(
-            &event,
+            event,
             InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
         ) {
             let now = Instant::now();
             let settings = self.effective_screensaver_settings();
-            let button_state = match &event {
+            let button_state = match event {
                 InputEvent::PointerButton { event } => Some(event.state()),
                 _ => None,
             };
@@ -8888,7 +8907,7 @@ impl State {
                 .as_mut()
                 .is_some_and(|preview| preview.dismisses_on_input(button_state));
             if self.screensaver_preview.is_some() && !dismiss_preview {
-                return;
+                return false;
             }
             if dismiss_preview {
                 self.screensaver_preview = None;
@@ -8896,7 +8915,7 @@ impl State {
                 self.output_dirty = true;
                 self.full_output_damage = true;
                 tracing::info!("screensaver preview dismissed by consumed input");
-                return;
+                return false;
             }
             match self.screensaver.input(now, settings) {
                 screensaver::InputDisposition::Deliver => {}
@@ -8905,7 +8924,7 @@ impl State {
                     self.output_dirty = true;
                     self.full_output_damage = true;
                     tracing::info!("screensaver dismissed by consumed wake input");
-                    return;
+                    return false;
                 }
                 screensaver::InputDisposition::ConsumeAndLock => {
                     self.held_hardware_keys = hardware_keys::HeldKeys::default();
@@ -8914,11 +8933,20 @@ impl State {
                     if let Err(error) = self.lock_session() {
                         tracing::error!(%error, "wake at lock boundary failed closed");
                     }
-                    return;
+                    return false;
                 }
             }
         }
-        if waking_display {
+        !waking_display
+    }
+
+    fn process_input(&mut self, event: InputEvent<LibinputInputBackend>) {
+        let deliver = self.input_deliverable(&event);
+        if self.process_touch_input(&event, deliver) {
+            return;
+        }
+        if !deliver {
+            self.cancel_touch();
             return;
         }
         match event {
@@ -8930,7 +8958,14 @@ impl State {
                 self.input_devices.push(device);
             }
             InputEvent::DeviceRemoved { device } => {
+                self.cancel_touch();
+                self.touch
+                    .entries
+                    .retain(|(name, _), _| name != device.sysname());
                 self.idle_runtime.held.clear();
+                for contact in self.touch.entries.values() {
+                    self.idle_runtime.held(2, contact.id, true);
+                }
                 self.held_hardware_keys = hardware_keys::HeldKeys::default();
                 let sysname = device.sysname().to_owned();
                 self.input_devices
@@ -9049,7 +9084,9 @@ impl State {
                     self.update_overview_hover();
                 }
                 self.damage_cursor_motion(previous);
-                self.update_interactive_action();
+                if !self.touch.dragging() {
+                    self.update_interactive_action();
+                }
                 self.update_cursor_shape();
                 if self.view_transition.is_some() {
                     return;
@@ -9065,7 +9102,9 @@ impl State {
                 }
                 self.update_overview_hover();
                 self.damage_cursor_motion(previous);
-                self.update_interactive_action();
+                if !self.touch.dragging() {
+                    self.update_interactive_action();
+                }
                 self.update_cursor_shape();
                 if self.view_transition.is_some() {
                     return;
@@ -9134,305 +9173,295 @@ impl State {
                 }
             }
             InputEvent::PointerButton { event } => {
-                if transition_blocks_pointer_button(
-                    self.view_transition.is_some(),
-                    self.view_mode,
-                    self.overview_click_intercepted,
-                    event.state(),
-                ) {
-                    // The press that selects a Workspace in Overview starts the
-                    // transition before its matching release arrives. Consume
-                    // that release here, but also clear the interception latch;
-                    // otherwise the first real Workspace click is discarded.
-                    if release_finishes_intercepted_transition(event.state()) {
-                        self.overview_click_intercepted = false;
-                        self.notification_click_intercepted = false;
-                        self.compositor_resize_intercepted = false;
-                        self.pressed_serial = None;
-                    }
-                    return;
+                if self.touch.dragging() {
+                    self.cancel_touch();
                 }
-                if self.native_modal_visible()
-                    || self.native_pointer_target().is_some()
-                    || !self.native_shell.pointer_buttons.is_empty()
-                {
-                    if event.state() == ButtonState::Pressed {
-                        self.native_shell
-                            .pointer_buttons
-                            .insert(event.button_code());
-                        self.focus_native_shell();
-                    } else {
-                        self.native_shell
-                            .pointer_buttons
-                            .remove(&event.button_code());
-                    }
-                    if self.overview_click_intercepted {
-                        if event.state() == ButtonState::Released {
-                            self.overview_click_intercepted = false;
-                        }
-                        return;
-                    }
-                    self.send_pointer_motion(event.time_msec());
-                    if let Some(pointer) = self.seat.get_pointer() {
-                        pointer.button(
-                            self,
-                            &smithay::input::pointer::ButtonEvent {
-                                serial: SERIAL_COUNTER.next_serial(),
-                                time: event.time_msec(),
-                                button: event.button_code(),
-                                state: event.state(),
-                            },
-                        );
-                        pointer.frame(self);
-                    }
-                    return;
-                }
-                if event.button_code() == 0x110 && self.workspace_title_edit.is_some() {
-                    let edit = self.workspace_title_edit.as_mut().unwrap();
-                    if event.state() == ButtonState::Released {
-                        edit.dragging = false;
-                        self.overview_click_intercepted = false;
-                        return;
-                    }
-                    let rect = overview_layout(self.output.size, &self.workspace_active)
-                        .into_iter()
-                        .find(|(_, index)| *index == edit.workspace)
-                        .map(|(viewport, _)| overview_title_editor_rect(viewport));
-                    if let Some(rect) = rect
-                        && rect.contains(CorePoint::new(
-                            self.pointer_location.x,
-                            self.pointer_location.y,
-                        ))
-                    {
-                        let caret = title_position_at(
-                            &edit.input,
-                            edit.caret,
-                            rect.width,
-                            self.pointer_location.x - f64::from(rect.x),
-                        );
-                        edit.move_to(caret, false);
-                        edit.dragging = true;
-                        self.output_dirty = true;
-                        self.full_output_damage = true;
-                        return;
-                    }
-                    self.finish_workspace_title_edit(true);
-                }
-                let serial = SERIAL_COUNTER.next_serial();
-                match event.state() {
-                    ButtonState::Pressed => {
-                        if self.notification_at_pointer().is_some() {
-                            self.notification_click_intercepted = true;
-                            self.activate_notification_at_pointer(event.button_code());
-                            return;
-                        }
-                        let target = self.view_target().map(|target| target.0);
-                        let target_is_overlay_popup = target.as_ref().is_some_and(|target| {
-                            self.popups.iter().any(|popup| {
-                                popup.role == PopupRole::Overlay && popup.surface == *target
-                            })
-                        });
-                        if should_dismiss_overlay_popups(
-                            self.direct_surface_role(target.as_ref()),
-                            target_is_overlay_popup,
-                        ) {
-                            self.dismiss_overlay_popups_outside_target(target.as_ref());
-                        }
-                        if let Some(confirmation) = self.workspace_close_confirmation {
-                            self.overview_click_intercepted = true;
-                            match workspace_close_confirmation_action(
-                                self.output.size,
-                                self.pointer_location,
-                                event.button_code(),
-                            ) {
-                                Some(WorkspaceCloseAction::Cancel) => {
-                                    self.workspace_close_confirmation = None;
-                                    self.update_overview_hover();
-                                    self.output_dirty = true;
-                                    self.full_output_damage = true;
-                                }
-                                Some(WorkspaceCloseAction::Confirm) => {
-                                    self.close_workspace(confirmation.workspace);
-                                }
-                                None => {}
-                            }
-                            return;
-                        }
-                        if self.view_mode == ViewMode::Overview
-                            && let Some(workspace) = overview_close_hit(
-                                self.output.size,
-                                &self.workspace_active,
-                                self.pointer_location,
-                                event.button_code(),
-                            )
-                        {
-                            self.overview_click_intercepted = true;
-                            self.request_close_workspace(workspace);
-                            return;
-                        }
-                        if self.view_mode == ViewMode::Overview
-                            && let Some(workspace) = overview_title_hit(
-                                &self.workspace_models,
-                                &self.workspace_active,
-                                self.output.size,
-                                self.pointer_location,
-                                event.button_code(),
-                            )
-                        {
-                            self.overview_click_intercepted = true;
-                            self.set_overview_hovered(Some(workspace));
-                            self.begin_workspace_title_edit(workspace);
-                            return;
-                        }
-                        if self.view_mode == ViewMode::Overview && event.button_code() == 0x111 {
-                            self.overview_click_intercepted = true;
-                            self.overview_context_menu = overview_context_target(
-                                &self.workspace_models,
-                                &self.workspace_active,
-                                self.output.size,
-                                self.view_mode,
-                                self.pointer_location,
-                                event.button_code(),
-                            )
-                            .map(|workspace| OverviewContextMenu {
-                                workspace,
-                                origin: CorePoint::new(
-                                    self.pointer_location.x,
-                                    self.pointer_location.y,
-                                ),
-                            });
-                            self.output_dirty = true;
-                            self.full_output_damage = true;
-                            self.send_pointer_motion(event.time_msec());
-                            return;
-                        }
-                        if let Some(menu) = self.overview_context_menu {
-                            self.overview_click_intercepted = true;
-                            let action = overview_menu_action(
-                                self.output.size,
-                                menu,
-                                self.pointer_location,
-                                event.button_code(),
-                            );
-                            self.overview_context_menu = None;
-                            self.output_dirty = true;
-                            self.full_output_damage = true;
-                            match action {
-                                Some(OverviewMenuAction::Open) => {
-                                    self.set_view_mode(
-                                        ViewMode::Workspace(menu.workspace),
-                                        Instant::now(),
-                                    );
-                                }
-                                Some(OverviewMenuAction::Tiled) => {
-                                    self.workspace_models[menu.workspace]
-                                        .set_layout_mode(LayoutMode::Tiled);
-                                    self.configure_workspace(menu.workspace);
-                                    self.damage_workspace(menu.workspace, true);
-                                }
-                                Some(OverviewMenuAction::Floating) => {
-                                    self.workspace_models[menu.workspace]
-                                        .set_layout_mode(LayoutMode::Floating);
-                                    self.configure_workspace(menu.workspace);
-                                    self.damage_workspace(menu.workspace, true);
-                                }
-                                None => {}
-                            }
-                            return;
-                        }
-                        if let Some(view) = overview_click_target(
-                            &self.workspace_models,
-                            &self.workspace_active,
-                            self.output.size,
-                            self.view_mode,
-                            self.pointer_location,
-                            event.button_code(),
-                        ) {
-                            self.overview_click_intercepted = true;
-                            self.set_view_mode(view, Instant::now());
-                            self.send_pointer_motion(event.time_msec());
-                            return;
-                        }
-                        self.pressed_serial = Some(serial);
-                        if let Some((surface, workspace_point, _, workspace, window)) =
-                            self.view_target()
-                        {
-                            if let Some(window) = window {
-                                let _ = self.workspace_models[workspace].click_window(window);
-                                self.damage_workspace(workspace, false);
-                            }
-                            if let Some(keyboard) = self.seat.get_keyboard() {
-                                keyboard.set_focus(self, Some(surface), serial);
-                            }
-                            if event.button_code() == 0x110
-                                && self.workspace_models[workspace].layout_mode()
-                                    == LayoutMode::Floating
-                                && let Some(window) = window
-                                && let Some(geometry) =
-                                    self.workspace_models[workspace].window_geometry(window)
-                                && let Some(edges) = floating_resize_edge(
-                                    geometry,
-                                    CorePoint::new(workspace_point.x, workspace_point.y),
-                                    FLOATING_RESIZE_MARGIN,
-                                )
-                            {
-                                self.interactive_action = Some(InteractiveAction::Resize {
-                                    workspace,
-                                    window,
-                                    start: CorePoint::new(workspace_point.x, workspace_point.y),
-                                    geometry,
-                                    edges,
-                                });
-                                self.compositor_resize_intercepted = true;
-                                return;
-                            }
-                        }
-                    }
-                    ButtonState::Released => {
-                        if self.notification_click_intercepted {
-                            self.notification_click_intercepted = false;
-                            return;
-                        }
-                        if self.overview_click_intercepted {
-                            self.overview_click_intercepted = false;
-                            return;
-                        }
-                        if self.compositor_resize_intercepted {
-                            self.update_interactive_action();
-                            self.interactive_action = None;
-                            self.clear_snap_preview();
-                            self.pressed_serial = None;
-                            self.compositor_resize_intercepted = false;
-                            self.update_cursor_shape();
-                            return;
-                        }
-                        self.update_interactive_action();
-                        self.finish_interactive_action();
-                        self.interactive_action = None;
-                        self.clear_snap_preview();
-                        self.pressed_serial = None;
-                        self.update_cursor_shape();
-                    }
-                }
-                // Pointer motion is suppressed while the Overview zoom is
-                // running. Re-evaluate the final Workspace target before
-                // delivering the button so a stationary pointer can click
-                // the rail on its first attempt.
-                self.send_pointer_motion(event.time_msec());
-                if let Some(pointer) = self.seat.get_pointer() {
-                    pointer.button(
-                        self,
-                        &smithay::input::pointer::ButtonEvent {
-                            button: event.button_code(),
-                            state: event.state(),
-                            serial,
-                            time: event.time_msec(),
-                        },
-                    );
-                    pointer.frame(self);
-                }
+                self.process_pointer_button(event.button_code(), event.state(), event.time_msec());
             }
             _ => {}
+        }
+    }
+
+    fn process_pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
+        if transition_blocks_pointer_button(
+            self.view_transition.is_some(),
+            self.view_mode,
+            self.overview_click_intercepted,
+            state,
+        ) {
+            // The press that selects a Workspace in Overview starts the
+            // transition before its matching release arrives. Consume
+            // that release here, but also clear the interception latch;
+            // otherwise the first real Workspace click is discarded.
+            if release_finishes_intercepted_transition(state) {
+                self.overview_click_intercepted = false;
+                self.notification_click_intercepted = false;
+                self.compositor_resize_intercepted = false;
+                self.pressed_serial = None;
+            }
+            return;
+        }
+        if self.native_modal_visible()
+            || self.native_pointer_target().is_some()
+            || !self.native_shell.pointer_buttons.is_empty()
+        {
+            if state == ButtonState::Pressed {
+                self.native_shell.pointer_buttons.insert(button);
+                self.focus_native_shell();
+            } else {
+                self.native_shell.pointer_buttons.remove(&button);
+            }
+            if self.overview_click_intercepted {
+                if state == ButtonState::Released {
+                    self.overview_click_intercepted = false;
+                }
+                return;
+            }
+            self.send_pointer_motion(time);
+            if let Some(pointer) = self.seat.get_pointer() {
+                pointer.button(
+                    self,
+                    &smithay::input::pointer::ButtonEvent {
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time,
+                        button,
+                        state,
+                    },
+                );
+                pointer.frame(self);
+            }
+            return;
+        }
+        if button == 0x110 && self.workspace_title_edit.is_some() {
+            let edit = self.workspace_title_edit.as_mut().unwrap();
+            if state == ButtonState::Released {
+                edit.dragging = false;
+                self.overview_click_intercepted = false;
+                return;
+            }
+            let rect = overview_layout(self.output.size, &self.workspace_active)
+                .into_iter()
+                .find(|(_, index)| *index == edit.workspace)
+                .map(|(viewport, _)| overview_title_editor_rect(viewport));
+            if let Some(rect) = rect
+                && rect.contains(CorePoint::new(
+                    self.pointer_location.x,
+                    self.pointer_location.y,
+                ))
+            {
+                let caret = title_position_at(
+                    &edit.input,
+                    edit.caret,
+                    rect.width,
+                    self.pointer_location.x - f64::from(rect.x),
+                );
+                edit.move_to(caret, false);
+                edit.dragging = true;
+                self.output_dirty = true;
+                self.full_output_damage = true;
+                return;
+            }
+            self.finish_workspace_title_edit(true);
+        }
+        let serial = SERIAL_COUNTER.next_serial();
+        match state {
+            ButtonState::Pressed => {
+                if self.notification_at_pointer().is_some() {
+                    self.notification_click_intercepted = true;
+                    self.activate_notification_at_pointer(button);
+                    return;
+                }
+                let target = self.view_target().map(|target| target.0);
+                let target_is_overlay_popup = target.as_ref().is_some_and(|target| {
+                    self.popups
+                        .iter()
+                        .any(|popup| popup.role == PopupRole::Overlay && popup.surface == *target)
+                });
+                if should_dismiss_overlay_popups(
+                    self.direct_surface_role(target.as_ref()),
+                    target_is_overlay_popup,
+                ) {
+                    self.dismiss_overlay_popups_outside_target(target.as_ref());
+                }
+                if let Some(confirmation) = self.workspace_close_confirmation {
+                    self.overview_click_intercepted = true;
+                    match workspace_close_confirmation_action(
+                        self.output.size,
+                        self.pointer_location,
+                        button,
+                    ) {
+                        Some(WorkspaceCloseAction::Cancel) => {
+                            self.workspace_close_confirmation = None;
+                            self.update_overview_hover();
+                            self.output_dirty = true;
+                            self.full_output_damage = true;
+                        }
+                        Some(WorkspaceCloseAction::Confirm) => {
+                            self.close_workspace(confirmation.workspace);
+                        }
+                        None => {}
+                    }
+                    return;
+                }
+                if self.view_mode == ViewMode::Overview
+                    && let Some(workspace) = overview_close_hit(
+                        self.output.size,
+                        &self.workspace_active,
+                        self.pointer_location,
+                        button,
+                    )
+                {
+                    self.overview_click_intercepted = true;
+                    self.request_close_workspace(workspace);
+                    return;
+                }
+                if self.view_mode == ViewMode::Overview
+                    && let Some(workspace) = overview_title_hit(
+                        &self.workspace_models,
+                        &self.workspace_active,
+                        self.output.size,
+                        self.pointer_location,
+                        button,
+                    )
+                {
+                    self.overview_click_intercepted = true;
+                    self.set_overview_hovered(Some(workspace));
+                    self.begin_workspace_title_edit(workspace);
+                    return;
+                }
+                if self.view_mode == ViewMode::Overview && button == 0x111 {
+                    self.overview_click_intercepted = true;
+                    self.overview_context_menu = overview_context_target(
+                        &self.workspace_models,
+                        &self.workspace_active,
+                        self.output.size,
+                        self.view_mode,
+                        self.pointer_location,
+                        button,
+                    )
+                    .map(|workspace| OverviewContextMenu {
+                        workspace,
+                        origin: CorePoint::new(self.pointer_location.x, self.pointer_location.y),
+                    });
+                    self.output_dirty = true;
+                    self.full_output_damage = true;
+                    self.send_pointer_motion(time);
+                    return;
+                }
+                if let Some(menu) = self.overview_context_menu {
+                    self.overview_click_intercepted = true;
+                    let action =
+                        overview_menu_action(self.output.size, menu, self.pointer_location, button);
+                    self.overview_context_menu = None;
+                    self.output_dirty = true;
+                    self.full_output_damage = true;
+                    match action {
+                        Some(OverviewMenuAction::Open) => {
+                            self.set_view_mode(ViewMode::Workspace(menu.workspace), Instant::now());
+                        }
+                        Some(OverviewMenuAction::Tiled) => {
+                            self.workspace_models[menu.workspace]
+                                .set_layout_mode(LayoutMode::Tiled);
+                            self.configure_workspace(menu.workspace);
+                            self.damage_workspace(menu.workspace, true);
+                        }
+                        Some(OverviewMenuAction::Floating) => {
+                            self.workspace_models[menu.workspace]
+                                .set_layout_mode(LayoutMode::Floating);
+                            self.configure_workspace(menu.workspace);
+                            self.damage_workspace(menu.workspace, true);
+                        }
+                        None => {}
+                    }
+                    return;
+                }
+                if let Some(view) = overview_click_target(
+                    &self.workspace_models,
+                    &self.workspace_active,
+                    self.output.size,
+                    self.view_mode,
+                    self.pointer_location,
+                    button,
+                ) {
+                    self.overview_click_intercepted = true;
+                    self.set_view_mode(view, Instant::now());
+                    self.send_pointer_motion(time);
+                    return;
+                }
+                self.pressed_serial = Some(serial);
+                if let Some((surface, workspace_point, _, workspace, window)) = self.view_target() {
+                    if let Some(window) = window {
+                        let _ = self.workspace_models[workspace].click_window(window);
+                        self.damage_workspace(workspace, false);
+                    }
+                    if let Some(keyboard) = self.seat.get_keyboard() {
+                        keyboard.set_focus(self, Some(surface), serial);
+                    }
+                    if button == 0x110
+                        && self.workspace_models[workspace].layout_mode() == LayoutMode::Floating
+                        && let Some(window) = window
+                        && let Some(geometry) =
+                            self.workspace_models[workspace].window_geometry(window)
+                        && let Some(edges) = floating_resize_edge(
+                            geometry,
+                            CorePoint::new(workspace_point.x, workspace_point.y),
+                            FLOATING_RESIZE_MARGIN,
+                        )
+                    {
+                        self.interactive_action = Some(InteractiveAction::Resize {
+                            workspace,
+                            window,
+                            start: CorePoint::new(workspace_point.x, workspace_point.y),
+                            geometry,
+                            edges,
+                        });
+                        self.compositor_resize_intercepted = true;
+                        return;
+                    }
+                }
+            }
+            ButtonState::Released => {
+                if self.notification_click_intercepted {
+                    self.notification_click_intercepted = false;
+                    return;
+                }
+                if self.overview_click_intercepted {
+                    self.overview_click_intercepted = false;
+                    return;
+                }
+                if self.compositor_resize_intercepted {
+                    self.update_interactive_action();
+                    self.interactive_action = None;
+                    self.clear_snap_preview();
+                    self.pressed_serial = None;
+                    self.compositor_resize_intercepted = false;
+                    self.update_cursor_shape();
+                    return;
+                }
+                self.update_interactive_action();
+                self.finish_interactive_action();
+                self.interactive_action = None;
+                self.clear_snap_preview();
+                self.pressed_serial = None;
+                self.update_cursor_shape();
+            }
+        }
+        // Pointer motion is suppressed while the Overview zoom is
+        // running. Re-evaluate the final Workspace target before
+        // delivering the button so a stationary pointer can click
+        // the rail on its first attempt.
+        self.send_pointer_motion(time);
+        if let Some(pointer) = self.seat.get_pointer() {
+            pointer.button(
+                self,
+                &smithay::input::pointer::ButtonEvent {
+                    button,
+                    state,
+                    serial,
+                    time,
+                },
+            );
+            pointer.frame(self);
         }
     }
 
@@ -11092,6 +11121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut seat = seat_state.new_wl_seat(&display_handle, "outpost");
     seat.add_keyboard(Default::default(), 200, 25)?;
     seat.add_pointer();
+    seat.add_touch();
 
     let mut libinput_context =
         Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
@@ -11103,6 +11133,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handle()
         .insert_source(session_notifier, move |event, _, state| match event {
             SessionEvent::PauseSession => {
+                state.cancel_touch();
+                state.touch.entries.clear();
                 state.native_shell.pointer_buttons.clear();
                 state.idle_runtime.held.clear();
                 state.held_hardware_keys = hardware_keys::HeldKeys::default();
@@ -11384,6 +11416,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             f64::from(output_size.h) / 2.0,
         )
             .into(),
+        touch: touch::Contacts::default(),
         cursor_image: CursorImageStatus::default_named(),
         dnd_icon: None,
         cursor_buffer: default_cursor_buffer(),

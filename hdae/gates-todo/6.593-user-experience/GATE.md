@@ -1101,3 +1101,42 @@ length and centered alignment. Native matrix now asserts its orientation and
 nonzero allocation alongside clock/icon containment. Final Shell 56, native matrix (25.24s), strict Shell Clippy and formatting pass.
 Bottom 44px capture inspected with the divider visible. Signed commit on the
 existing branch; installed VM unchanged.
+
+
+### Native touchscreen routing — approved implementation
+Owner confirmed native touch for taps, dragging and scrolling in applications,
+rail panels and Overview, with lock-screen isolation, on improve/user-experience.
+Advanced desktop gestures remain outside this pass. Reuse Smithay touch seat,
+existing scene hit testing and transforms; do not emulate mouse input in clients.
+Compositor-owned controls reuse existing action handling for a single-finger tap.
+Verify device-local slot mapping, contact lifetime, cancellation, focus pinning,
+wake consumption and no delivery to underlying applications while locked.
+Planned signed commit: native routing plus deterministic tests and evidence.
+Stop for physical host validation after automated tests; no automatic deployment,
+push or gate closure.
+
+Implementation and automated evidence: native touch seat and device-local slot
+mapping, shared scene hit testing, GTK/client events, single-finger compositor
+taps, serial/surface-validated window movement and resizing, and cancellation on
+lock, view/geometry changes, surface removal, suspend and device loss. Wake
+contacts remain suppressed until released; locked routing requires the locker
+client identity and fails closed if either client is absent.
+
+Rocky isolated build /tmp/outpost-matte-review, existing release target cache:
+- cargo test --offline --release --manifest-path crates/outpost-compositor/Cargo.toml:
+  251 passed, 13 ignored (35.79s).
+- Final cargo test with touch::tests filter: six passed.
+- Final cargo clippy --offline --release --all-targets with -D warnings: passed.
+- Local cargo fmt --check and git diff --check: passed.
+
+The first test exposed Smithay's sequence-wide first-surface grab; bookkeeping
+now follows that contract. Cancellation after an already-delivered frame needs
+the unchanged last positions resubmitted before cancel with pinned Smithay 0.7;
+a regression proves cancellation reaches the client without an up/click, and
+later motion/up cannot reactivate it. No upstream package changes.
+
+Physical taps, GTK scrolling, window dragging, rail/Overview actions and
+lock/wake journeys remain unverified on touchscreen hardware. Neither running
+VM nor host was updated. Signed implementation commit on improve/user-experience;
+no push, merge, deployment or gate closure. Next: requested deployment and owner
+physical validation.

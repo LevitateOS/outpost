@@ -224,6 +224,13 @@ impl State {
         true
     }
     pub fn native_pointer_target(&self) -> Option<(WlSurface, Point<f64, Logical>)> {
+        self.native_target_at(self.pointer_location)
+    }
+
+    pub fn native_target_at(
+        &self,
+        location: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
         if !self.native_shell_visible() {
             return None;
         }
@@ -240,10 +247,7 @@ impl State {
                 {
                     return None;
                 }
-                if !geometry.contains(CorePoint::new(
-                    self.pointer_location.x,
-                    self.pointer_location.y,
-                )) {
+                if !geometry.contains(CorePoint::new(location.x, location.y)) {
                     return None;
                 }
                 let origin = surface_tree_origin(geometry, xdg_window_geometry(&surface));

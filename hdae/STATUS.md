@@ -1,3 +1,23 @@
+# Native touchscreen routing — tested, physical validation pending
+
+Owner approved native touch on improve/user-experience within gate 6.593.
+Implemented a Wayland touch seat, device-slot/seat-ID tracking, shared hit testing,
+native client/GTK delivery, compositor tap actions, touch move/resize, cancellation
+and fail-closed locker routing. Shared idle/wake filtering consumes entire wake
+contacts. No kernel or upstream package changes. Advanced desktop gestures and
+on-screen keyboard are outside this pass.
+
+Six focused regressions now pass. The first multi-contact test exposed Smithay's
+sequence-wide first-surface grab; routing bookkeeping was corrected to match it.
+A cancellation-after-frame regression covers the pinned Smithay workaround.
+Full compositor suite: 251 passed, 13 ignored. Final six touch regressions and
+strict all-target Clippy pass in the isolated Rocky build tree; formatting passes.
+Idle accounting preserves remaining contacts after device removal.
+Delivery: signed implementation commit on the existing branch.
+Next: requested deployment and physical touchscreen validation.
+No deployment, push, merge or gate closure. Running VM/host unchanged by this work.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Bottom rail, horizontal clock and focus glow — tested, not deployed
 
 Gate 6.593 on improve/user-experience. Owner approved bottom defaults for newly

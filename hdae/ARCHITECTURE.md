@@ -325,3 +325,24 @@ with window state on keyboard-focus changes, resolving the callback surface
 without querying the keyboard under its lock. Unchanged state is not rewritten;
 Shell retains buttons when window identities/order are unchanged and updates
 focus/minimized classes in place. Minimized windows cannot be marked focused.
+
+
+## Native touchscreen input
+The libinput touch stream feeds a Smithay Wayland touch seat. Device-local slots
+map to distinct live seat IDs. Touch uses the same scene hit tests and logical
+output transforms as pointer input, without moving the mouse cursor. GTK and
+application surfaces receive native down/motion/up/frame events so their own
+button, scrolling and gesture handling remains authoritative. Smithay holds a
+multi-contact sequence on its first surface; Outpost retains that same target.
+Compositor-only Overview/notification controls reuse existing actions for a
+single-finger tap released without a drag. Window move/resize requests must match
+a live contact serial and its owning surface before reusing existing interactions.
+
+Lock/unlock, Workspace transitions, disappearing target surfaces, geometry changes,
+seat suspension and device loss cancel active sequences. Consumed wake contacts
+remain ignored until lifted. While locked, only the authenticated locker client
+may receive touch, including the interval before its surface is mapped. The pinned
+Smithay 0.7 cancellation path skips already-framed slots; Outpost resubmits each
+live slot's unchanged position immediately before cancellation, without an up
+or activation and without patching upstream code. Advanced compositor gestures,
+on-screen keyboard and multi-output device mapping are outside this first pass.
