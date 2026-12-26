@@ -1,3 +1,14 @@
+# Configurable rail — deployed to local VM
+
+Owner requested deployment. 867c636 compositor/Shell built from SHA256-verified
+sources and installed with matching artifact hashes. Login manager restarted,
+active/running with zero restarts. Rollback retained at
+/var/tmp/outpost-before-rail-settings.4ychpW. Includes writable-share default.
+Development binaries; RPM metadata unchanged. Owner should validate Workspace
+Settings → Workspace → Rail location/size, inward panels and restart persistence.
+Gate 6.593 remains open; no push/merge. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Configurable Workspace rail — ready for review
 
 Gate 6.593, improve/user-experience. Per-Workspace edge (all four sides) and size

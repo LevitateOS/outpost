@@ -903,3 +903,10 @@ assertion accidentally included nested non-rail popovers; restricted it to the
 actual rail panel classes, without product workaround. Formatting/diff checks pass.
 Not deployed; installed-session pointer/popup and visual review remain pending.
 No gate closure, push or merge.
+
+
+Owner-requested rail deployment: 867c636 source manifest and installed compositor/
+Shell artifact hashes verified. Atomic replacement, rollback retained at
+/var/tmp/outpost-before-rail-settings.4ychpW. Login manager restarted active/running,
+NRestarts=0. Includes writable-share default. Development binaries only; installed
+visual/input/popup acceptance remains pending. No push, merge or gate closure.
