@@ -745,7 +745,7 @@ impl Default for Preferences {
             workspace_backgrounds: vec!["default".to_owned()],
             workspace_appearances: vec![None],
             workspace_rails: vec![(RailEdge::Bottom, outpost_tokens::RAIL_WIDTH)],
-            overview_background: "ember-reach".to_owned(),
+            overview_background: "aurora-fold".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
             screensaver: ScreensaverKind::OutpostDrift,
@@ -17772,8 +17772,8 @@ mod tests {
     fn fresh_profiles_coordinate_factory_artwork_without_linking_selections() {
         let first = Preferences::fresh(0);
         let second = Preferences::fresh(1);
-        assert_eq!(first.overview_background, "ember-reach");
-        assert_eq!(second.overview_background, "ember-reach");
+        assert_eq!(first.overview_background, "aurora-fold");
+        assert_eq!(second.overview_background, "aurora-fold");
         assert_eq!(first.workspace_backgrounds[0], "frontier-signal");
         assert_eq!(second.workspace_backgrounds[0], "canyon-relay");
 

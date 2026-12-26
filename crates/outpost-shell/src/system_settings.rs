@@ -447,9 +447,8 @@ pub fn background_page() -> GtkBox {
         "Overview background",
         "Choose the background behind your Workspaces.",
     );
-    let selected = Rc::new(std::cell::RefCell::new(
-        env::var("OUTPOST_OVERVIEW_BACKGROUND").unwrap_or_else(|_| "default".into()),
-    ));
+    let saved = fs::read_to_string(preferences_path()).unwrap_or_default();
+    let selected = Rc::new(std::cell::RefCell::new(current_background(&saved, 0, true)));
     let other = Rc::new(std::cell::RefCell::new(
         env::var("OUTPOST_WORKSPACE_BACKGROUND").unwrap_or_else(|_| "default".into()),
     ));
@@ -502,6 +501,61 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
+    #[test]
+    #[ignore = "requires isolated native GTK display"]
+    fn background_page_restores_selection_and_decodes_previews_off_thread() {
+        gtk::init().unwrap();
+        let path = preferences_path();
+        let previous = fs::read(&path).ok();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "overview-background=graphite-current\n").unwrap();
+        let started = std::time::Instant::now();
+        let page = background_page();
+        eprintln!("background page construction: {:?}", started.elapsed());
+        let widgets = descendants(page.upcast_ref());
+        let grid = widgets
+            .iter()
+            .find_map(|w| w.clone().downcast::<gtk::FlowBox>().ok())
+            .unwrap();
+        assert_eq!(
+            grid.first_child()
+                .unwrap()
+                .first_child()
+                .unwrap()
+                .widget_name(),
+            "aurora-fold"
+        );
+        let selected: Vec<_> = widgets
+            .iter()
+            .filter(|w| w.has_css_class("selected"))
+            .collect();
+        assert_eq!(selected.len(), 1);
+        assert_eq!(
+            selected[0].parent().unwrap().widget_name(),
+            "graphite-current"
+        );
+        let preview = widgets
+            .iter()
+            .find_map(|w| w.clone().downcast::<Picture>().ok())
+            .unwrap();
+        assert!(
+            preview.paintable().is_none(),
+            "construction must not decode wallpaper on GTK thread"
+        );
+        let started = std::time::Instant::now();
+        while preview.paintable().is_none() && started.elapsed() < Duration::from_secs(10) {
+            while glib::MainContext::default().iteration(false) {}
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let paintable = preview.paintable().expect("worker supplies thumbnail");
+        assert!(paintable.intrinsic_width() <= 288 && paintable.intrinsic_height() <= 162);
+        if let Some(bytes) = previous {
+            fs::write(path, bytes).unwrap();
+        } else {
+            fs::remove_file(path).unwrap();
+        }
+    }
+
     #[test]
     fn system_navigation_contains_only_session_settings() {
         assert_eq!(

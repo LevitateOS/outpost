@@ -114,15 +114,15 @@ impl WorkspaceTint {
 
 pub const BACKGROUNDS: [Background; 26] = [
     Background {
-        id: "summary-wallpaper",
-        name: "Outpost Horizon",
-        tint: WorkspaceTint(203, 83, 24),
-        default_eligible: false,
-    },
-    Background {
         id: "aurora-fold",
         name: "Aurora Fold",
         tint: WorkspaceTint(20, 176, 160),
+        default_eligible: false,
+    },
+    Background {
+        id: "summary-wallpaper",
+        name: "Outpost Horizon",
+        tint: WorkspaceTint(203, 83, 24),
         default_eligible: false,
     },
     Background {

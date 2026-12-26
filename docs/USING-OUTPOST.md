@@ -101,3 +101,6 @@ Hover over a running application's icon to temporarily bring that window forward
 Other windows dim, and the previewed window's bright border matches the icon's
 glow. Keyboard focus stays where it was. Move away to restore the previous view,
 or click to focus and keep the window raised. Each window retains its own icon.
+
+New profiles start with Aurora Fold as the Overview background. It appears first
+in the background catalog; existing saved background choices are retained.

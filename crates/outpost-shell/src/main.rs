@@ -27,6 +27,7 @@ use gtk::{
 use outpost_tokens::{Appearance, RAIL_WIDTH};
 use system_status::{BatteryState, parse_audio_state, parse_network_state, read_battery_state};
 
+mod background_preview;
 mod file_client;
 mod idle_settings;
 mod overview;
@@ -3374,10 +3375,9 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
     let navigation = GtkBox::new(Orientation::Vertical, 6);
     navigation.set_size_request(180, -1);
     let appearance = env::var("OUTPOST_APPEARANCE").unwrap_or_else(|_| "dark".to_owned());
-    let workspace_background =
-        env::var("OUTPOST_WORKSPACE_BACKGROUND").unwrap_or_else(|_| "default".to_owned());
-    let overview_background =
-        env::var("OUTPOST_OVERVIEW_BACKGROUND").unwrap_or_else(|_| "default".to_owned());
+    let saved = fs::read_to_string(preferences_path()).unwrap_or_default();
+    let workspace_background = current_background(&saved, workspace, false);
+    let overview_background = current_background(&saved, 0, true);
     let application_scale_percent = env::var("OUTPOST_APPLICATION_SCALE_PERCENT")
         .ok()
         .and_then(|value| value.parse::<u16>().ok())
@@ -4217,6 +4217,25 @@ fn refresh_background_catalogs(registry: &BackgroundItemRegistry) {
     }
 }
 
+fn current_background(saved: &str, workspace: usize, overview: bool) -> String {
+    let value = if overview {
+        scoped_preference(saved, 0, "overview-background")
+    } else {
+        scoped_preference(saved, workspace, "background")
+            .or_else(|| scoped_preference(saved, 0, "workspace-background"))
+    };
+    value
+        .or_else(|| {
+            env::var(if overview {
+                "OUTPOST_OVERVIEW_BACKGROUND"
+            } else {
+                "OUTPOST_WORKSPACE_BACKGROUND"
+            })
+            .ok()
+        })
+        .unwrap_or_else(|| if overview { "aurora-fold" } else { "default" }.to_owned())
+}
+
 fn background_selection_display(selection: &str, target: &str) -> (String, PathBuf) {
     let name = if selection == "default" {
         "Outpost Horizon".to_owned()
@@ -4303,7 +4322,7 @@ fn append_background_tile(
     let tile = Button::new();
     tile.add_css_class("outpost-background-tile");
     let content = GtkBox::new(Orientation::Vertical, 6);
-    let preview = Picture::for_filename(path);
+    let preview = background_preview::picture(path);
     preview.set_can_shrink(true);
     preview.set_keep_aspect_ratio(true);
     preview.set_size_request(144, 81);
@@ -4583,6 +4602,7 @@ fn background_catalog_row(
                 )
             }),
     );
+    choices.sort_by_key(|(id, _, _, _)| id != "aurora-fold");
     if let Ok(entries) = fs::read_dir(outpost_tokens::background_library_dir()) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -5727,6 +5747,18 @@ mod tests {
         parse_command_response, parse_file_clipboard, parse_running_windows,
         scale_from_preferences, ui, workspace_argument, zoom_from_preferences,
     };
+
+    #[test]
+    fn saved_background_choices_take_precedence_over_launch_environment() {
+        let saved = "overview-background=graphite-current\nworkspace-background=ember-reach\nworkspace.1.background=aurora-fold\n";
+        assert_eq!(
+            super::current_background(saved, 0, true),
+            "graphite-current"
+        );
+        assert_eq!(super::current_background(saved, 1, false), "aurora-fold");
+        assert_eq!(super::current_background(saved, 2, false), "ember-reach");
+        assert_eq!(outpost_tokens::BACKGROUNDS[0].id, "aurora-fold");
+    }
 
     fn background_test_directory(label: &str) -> std::path::PathBuf {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);

@@ -23,6 +23,7 @@ for attempt in 1 2 3 4 5; do [ ! -S "$XDG_RUNTIME_DIR/review" ] || break; sleep 
 export WAYLAND_DISPLAY=review GDK_BACKEND=wayland GSK_RENDERER=cairo
 export OUTPOST_ALLOWED_SCREENSAVERS=outpost-drift,outpost-tide,outpost-aurora,outpost-relay,ember-field,orbit-garden
 export OUTPOST_SETTINGS_TEST=1 OUTPOST_SHORTCUT_TEST=1
+"$exe" system_settings::tests::background_page_restores_selection_and_decodes_previews_off_thread --ignored --nocapture
 "$exe" system_settings::tests::saves_remain_responsive_and_restore_rejected_values --ignored --nocapture
 "$exe" shortcuts::tests::recorder_captures_saves_clears_and_restores --ignored --nocapture
 "$exe" system_settings::tests::audio_and_wifi_refresh_without_reopening --ignored --nocapture

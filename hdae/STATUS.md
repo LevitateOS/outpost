@@ -1,3 +1,25 @@
+# Global Settings backgrounds and opening latency — tested, not deployed
+
+Gate 6.593. Owner reported slow Settings opening and stale background selection,
+and requested Aurora Fold as default/first. Global background page was using its
+long-lived process launch environment; it now reads saved preferences first.
+Workspace construction uses the same preference-first helper. Background tiles
+previously decoded every full-size PNG on GTK's thread, including when restoring
+the background page on open. Shared native Picture widgets now receive 288x162
+aspect-preserving thumbnails from one decoding worker with a 64-entry metadata-
+keyed cache. No parallel rendering path; wallpaper rendering itself is unchanged.
+Aurora Fold leads both catalogs and is the new fresh-profile Overview default;
+existing selections and random Workspace artwork remain preserved.
+
+Rocky Shell 61 tests pass (20 display-dependent ignored), fresh-profile compositor
+regression passes, strict Shell Clippy passes. Fourteen isolated native Settings
+invocations pass, including saved Graphite selection, Aurora ordering and async
+thumbnail delivery. Background page construction measured 118.7ms in that test;
+this is not an end-to-end physical-host click latency claim. Logs on VM:
+/tmp/outpost-settings-background-{check,native}.log. No deployment or push.
+Next: requested deployment and owner review. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Neutral background palettes — fixed, tested, not deployed
 
 Gate 6.593. Owner reported Graphite Current turning green. Shared compositor
