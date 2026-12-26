@@ -100,6 +100,14 @@ pub fn read_battery_state(root: &Path) -> Result<BatteryState, String> {
         if kind.trim() != "Battery" {
             continue;
         }
+        // Peripheral (stylus, mouse, headset) batteries do not power the system.
+        // Older system drivers may omit scope; retain those as candidates.
+        if fs::read_to_string(path.join("scope"))
+            .ok()
+            .is_some_and(|scope| scope.trim() == "Device")
+        {
+            continue;
+        }
         let present = fs::read_to_string(path.join("present"))
             .unwrap_or_else(|_| "1".to_owned())
             .trim()
@@ -217,6 +225,38 @@ mod tests {
                 name: Some("Outpost Lab".into())
             })
         );
+    }
+
+    #[test]
+    fn battery_reader_excludes_peripherals_before_reading_their_charge() {
+        let root =
+            std::env::temp_dir().join(format!("outpost-power-supply-scope-{}", std::process::id()));
+        let peripheral = root.join("stylus");
+        fs::create_dir_all(&peripheral).unwrap();
+        fs::write(peripheral.join("type"), "Battery\n").unwrap();
+        fs::write(peripheral.join("scope"), "Device\n").unwrap();
+        fs::write(peripheral.join("capacity"), "0\n").unwrap();
+        fs::write(peripheral.join("status"), "Unknown\n").unwrap();
+        assert_eq!(read_battery_state(&root).unwrap(), BatteryState::NotPresent);
+        // An incomplete peripheral must not make system power unavailable either.
+        fs::remove_file(peripheral.join("capacity")).unwrap();
+        assert_eq!(read_battery_state(&root).unwrap(), BatteryState::NotPresent);
+        let battery = root.join("BAT0");
+        fs::create_dir(&battery).unwrap();
+        fs::write(battery.join("type"), "Battery\n").unwrap();
+        fs::write(battery.join("scope"), "System\n").unwrap();
+        fs::write(battery.join("capacity"), "73\n").unwrap();
+        fs::write(battery.join("status"), "Discharging\n").unwrap();
+        let expected = BatteryState::Present {
+            percent: 73,
+            status: "Discharging".into(),
+        };
+        assert_eq!(read_battery_state(&root).unwrap(), expected);
+        fs::remove_file(battery.join("scope")).unwrap();
+        assert_eq!(read_battery_state(&root).unwrap(), expected);
+        fs::write(battery.join("present"), "0\n").unwrap();
+        assert_eq!(read_battery_state(&root).unwrap(), BatteryState::NotPresent);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

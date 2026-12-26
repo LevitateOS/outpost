@@ -1,3 +1,19 @@
+# System battery selection and gesture request
+
+Gate 6.593, improve/user-experience. Owner supplied a report that peripheral
+battery scope=Device was being displayed instead of the laptop battery, and
+requested investigation of multitouch Overview gestures. Shell battery reader
+now excludes Device scope before reading charge/status; missing scope remains
+compatible with older system drivers. The idle power-source reader already had
+this exclusion. Six direct system-status tests pass; Rocky Shell 59 tests and strict all-target
+Clippy pass.
+Laptop SSH timed out, so no live sysfs confirmation or deployment.
+Gesture device scope (touchscreen/touchpad/both) and initial mapping were asked;
+await owner answer before implementing. Existing touch routes native contacts to
+apps but has no desktop gesture recognizer; no touchpad gesture handlers found.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+Next: resolve gesture scope and requested deployment/live battery validation.
+
 # Workspace Settings heading and interface review
 
 Gate 6.593 on improve/user-experience. Requested heading changed and native

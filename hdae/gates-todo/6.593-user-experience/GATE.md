@@ -1270,3 +1270,23 @@ pass. [Review findings and incomplete coverage](evidence/interface-release-revie
 remain separate from implementation authorization. QEMU could not be controlled
 through desktop tooling; this is not a complete installed-session review or gate
 acceptance. No deployment, push, release or closure.
+
+## Peripheral battery selection and gesture follow-up
+
+Owner reported a stylus/touchscreen battery (scope Device, 0%, Unknown) taking
+precedence over BAT0. Shell read_battery_state accepted the first battery;
+compositor idle power_source already excluded Device supplies. Shell now skips
+Device scope before reading capacity/status, retaining scope-less system-driver
+compatibility. Regression covers peripheral-only, incomplete peripheral, mixed
+system/peripheral, missing system scope and absent system battery. No change to
+multi-system-battery aggregation is claimed. Laptop SSH timed out; not deployed.
+
+Owner also requested multitouch desktop gestures, including Overview. Device
+scope and initial gesture mapping are pending explicit clarification. Existing
+native application touch routing remains unchanged. Gesture implementation and
+hardware acceptance have not occurred.
+
+Battery verification: six direct system-status tests passed, Rocky Shell 59 passed
+(19 display-dependent ignored), strict all-target Clippy, formatting and diff
+checks passed. Log: VM /tmp/outpost-battery-scope-check.log. Signed commit on
+improve/user-experience; no push or deployment.
