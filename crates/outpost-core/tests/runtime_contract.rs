@@ -584,3 +584,49 @@ fn rails_reserve_the_selected_edge_and_scene_uses_that_geometry() {
         }
     }
 }
+
+#[test]
+fn rail_preview_restores_stack_and_focus_and_click_commits_raise() {
+    let mut w = Workspace::new(WorkspaceId(1), "Work", OUTPUT, 56);
+    let rect = Rect::new(100, 100, 500, 400);
+    w.map_window(WindowId(1), rect).unwrap();
+    w.map_window(WindowId(2), rect).unwrap();
+    w.set_floating_geometry(WindowId(1), rect).unwrap();
+    w.set_floating_geometry(WindowId(2), rect).unwrap();
+    let stack = w.stack().to_vec();
+    let focus = w.focused();
+    w.preview_window(Some(WindowId(1))).unwrap();
+    assert_eq!(w.stack(), stack);
+    assert_eq!(w.focused(), focus);
+    assert_eq!(
+        w.scene_plan().hit_test(Point::new(200.0, 200.0)),
+        Some(SceneTarget::Client(WindowId(1)))
+    );
+    w.preview_window(None).unwrap();
+    assert_eq!(
+        w.scene_plan().hit_test(Point::new(200.0, 200.0)),
+        Some(SceneTarget::Client(WindowId(2)))
+    );
+    w.preview_window(Some(WindowId(1))).unwrap();
+    w.click_window(WindowId(1)).unwrap();
+    w.preview_window(None).unwrap();
+    assert_eq!(w.stack().last(), Some(&WindowId(1)));
+    assert_eq!(w.focused(), Some(WindowId(1)));
+}
+
+#[test]
+fn rail_preview_preserves_minimized_state_and_disappearing_targets() {
+    let mut w = Workspace::new(WorkspaceId(1), "Work", OUTPUT, 56);
+    w.map_window(WindowId(1), Rect::new(100, 100, 500, 400))
+        .unwrap();
+    w.set_minimized(WindowId(1), true).unwrap();
+    w.preview_window(Some(WindowId(1))).unwrap();
+    assert_eq!(w.is_minimized(WindowId(1)), Some(true));
+    assert!(w.window_geometry(WindowId(1)).is_some());
+    w.preview_window(None).unwrap();
+    assert!(w.window_geometry(WindowId(1)).is_none());
+    w.preview_window(Some(WindowId(1))).unwrap();
+    w.unmap_window(WindowId(1)).unwrap();
+    assert_eq!(w.previewed_window(), None);
+    assert!(w.preview_window(Some(WindowId(99))).is_err());
+}

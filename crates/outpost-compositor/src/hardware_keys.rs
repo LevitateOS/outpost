@@ -67,6 +67,7 @@ pub struct Capture {
 enum Request {
     Control(Action),
     Capture(Capture),
+    AudioFeedback,
 }
 pub struct Worker {
     requests: SyncSender<Request>,
@@ -84,6 +85,7 @@ impl Worker {
                     let result = match action {
                         Request::Control(action) => execute(action),
                         Request::Capture(capture) => save_capture(capture),
+                        Request::AudioFeedback => audio_status("@DEFAULT_AUDIO_SINK@", "Volume"),
                     }
                     .map_err(|error| error.to_string());
                     if results.send(result).is_err() {
@@ -100,6 +102,11 @@ impl Worker {
     pub fn submit(&mut self, action: Action) {
         // Bound the entire pipeline, including results waiting for the UI.
         if self.pending < 8 && self.requests.try_send(Request::Control(action)).is_ok() {
+            self.pending += 1;
+        }
+    }
+    pub fn audio_feedback(&mut self) {
+        if self.pending < 8 && self.requests.try_send(Request::AudioFeedback).is_ok() {
             self.pending += 1;
         }
     }
@@ -261,6 +268,45 @@ fn brightness(action: Action, root: &Path) -> io::Result<String> {
         if keyboard { "Keyboard" } else { "Display" }
     ))
 }
+fn audio_status(target: &str, subject: &str) -> io::Result<String> {
+    let status = run("wpctl", &["get-volume", target])?;
+    if subject == "Volume" {
+        // Shell rails watch this file; key changes update icons without polling latency.
+        let _ = fs::write(outpost_tokens::runtime_path("outpost-audio-state"), &status);
+    }
+    if status.contains("[MUTED]") {
+        return Ok(format!("{subject} muted"));
+    }
+    let level = status
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|n| n.is_finite())
+        .ok_or_else(|| io::Error::other("Audio service returned an invalid volume"))?;
+    Ok(format!("{subject} {}%", (level * 100.0).round() as u32))
+}
+
+pub fn play_volume_tick() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static PLAYING: AtomicBool = AtomicBool::new(false);
+    if PLAYING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if std::thread::Builder::new()
+        .name("volume-feedback".into())
+        .spawn(|| {
+            let _ = run(
+                "pw-play",
+                &["/usr/share/sounds/freedesktop/stereo/audio-volume-change.oga"],
+            );
+            PLAYING.store(false, Ordering::Release);
+        })
+        .is_err()
+    {
+        PLAYING.store(false, Ordering::Release);
+    }
+}
+
 fn execute(action: Action) -> io::Result<String> {
     match action {
         Action::VolumeUp | Action::VolumeDown | Action::Mute | Action::MicMute => {
@@ -274,22 +320,14 @@ fn execute(action: Action) -> io::Result<String> {
                 Action::VolumeDown => run("wpctl", &["set-volume", target, "5%-"])?,
                 _ => run("wpctl", &["set-mute", target, "toggle"])?,
             };
-            let status = run("wpctl", &["get-volume", target])?;
-            let subject = if action == Action::MicMute {
-                "Microphone"
-            } else {
-                "Volume"
-            };
-            if status.contains("[MUTED]") {
-                return Ok(format!("{subject} muted"));
-            }
-            let level = status
-                .split_whitespace()
-                .nth(1)
-                .and_then(|s| s.parse::<f64>().ok())
-                .filter(|v| v.is_finite())
-                .ok_or_else(|| io::Error::other("Audio level unavailable"))?;
-            Ok(format!("{subject} {:.0}%", level * 100.0))
+            audio_status(
+                target,
+                if action == Action::MicMute {
+                    "Microphone"
+                } else {
+                    "Volume"
+                },
+            )
         }
 
         Action::Screenshot | Action::Overview | Action::Settings | Action::Lock => {

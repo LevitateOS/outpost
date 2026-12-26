@@ -2066,7 +2066,12 @@ fn window_border_color(focused: bool, palette: outpost_tokens::Palette) -> outpo
     if focused {
         palette.focus
     } else {
-        outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 210)
+        outpost_tokens::Color(
+            palette.text_muted.0,
+            palette.text_muted.1,
+            palette.text_muted.2,
+            100,
+        )
     }
 }
 
@@ -4032,6 +4037,7 @@ impl State {
     }
 
     fn lock_session(&mut self) -> Result<(), String> {
+        self.clear_window_previews();
         if self.greeter_mode || self.session_lock.is_some() {
             return Ok(());
         }
@@ -4972,6 +4978,17 @@ impl State {
                     workspace = workspace + 1,
                     "could not publish window state"
                 );
+            }
+        }
+    }
+
+    fn clear_window_previews(&mut self) {
+        for workspace in 0..self.workspace_models.len() {
+            if self.workspace_models[workspace]
+                .preview_window(None)
+                .unwrap_or(false)
+            {
+                self.damage_workspace(workspace, false);
             }
         }
     }
@@ -6987,6 +7004,43 @@ impl State {
             ["v1", "zoom", percent] => parse_zoom_percent(percent)
                 .ok_or_else(|| "The requested desktop zoom is not available.".to_owned())
                 .and_then(|percent| self.apply_zoom(percent)),
+            ["v1", "audio-feedback"] => {
+                self.hardware_keys.audio_feedback();
+                Ok(())
+            }
+            ["v1", "preview-window", workspace, window] => {
+                let workspace = parse_workspace(workspace, self.workspace_models.len())
+                    .ok_or("That Workspace is not available.")?;
+                if requesting_workspace.is_some_and(|owner| owner != workspace)
+                    || self.session_lock.is_some()
+                    || self.view_transition.is_some()
+                    || self.view_mode != ViewMode::Workspace(workspace)
+                {
+                    return Err("Window preview is not available here.".into());
+                }
+                let window = if *window == "none" {
+                    None
+                } else {
+                    Some(WindowId(window.parse().map_err(|_| "Invalid window")?))
+                };
+                if window.is_some()
+                    && !self.workspace_models[workspace]
+                        .rail_geometry()
+                        .contains(CorePoint::new(
+                            self.pointer_location.x,
+                            self.pointer_location.y,
+                        ))
+                {
+                    return Err("Pointer has left the rail.".into());
+                }
+                if self.workspace_models[workspace]
+                    .preview_window(window)
+                    .map_err(|_| "That window is not available.")?
+                {
+                    self.damage_workspace(workspace, false);
+                }
+                Ok(())
+            }
             ["v1", "activate-window", workspace, window] => {
                 let workspace = parse_workspace(workspace, self.workspace_models.len())
                     .ok_or_else(|| "That Workspace is not available.".to_owned())?;
@@ -7924,6 +7978,7 @@ impl State {
 
     fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
         if self.view_mode != view_mode {
+            self.clear_window_previews();
             self.cancel_touch();
             let now = Instant::now();
             let from = self
@@ -8144,6 +8199,7 @@ impl State {
     }
 
     fn apply_workspace_rail(&mut self, index: usize, rail: (RailEdge, i32)) {
+        self.clear_window_previews();
         self.cancel_touch();
         self.preferences.workspace_rails[index] = rail;
         self.workspace_models[index].set_rail(rail.0, rail.1);
@@ -8845,10 +8901,25 @@ impl State {
             let id = *self
                 .hardware_notice_id
                 .get_or_insert(self.next_notification_id);
-            if let Err(error) =
-                self.upsert_application_notification(id, "Hardware controls".into(), detail)
-            {
+            let volume = detail.starts_with("Volume ");
+            if volume && detail != "Volume muted" && detail != "Volume 0%" {
+                hardware_keys::play_volume_tick();
+            }
+            if let Err(error) = self.upsert_application_notification(
+                id,
+                if volume {
+                    "Volume"
+                } else {
+                    "Hardware controls"
+                }
+                .into(),
+                detail,
+            ) {
                 tracing::warn!(%error, "hardware key feedback failed");
+            }
+            if volume && let Some(toast) = self.notification_toasts.iter_mut().find(|t| t.id == id)
+            {
+                toast.remaining = Duration::from_secs(2);
             }
         }
     }
@@ -9499,6 +9570,17 @@ impl State {
     }
 
     fn send_pointer_motion(&mut self, time: u32) {
+        if let ViewMode::Workspace(index) = self.view_mode
+            && !self.workspace_models[index]
+                .rail_geometry()
+                .contains(CorePoint::new(
+                    self.pointer_location.x,
+                    self.pointer_location.y,
+                ))
+        {
+            self.clear_window_previews();
+        }
+
         if self.native_shell_visible() {
             let under = self.native_pointer_target();
             if let Some(pointer) = self.seat.get_pointer() {
@@ -15894,7 +15976,12 @@ mod tests {
         assert_eq!(window_border_color(true, palette), palette.focus);
         assert_eq!(
             window_border_color(false, palette),
-            outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 210)
+            outpost_tokens::Color(
+                palette.text_muted.0,
+                palette.text_muted.1,
+                palette.text_muted.2,
+                100
+            )
         );
         assert_ne!(
             window_border_color(true, palette),

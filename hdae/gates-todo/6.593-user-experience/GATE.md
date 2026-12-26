@@ -1215,3 +1215,30 @@ form/button allocations for idle, progress, denial, success and cleared states.
 Strict all-target greeter Clippy, formatting, shell syntax and diff checks pass.
 Xvfb was unavailable; reused the existing Weston harness with an optional filter.
 No deployment, push or gate closure; visual review follows requested deployment.
+
+### Running-window identification, focus, clock and audio feedback
+Owner requests ungrouped rail window identification, distinct focused/inactive
+borders, more clock space, and volume-level icons plus feedback. Confirmed hover
+raise is immediate and presentation-only, undone on leave; click commits focus
+and stacking. Confirmed both on-screen feedback and an audible tick.
+Plan: shared scene preview state without stack/focus mutation; native GTK hover
+controllers and existing title tooltips; neutral inactive borders with existing
+bright focus token; clock padding/spacing; level-dependent standard symbolic audio
+icons, immediate key/panel updates and bounded visible-rail external-state checks.
+Reuse transient notification surface for two-second volume feedback and standard
+freedesktop audio-volume-change sound. Never unmute to play feedback.
+Validate core focus/stack/minimize lifecycle, native rail geometry, audio levels,
+command handling and strict checks. Same branch, signed coherent commits; stop
+for owner visual/hardware review without deployment or gate closure.
+
+Evidence: core 23 tests pass, including restore/commit/minimized/disappearing
+preview targets. The overlap fixture initially used automatic placement; corrected
+it to set overlapping geometry explicitly before asserting front-to-back hits.
+Shell 57 regular tests pass; native immediate enter/leave/click command sequence
+passes (0.05s), four-edge/three-size rail geometry including clock containment
+passes (23.30s), native published volume icon updates pass (1.22s). Final full
+compositor suite: 251 passed, 13 ignored (21.94s). Strict compositor/Shell
+all-target Clippy, formatting and diff checks pass.
+Tick uses the installed freedesktop audio-volume-change.oga via display-independent
+pw-play; RPM requires player and sound-theme. Audible hardware playback and owner
+visual review remain pending. No deployment, push or gate closure.

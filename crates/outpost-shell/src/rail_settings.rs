@@ -129,7 +129,11 @@ pub fn watch(workspace: usize, window: &ApplicationWindow, layout: Layout) {
                 && let Some(clock) = button.child().and_downcast::<GtkBox>()
             {
                 clock.set_orientation(orientation);
-                clock.set_spacing(if horizontal { 5 } else { 0 });
+                clock.set_spacing(if horizontal { 10 } else { 3 });
+                clock.set_margin_start(if horizontal { 6 } else { 0 });
+                clock.set_margin_end(if horizontal { 6 } else { 0 });
+                clock.set_margin_top(if horizontal { 0 } else { 4 });
+                clock.set_margin_bottom(if horizontal { 0 } else { 4 });
                 ui::refresh_rail_clock(&clock);
             }
         }
@@ -223,6 +227,100 @@ mod tests {
                 assert!(pixels <= size - 12);
             }
         }
+    }
+
+    #[test]
+    #[ignore = "requires isolated GTK display"]
+    fn native_volume_icon_tracks_published_sink_state() {
+        gtk::init().unwrap();
+        let button = ui::icon_button("outpost-audio-symbolic", "Audio");
+        watch_audio_icon(&button);
+        let image = button.child().and_downcast::<Image>().unwrap();
+        let path = outpost_tokens::runtime_path("outpost-audio-state");
+        for (state, icon) in [
+            ("Volume: 0.20", "audio-volume-low-symbolic"),
+            ("Volume: 0.50", "audio-volume-medium-symbolic"),
+            ("Volume: 0.90", "audio-volume-high-symbolic"),
+            ("Volume: 0.90 [MUTED]", "audio-volume-muted-symbolic"),
+            ("Volume: 0.00", "audio-volume-zero-symbolic"),
+        ] {
+            fs::write(&path, state).unwrap();
+            settle();
+            assert_eq!(image.icon_name().as_deref(), Some(icon));
+        }
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires isolated GTK display"]
+    fn native_running_window_hover_commands_preserve_click_activation() {
+        use std::os::unix::net::UnixListener;
+        gtk::init().unwrap();
+        let socket = outpost_tokens::runtime_path(CONTROL_SOCKET_FILE);
+        assert!(!socket.exists(), "never replace a running control socket");
+        let listener = UnixListener::bind(&socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let server = std::thread::spawn(move || {
+            let mut commands = Vec::new();
+            let until = std::time::Instant::now() + Duration::from_secs(5);
+            while commands.len() < 5 && std::time::Instant::now() < until {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(1)))
+                            .unwrap();
+                        let mut command = String::new();
+                        stream.read_to_string(&mut command).unwrap();
+                        commands.push(command);
+                        stream.write_all(b"ok\n").unwrap();
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5))
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            commands
+        });
+        let path = outpost_tokens::runtime_path("hover-test-windows");
+        fs::write(&path, "v2\n1\toutpost-terminal-symbolic\tvisible\tTerminal — build\n2\toutpost-terminal-symbolic\tfocused\tTerminal — logs\n").unwrap();
+        let container = GtkBox::new(Orientation::Horizontal, 4);
+        refresh_running_windows(1, &container, &path);
+        let button = container
+            .first_child()
+            .unwrap()
+            .downcast::<Button>()
+            .unwrap();
+        assert_eq!(button.tooltip_text().as_deref(), Some("Terminal — build"));
+        assert_eq!(
+            button.next_sibling().unwrap().tooltip_text().as_deref(),
+            Some("Terminal — logs")
+        );
+        let controllers = button.observe_controllers();
+        let hover = (0..controllers.n_items())
+            .find_map(|i| {
+                controllers
+                    .item(i)
+                    .and_downcast::<gtk::EventControllerMotion>()
+            })
+            .unwrap();
+        hover.emit_by_name::<()>("enter", &[&0.0f64, &0.0f64]);
+        hover.emit_by_name::<()>("leave", &[]);
+        hover.emit_by_name::<()>("enter", &[&0.0f64, &0.0f64]);
+        button.emit_clicked();
+        hover.emit_by_name::<()>("leave", &[]);
+        assert_eq!(
+            server.join().unwrap(),
+            [
+                "v1 preview-window 1 1\n",
+                "v1 preview-window 1 none\n",
+                "v1 preview-window 1 1\n",
+                "v1 activate-window 1 1\n",
+                "v1 preview-window 1 none\n"
+            ]
+        );
+        fs::remove_file(socket).unwrap();
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

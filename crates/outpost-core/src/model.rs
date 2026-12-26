@@ -100,6 +100,7 @@ pub struct Workspace {
     stack: Vec<WindowId>,
     tiled: TileTree,
     focused: Option<WindowId>,
+    preview: Option<WindowId>,
     popups: Vec<(SurfaceId, WindowId, Rect)>,
     overlays: Vec<(SurfaceId, Rect)>,
     modal_overlay_owners: BTreeMap<SurfaceId, SurfaceId>,
@@ -124,6 +125,7 @@ impl Workspace {
             stack: Vec::new(),
             tiled: TileTree::default(),
             focused: None,
+            preview: None,
             popups: Vec::new(),
             overlays: Vec::new(),
             modal_overlay_owners: BTreeMap::new(),
@@ -254,6 +256,23 @@ impl Workspace {
         &self.stack
     }
 
+    /// Presentation-only raise: never changes focus, stack, layout or minimized state.
+    pub fn preview_window(&mut self, window: Option<WindowId>) -> Result<bool, WorkspaceError> {
+        if window.is_some_and(|id| !self.windows.contains_key(&id)) {
+            return Err(WorkspaceError::UnknownWindow);
+        }
+        if self.preview == window {
+            return Ok(false);
+        }
+        self.preview = window;
+        self.bump();
+        Ok(true)
+    }
+
+    pub fn previewed_window(&self) -> Option<WindowId> {
+        self.preview
+    }
+
     pub fn map_window(&mut self, id: WindowId, floating: Rect) -> Result<(), WorkspaceError> {
         if self.windows.contains_key(&id) {
             return Err(WorkspaceError::DuplicateWindow);
@@ -286,6 +305,9 @@ impl Workspace {
         }
         self.tiled.remove(id).map_err(map_layout_error)?;
         self.stack.retain(|window| *window != id);
+        if self.preview == Some(id) {
+            self.preview = None;
+        }
         self.popups.retain(|(_, owner, _)| *owner != id);
         if self.focused == Some(id) {
             self.focused = self.stack.last().copied();
@@ -398,7 +420,7 @@ impl Workspace {
     }
 
     pub fn has_visible_windows(&self) -> bool {
-        self.windows.values().any(|window| !window.minimized)
+        self.preview.is_some() || self.windows.values().any(|window| !window.minimized)
     }
 
     pub fn swap_tiled(&mut self, first: WindowId, second: WindowId) -> Result<(), WorkspaceError> {
@@ -411,6 +433,7 @@ impl Workspace {
         if !self.windows.contains_key(&id) {
             return Err(WorkspaceError::UnknownWindow);
         }
+        self.preview = None;
         self.focused = Some(id);
         if self.layout_mode == LayoutMode::Floating {
             self.raise(id);
@@ -527,7 +550,7 @@ impl Workspace {
 
     pub fn window_geometry(&self, id: WindowId) -> Option<Rect> {
         if self.windows.get(&id)?.minimized {
-            return None;
+            return (self.preview == Some(id)).then(|| self.windows[&id].floating);
         }
         match self.layout_mode {
             LayoutMode::Tiled => self

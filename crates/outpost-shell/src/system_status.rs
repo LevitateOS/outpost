@@ -6,6 +6,21 @@ pub struct AudioState {
     pub muted: bool,
 }
 
+impl AudioState {
+    pub fn icon_name(&self) -> &'static str {
+        if self.muted {
+            "audio-volume-muted-symbolic"
+        } else {
+            match self.percent {
+                0 => "audio-volume-zero-symbolic",
+                1..=33 => "audio-volume-low-symbolic",
+                34..=66 => "audio-volume-medium-symbolic",
+                _ => "audio-volume-high-symbolic",
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NetworkState {
     pub enabled: bool,
@@ -83,6 +98,37 @@ pub fn read_battery_state(root: &Path) -> Result<BatteryState, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volume_icons_follow_level_and_mute_overrides_level() {
+        for (percent, expected) in [
+            (0, "zero"),
+            (1, "low"),
+            (33, "low"),
+            (34, "medium"),
+            (66, "medium"),
+            (67, "high"),
+            (100, "high"),
+            (150, "high"),
+        ] {
+            assert_eq!(
+                AudioState {
+                    percent,
+                    muted: false
+                }
+                .icon_name(),
+                format!("audio-volume-{expected}-symbolic")
+            );
+            assert_eq!(
+                AudioState {
+                    percent,
+                    muted: true
+                }
+                .icon_name(),
+                "audio-volume-muted-symbolic"
+            );
+        }
+    }
 
     #[test]
     fn audio_output_normalizes_volume_and_mute() {

@@ -1,3 +1,23 @@
+# Rail identification, focus, clock and volume — tested, not deployed
+
+Gate 6.593 on improve/user-experience. Owner approved immediate temporary hover
+raise, restore on leave, permanent activation on click, and both visual/audible
+volume feedback. Implementation uses existing scene/GTK/notification paths.
+Window title tooltips remain per window; no grouping. Inactive borders are muted
+neutral; focus keeps the bright theme color. Clock gets extra spacing/padding.
+Volume icons follow zero/low/medium/high/muted levels, with two-second feedback
+and bounded freedesktop tick playback. RPM adds pw-play and sound-theme runtime
+dependencies. No deployment or push.
+
+Core 23 tests pass. Shell 57 regular tests pass; strict Shell/compositor Clippy
+passes. Native hover command sequence passes (0.05s), four-edge/three-size rail
+matrix passes (23.30s), native volume-icon file updates pass (1.22s). Full
+compositor suite passes: 251 passed, 13 ignored (21.94s). Physical hover appearance and
+audible feedback remain for requested deployment and owner review.
+Signed implementation commit on the current branch. Next: requested deployment
+and owner review. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Stable login feedback — layout verified
 
 Gate 6.593, improve/user-experience. Owner requested stationary Sign In controls.

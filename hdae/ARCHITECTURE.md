@@ -353,3 +353,18 @@ profiles must retain automatic device-pixel scaling (-1.0), not substitute the
 separate application text-size preference for output scale. Host and private
 Workspace profile generators share these defaults. Explicit normal density and
 automatic scale in user.js reset older Outpost values on the next browser start.
+
+Rail window hover previews live in the existing Workspace scene plan. A separate
+optional preview ID changes only presentation order; committed stack, keyboard
+focus, tiling and minimized state remain intact. GTK enter/leave commands are
+immediate; click uses existing activation. Leaving the rail, changing view/rail,
+locking or removing the target clears previews. No thumbnail or second hit-test
+path is introduced. Inactive borders use muted neutral text color at low opacity;
+focused borders and rail glow retain the shared bright focus token.
+
+Volume feedback reuses the bounded hardware worker and transient notification
+surface. Successful key/panel operations publish sink state for rail icons; visible
+rails also make non-overlapping five-second reads for external mixer changes.
+The standard freedesktop volume tick plays through pw-play with at most one
+bounded playback process; mute and zero volume never trigger playback or unmute.
+The RPM declares the player and sound-theme dependencies.

@@ -66,6 +66,14 @@ impl Workspace {
                 })
             }));
         }
+        if let Some(id) = self.previewed_window()
+            && let Some(index) = entries
+                .iter()
+                .position(|entry| entry.target == SceneTarget::Client(id))
+        {
+            let entry = entries.remove(index);
+            entries.push(entry);
+        }
         entries.extend(
             self.popups()
                 .iter()

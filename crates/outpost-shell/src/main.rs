@@ -634,6 +634,7 @@ fn build_ui(application: &Application, workspace: usize) {
     let audio_button =
         ui::status_panel_button(workspace, "outpost-audio-symbolic", "Audio", &audio_content);
     audio_button.popover().connect_map(move |_| refresh_audio());
+    watch_audio_icon(audio_button.widget());
     status_tray.append(audio_button.widget());
     let (wifi_content, refresh_wifi) = wifi_panel();
     let wifi_button =
@@ -903,6 +904,18 @@ fn refresh_running_windows(workspace: usize, container: &GtkBox, path: &Path) {
             button.connect_clicked(move |_| {
                 issue_command(&format!("v1 activate-window {workspace} {id}\n"));
             });
+            let hover = gtk::EventControllerMotion::new();
+            hover.connect_enter(move |_, _, _| {
+                issue_command(&format!("v1 preview-window {workspace} {id}\n"));
+            });
+            hover.connect_leave(move |_| {
+                issue_command(&format!("v1 preview-window {workspace} none\n"));
+            });
+            button.add_controller(hover);
+            button.connect_unmap(move |_| {
+                issue_command(&format!("v1 preview-window {workspace} none\n"));
+            });
+
             container.append(&button);
             button
         };
@@ -4867,6 +4880,70 @@ fn run_system_command(arguments: &[&str], callback: impl FnOnce(Result<String, S
     });
 }
 
+fn watch_audio_icon(button: &Button) {
+    let weak = button.downgrade();
+    let update: Rc<dyn Fn(&str)> = Rc::new(move |output| {
+        let Some(button) = weak.upgrade() else {
+            return;
+        };
+        if let Some(state) = parse_audio_state(output) {
+            if let Some(image) = button.child().and_downcast::<Image>() {
+                image.set_icon_name(Some(state.icon_name()));
+            }
+            button.set_tooltip_text(Some(&format!(
+                "Audio · {}%{}",
+                state.percent,
+                if state.muted { " · Muted" } else { "" }
+            )));
+        }
+    });
+    let file = gio::File::for_path(outpost_tokens::runtime_path("outpost-audio-state"));
+    if let Ok(monitor) = file.monitor_file(gio::FileMonitorFlags::NONE, None::<&gio::Cancellable>) {
+        let update = update.clone();
+        let keep_alive = monitor.clone();
+        monitor.connect_changed(move |_, _, _, _| {
+            let _ = &keep_alive;
+            if let Ok(state) =
+                fs::read_to_string(outpost_tokens::runtime_path("outpost-audio-state"))
+            {
+                update(&state);
+            }
+        });
+    }
+    let weak = button.downgrade();
+    let busy = Rc::new(Cell::new(false));
+    let refresh: Rc<dyn Fn()> = Rc::new(move || {
+        let Some(button) = weak.upgrade() else {
+            return;
+        };
+        if !button.is_mapped() || busy.replace(true) {
+            return;
+        }
+        let update = update.clone();
+        let busy = busy.clone();
+        run_system_command(
+            &["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"],
+            move |result| {
+                busy.set(false);
+                if let Ok(output) = result {
+                    update(&output);
+                }
+            },
+        );
+    });
+    let on_map = refresh.clone();
+    button.connect_map(move |_| on_map());
+    // External mixers may change the sink too. Bound reads and never overlap them.
+    let weak = button.downgrade();
+    glib::timeout_add_seconds_local(5, move || {
+        if weak.upgrade().is_none() {
+            return glib::ControlFlow::Break;
+        }
+        refresh();
+        glib::ControlFlow::Continue
+    });
+}
+
 fn audio_panel() -> (GtkBox, Rc<dyn Fn()>) {
     let panel = ui::small_panel("Audio", "Output volume");
     let value = Label::new(Some("Checking…"));
@@ -4980,7 +5057,10 @@ fn audio_panel() -> (GtkBox, Rc<dyn Fn()>) {
                         move |result| {
                             busy.set(false);
                             match result {
-                                Ok(_) => refresh(),
+                                Ok(_) => {
+                                    issue_command("v1 audio-feedback\n");
+                                    refresh();
+                                }
                                 Err(error) => {
                                     syncing.set(true);
                                     slider.set_value(f64::from(accepted.get()));
@@ -5017,7 +5097,10 @@ fn audio_panel() -> (GtkBox, Rc<dyn Fn()>) {
                 move |result| {
                     busy.set(false);
                     match result {
-                        Ok(_) => refresh(),
+                        Ok(_) => {
+                            issue_command("v1 audio-feedback\n");
+                            refresh();
+                        }
                         Err(error) => {
                             value.set_text(&format!("Mute could not be changed · {error}"));
                             volume.set_sensitive(true);
