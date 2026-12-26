@@ -1330,6 +1330,10 @@ impl Preferences {
     }
 
     fn load(path: &Path) -> io::Result<Self> {
+        Self::load_with_initial_background(path, outpost_tokens::initial_background())
+    }
+
+    fn load_with_initial_background(path: &Path, initial: Option<String>) -> io::Result<Self> {
         match std::fs::read_to_string(path) {
             Ok(contents) => Ok(Self::parse(&contents)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -1337,7 +1341,11 @@ impl Preferences {
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_nanos() as u64;
-                Ok(Self::fresh(entropy))
+                let mut preferences = Self::fresh(entropy);
+                if let Some(background) = initial {
+                    preferences.overview_background = background;
+                }
+                Ok(preferences)
             }
             Err(error) => Err(error),
         }
@@ -17726,6 +17734,24 @@ mod tests {
                 .root_access(),
             RootAccess::Blocked
         );
+    }
+
+    #[test]
+    fn overview_inherits_initial_login_artwork_only_for_new_profiles() {
+        let path = std::env::temp_dir().join(format!(
+            "outpost-initial-overview-{}.conf",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut preferences =
+            Preferences::load_with_initial_background(&path, Some("tidal-glass".into())).unwrap();
+        assert_eq!(preferences.overview_background, "tidal-glass");
+        preferences.overview_background = "graphite-current".into();
+        preferences.save(&path).unwrap();
+        let restored =
+            Preferences::load_with_initial_background(&path, Some("tidal-glass".into())).unwrap();
+        assert_eq!(restored.overview_background, "graphite-current");
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

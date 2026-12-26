@@ -835,18 +835,6 @@ mod linux {
         }
     }
 
-    // Only abstract generated designs belong in the first-run login pool.
-    const INITIAL_LOGIN_BACKGROUNDS: [&str; 8] = [
-        "aurora-fold",
-        "ember-reach",
-        "moonstone-drift",
-        "graphite-current",
-        "solar-veil",
-        "violet-strata",
-        "tidal-glass",
-        "moss-circuit",
-    ];
-
     fn needs_initial_login_background(
         configuration: &LoginManagerConfiguration,
         saved_available: bool,
@@ -858,11 +846,33 @@ mod linux {
         if !needs_initial_login_background(configuration, trusted_user_background_available()) {
             return Ok(());
         }
-        let mut random = [0_u8; 1];
-        File::open("/dev/urandom")?.read_exact(&mut random)?;
-        // Eight choices divide the byte range evenly, without modulo bias.
-        let id =
-            INITIAL_LOGIN_BACKGROUNDS[usize::from(random[0]) % INITIAL_LOGIN_BACKGROUNDS.len()];
+        let id = match outpost_tokens::initial_background() {
+            Some(id) => id,
+            None => {
+                let mut random = [0_u8; 1];
+                File::open("/dev/urandom")?.read_exact(&mut random)?;
+                let id = outpost_tokens::INITIAL_BACKGROUNDS[usize::from(random[0]) % 8];
+                fs::create_dir_all(USER_LOGIN_BACKGROUND_DIRECTORY)?;
+                let metadata = fs::symlink_metadata(USER_LOGIN_BACKGROUND_DIRECTORY)?;
+                if !metadata.is_dir() || metadata.uid() != 0 || metadata.mode() & 0o022 != 0 {
+                    return Err(io::Error::other(
+                        "login background directory is not trusted",
+                    ));
+                }
+                let pending = format!("{}.pending", outpost_tokens::INITIAL_BACKGROUND_PATH);
+                let mut file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o644)
+                    .open(&pending)?;
+                file.write_all(id.as_bytes())?;
+                file.set_permissions(fs::Permissions::from_mode(0o644))?;
+                file.sync_all()?;
+                fs::rename(&pending, outpost_tokens::INITIAL_BACKGROUND_PATH)?;
+                File::open(USER_LOGIN_BACKGROUND_DIRECTORY)?.sync_all()?;
+                id.to_owned()
+            }
+        };
         let png = fs::read(format!("/usr/share/outpost/backgrounds/{id}.png"))?;
         install_user_login_background(&png)?;
         log_event("login-background-initialized", &format!("background={id}"));
@@ -1177,8 +1187,8 @@ mod linux {
             configuration.background = None;
             configuration.background_locked = true;
             assert!(!needs_initial_login_background(&configuration, false));
-            assert_eq!(INITIAL_LOGIN_BACKGROUNDS.len(), 8);
-            for id in INITIAL_LOGIN_BACKGROUNDS {
+            assert_eq!(outpost_tokens::INITIAL_BACKGROUNDS.len(), 8);
+            for id in outpost_tokens::INITIAL_BACKGROUNDS {
                 let background = outpost_tokens::background(id).unwrap();
                 assert!(!background.default_eligible);
                 assert_ne!(id, "summary-wallpaper");

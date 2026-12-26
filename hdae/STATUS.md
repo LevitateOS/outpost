@@ -1,3 +1,17 @@
+# Shared first-boot login and Overview artwork — final deployment next
+
+Owner additionally requests new Overview profiles to use the same first-boot
+login design. The root-owned initial-background record preserves the original
+choice independently of subsequent login changes. Preferences load it only when
+no user preferences exist; existing Overview choices remain unchanged. Rocky
+login-manager 28 library and 4 binary tests and strict Clippy passed; focused
+compositor new-profile/persistence regression passed. Log:
+/tmp/outpost-initial-overview.log. Initial dad34c2 RPM deployment succeeded.
+Owner confirmed resetting all Outpost configuration. Backup is stored in VM at
+/var/tmp/outpost-before-first-boot-dad34c2.tar.gz; system, user and greeter settings
+and caches were cleared, factory login configuration restored. Final combined
+build deployment and clean-start persistence checks are next. Gate remains open.
+
 # First-run random login background — tested, VM deployment next
 
 Gate 6.593. Owner requests a random abstract login background on first boot,

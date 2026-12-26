@@ -271,6 +271,26 @@ pub const BACKGROUNDS: [Background; 26] = [
     },
 ];
 
+/// Machine first-boot artwork, retained independently of later login choices.
+pub const INITIAL_BACKGROUND_PATH: &str = "/var/lib/outpost/initial-background";
+pub const INITIAL_BACKGROUNDS: [&str; 8] = [
+    "aurora-fold",
+    "ember-reach",
+    "moonstone-drift",
+    "graphite-current",
+    "solar-veil",
+    "violet-strata",
+    "tidal-glass",
+    "moss-circuit",
+];
+
+pub fn initial_background() -> Option<String> {
+    let id = std::fs::read_to_string(INITIAL_BACKGROUND_PATH).ok()?;
+    INITIAL_BACKGROUNDS
+        .contains(&id.trim())
+        .then(|| id.trim().to_owned())
+}
+
 pub fn background(id: &str) -> Option<Background> {
     BACKGROUNDS
         .iter()
