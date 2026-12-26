@@ -1,3 +1,14 @@
+# Capability/share polish — deployed to local VM
+
+Owner requested redeployment. dd49ef9 compositor and Shell installed with matching
+source/artifact SHA256 verification; login manager active/running, NRestarts=0,
+new greeter started. Rollback: /var/tmp/outpost-before-share-polish.1E4fE5.
+Initial link failed for disk space; only disposable compositor/Shell debug caches
+were removed, leaving 2.8GiB free. Release build and deployment then succeeded.
+Development binaries, RPM metadata unchanged. Owner validation pending, including
+native Browse chooser. Active Gate 6.593, improve/user-experience; skill
+.agents/skills/hdae-development/SKILL.md, reload after context shifts.
+
 # Share form polish — ready for review
 
 Shares now use grouped cards with Browse, destination, a right-aligned write-access

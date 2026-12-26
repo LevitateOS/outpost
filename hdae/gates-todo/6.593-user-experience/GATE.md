@@ -858,3 +858,11 @@ submission validation remain unchanged. Shell 55 tests and native wizard passed;
 strict Clippy passed after callback style cleanup. Native checks cover typed share
 submission and page persistence; interactive folder-chooser acceptance still needs
 installed-session review. Screenshot inspected. Not deployed or pushed.
+
+
+Owner-requested redeployment: dd49ef9 sources verified against VM SHA256 manifest;
+release compositor/Shell installed atomically with matching artifact hashes and
+rollback /var/tmp/outpost-before-share-polish.1E4fE5. Initial link exhausted disk;
+removed only disposable target/debug caches, rebuilt successfully, 2.8GiB free.
+Login manager active/running with zero restarts and new greeter at 09:27:49 VM time.
+Await owner review. Development deployment, no RPM update/push/merge/gate closure.
