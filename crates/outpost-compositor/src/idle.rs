@@ -60,6 +60,29 @@ impl Corners {
         }
     }
 }
+pub struct SleepFade {
+    started: Instant,
+    pub black_submitted: bool,
+}
+impl SleepFade {
+    pub fn new(now: Instant) -> Self {
+        Self {
+            started: now,
+            black_submitted: false,
+        }
+    }
+    pub fn alpha(&self, now: Instant, reduced_motion: bool) -> f32 {
+        if reduced_motion {
+            return 1.0;
+        }
+        let t = (now.saturating_duration_since(self.started).as_secs_f32() / 0.6).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+    pub fn ready(&self, flip_pending: bool) -> bool {
+        self.black_submitted && !flip_pending
+    }
+}
+
 pub struct Runtime {
     pub corners: Corners,
     pub last_input: Instant,
@@ -70,6 +93,7 @@ pub struct Runtime {
     pub display_asleep: bool,
     pub display_attempted: bool,
     pub locking_since: Option<Instant>,
+    pub sleep_fade: Option<SleepFade>,
     worker: Worker,
 }
 impl Runtime {
@@ -85,6 +109,7 @@ impl Runtime {
             display_asleep: false,
             display_attempted: false,
             locking_since: None,
+            sleep_fade: None,
             worker: Worker::new()?,
         })
     }
@@ -93,6 +118,7 @@ impl Runtime {
         self.attempted = false;
         self.display_attempted = false;
         self.locking_since = None;
+        self.sleep_fade = None;
     }
     pub fn held(&mut self, kind: u8, code: u32, pressed: bool) {
         if pressed {
@@ -242,6 +268,23 @@ fn power_source(path: &Path) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sleep_fade_waits_for_black_presentation_and_cancels_on_input() {
+        let now = Instant::now();
+        let mut fade = SleepFade::new(now);
+        assert_eq!(fade.alpha(now, false), 0.0);
+        assert!((fade.alpha(now + Duration::from_millis(300), false) - 0.5).abs() < 0.001);
+        assert_eq!(fade.alpha(now + Duration::from_millis(600), false), 1.0);
+        assert!(!fade.ready(false));
+        fade.black_submitted = true;
+        assert!(!fade.ready(true));
+        assert!(fade.ready(false));
+        assert_eq!(SleepFade::new(now).alpha(now, true), 1.0);
+        let mut runtime = Runtime::new().unwrap();
+        runtime.sleep_fade = Some(fade);
+        runtime.activity(now);
+        assert!(runtime.sleep_fade.is_none());
+    }
     #[test]
     fn corner_dwell_is_atomic_and_inhibition_ends_on_exit() {
         let start = Instant::now();

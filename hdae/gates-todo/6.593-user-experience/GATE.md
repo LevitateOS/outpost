@@ -409,3 +409,12 @@ GPU/session on transient DRM access errors. Seven resume scheduling tests and
 strict Clippy pass. Hardware repeat required after deployment; gate remains open.
 See [hardware evidence](evidence/hardware-sleep-wake.md). AC test timeout restored
 to Never; display 30 minutes and battery 10 minutes retained. No push or merge.
+
+## Lock-to-sleep transition
+Owner confirmed deployed fb10ada preserved the locked session through suspend and
+restored the Workspace after authentication. Owner then requested fade to black
+before sleep. Added 600ms smooth fade after lock readiness; existing compositors
+draw the same full-screen black overlay. Wait for black-frame presentation before
+requesting suspend. Input cancels; failure clears the overlay; reduced motion
+presents black without animation. Six idle tests and strict release Clippy pass.
+Signed follow-up commit ready for deployment and human transition review.

@@ -30,3 +30,9 @@ rendering when DRM returns; unrelated renderer failures retain CPU fallback.
 Seven resume scheduling tests and strict release all-target Clippy pass in Rocky
 VM. This does not establish hardware recovery: deploy the signed fix and repeat
 with the user present, verifying same compositor/session and PAM unlock required.
+
+## Owner retest of fb10ada
+Owner reports installed recovery fix now returns to lock screen after wake and
+restores the existing Workspace on authentication. This resolves the observed
+session-loss reproduction. Owner requested smoothing the visible lock-before-sleep
+transition; fade follow-up needs its own hardware visual review.

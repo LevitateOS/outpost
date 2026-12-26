@@ -66,6 +66,9 @@ impl State {
             return;
         }
         if let Some(error) = self.idle_runtime.poll(now) {
+            self.idle_runtime.sleep_fade = None;
+            self.output_dirty = true;
+            self.full_output_damage = true;
             self.idle_error(error);
         }
         let action = if self
@@ -132,7 +135,18 @@ impl State {
                 self.idle_runtime.locking_since = Some(now);
             }
             if self.lock_surface_ready() {
-                if self.idle_runtime.suspend() {
+                if self.idle_runtime.sleep_fade.is_none() {
+                    self.idle_runtime.sleep_fade = Some(idle::SleepFade::new(now));
+                    self.output_dirty = true;
+                    self.full_output_damage = true;
+                }
+                if self
+                    .idle_runtime
+                    .sleep_fade
+                    .as_ref()
+                    .is_some_and(|fade| fade.ready(self.output.flip_pending))
+                    && self.idle_runtime.suspend()
+                {
                     self.idle_runtime.attempted = true;
                     self.idle_runtime.locking_since = None;
                 }
@@ -146,6 +160,7 @@ impl State {
             }
         }
         if power_allowed
+            && self.idle_runtime.sleep_fade.is_none()
             && !self.output.flip_pending
             && self.idle_runtime.display_due(now, &self.preferences.idle)
         {

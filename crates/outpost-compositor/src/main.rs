@@ -2578,6 +2578,7 @@ struct DirectOutput {
     zoom_notice: Option<MemoryRenderBuffer>,
     notification_toasts: Option<MemoryRenderBuffer>,
     session_transition_overlay: MemoryRenderBuffer,
+    sleep_transition_overlay: MemoryRenderBuffer,
 }
 
 struct WorkspaceBuffers {
@@ -3508,6 +3509,7 @@ impl DirectOutput {
         native_settings: &[(WlSurface, CoreRect)],
         screensaver: Option<&MemoryRenderBuffer>,
         session_fade_alpha: f32,
+        sleep_fade_alpha: f32,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
         let back = 1 - self.front;
@@ -3537,6 +3539,7 @@ impl DirectOutput {
                     native_settings,
                     screensaver,
                     session_fade_alpha,
+                    sleep_fade_alpha,
                     damage,
                 )
             })();
@@ -3580,6 +3583,7 @@ impl DirectOutput {
                     native_settings,
                     screensaver,
                     session_fade_alpha,
+                    sleep_fade_alpha,
                     damage,
                 )
             })();
@@ -3627,6 +3631,7 @@ impl DirectOutput {
         native_settings: &[(WlSurface, CoreRect)],
         screensaver: Option<&MemoryRenderBuffer>,
         session_fade_alpha: f32,
+        sleep_fade_alpha: f32,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<Vec<Rectangle<i32, Physical>>, Box<dyn std::error::Error>>
     where
@@ -3866,6 +3871,19 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
+        let sleep_transition = (sleep_fade_alpha > 0.0)
+            .then(|| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    &self.sleep_transition_overlay,
+                    Some(sleep_fade_alpha),
+                    None,
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
         let session_transition = (session_fade_alpha > 0.0)
             .then(|| {
                 MemoryRenderBufferRenderElement::from_buffer(
@@ -3998,6 +4016,9 @@ impl DirectOutput {
                 draw_render_elements(&mut frame, self.scale, &[screensaver], &damage)?;
             }
             if let Some(transition) = session_transition {
+                draw_render_elements(&mut frame, self.scale, &[transition], &damage)?;
+            }
+            if let Some(transition) = sleep_transition {
                 draw_render_elements(&mut frame, self.scale, &[transition], &damage)?;
             }
             frame.finish()?.wait()?;
@@ -7466,7 +7487,8 @@ impl State {
             || matches!(self.cursor_image, CursorImageStatus::Named(_));
         let hidden = self.screensaver_preview.is_some()
             || self.screensaver.is_covering()
-            || self.session_fade_started.is_some();
+            || self.session_fade_started.is_some()
+            || self.idle_runtime.sleep_fade.is_some();
         let Some(cursor) = self.output.cursor.as_mut() else {
             return;
         };
@@ -7681,8 +7703,16 @@ impl State {
                     animation_now,
                     self.preferences.reduced_motion,
                 ),
+                self.idle_runtime.sleep_fade.as_ref().map_or(0.0, |fade| {
+                    fade.alpha(animation_now, self.preferences.reduced_motion)
+                }),
                 &output_damage,
             )?;
+            if let Some(fade) = self.idle_runtime.sleep_fade.as_mut()
+                && fade.alpha(animation_now, self.preferences.reduced_motion) >= 1.0
+            {
+                fade.black_submitted = true;
+            }
             self.next_content_frame_at = self
                 .screensaver_preview
                 .map(|preview| preview.started_at)
@@ -7804,6 +7834,15 @@ impl State {
             if self.view_mode == ViewMode::Overview {
                 self.set_overview_hovered(hovered);
             }
+        }
+        if self
+            .idle_runtime
+            .sleep_fade
+            .as_ref()
+            .is_some_and(|fade| !fade.black_submitted)
+        {
+            self.output_dirty = true;
+            self.full_output_damage = true;
         }
         if self.view_transition.is_some() {
             self.output_dirty = true;
@@ -9072,6 +9111,10 @@ impl State {
             &event,
             InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
         ) {
+            if self.idle_runtime.sleep_fade.is_some() {
+                self.output_dirty = true;
+                self.full_output_damage = true;
+            }
             self.idle_runtime.activity(Instant::now());
             match &event {
                 InputEvent::Keyboard { event } => self.idle_runtime.held(
@@ -13252,6 +13295,14 @@ fn create_direct_output(
             zoom_notice: None,
             notification_toasts: None,
             session_transition_overlay: create_session_transition_overlay(output_size)?,
+            sleep_transition_overlay: MemoryRenderBuffer::from_slice(
+                &[0, 0, 0, 255],
+                Fourcc::Argb8888,
+                (1, 1),
+                1,
+                Transform::Normal,
+                None,
+            ),
         },
         notifier,
     ))

@@ -1,3 +1,15 @@
+# Lock-to-sleep fade — ready for deployment
+
+Active gate 6.593, branch improve/user-experience. Owner reports deployed fb10ada
+now wakes to the lock screen and restores the existing Workspace after unlocking.
+Requested a fade to black before sleep. Implemented a 600ms smooth fade after the
+lock surface is ready, using the existing CPU/GPU composition path. Suspend waits
+for black-frame presentation. Input cancels; reduced motion skips animation but
+still presents black. Six idle tests and strict all-target release Clippy pass.
+Not deployed; next: deployment agent installs signed fade commit, owner repeats
+hardware suspend to review transition. No push/merge or automatic suspend.
+Active skill .agents/skills/hdae-development/SKILL.md; reload on context shifts.
+
 # Hardware suspend recovery — fix ready for deployment
 
 Active gate 6.593, branch improve/user-experience. Active skill
