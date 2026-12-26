@@ -131,7 +131,7 @@ pub fn present_requested(app: &Application) {
         .build();
     labeled(&main, "Name", &name);
     let selected = Rc::new(RefCell::new(offer.profile.clone()));
-    let root_access = gtk::CheckButton::with_label("Allow root access");
+    let root_access = Switch::new();
     root_access.set_active(offer.root.0);
     root_access.set_sensitive(offer.root.1);
     root_access.set_tooltip_text(Some(if offer.root.1 {
@@ -280,18 +280,23 @@ pub fn present_requested(app: &Application) {
     });
     add_page(&stack, &isolation, "isolation");
     let capability_page = GtkBox::new(Orientation::Vertical, 8);
-    capability_page.append(&root_access);
     let scope = Label::new(Some(
         "These controls restrict the Workspace environment. They do not grant administrator privileges or override OS permissions. The selected isolation profile may impose additional restrictions.",
     ));
     scope.set_wrap(true);
     scope.set_xalign(0.0);
+    scope.add_css_class("outpost-card-detail");
     capability_page.append(&scope);
+    capability_page.append(&capability_row(
+        "Allow root access",
+        "Permit authenticated sudo within this Workspace. OS permissions still apply.",
+        &root_access,
+    ));
     let mut capabilities = Vec::new();
     for (key, enabled, editable, _title) in &offer.capabilities {
         let control = outpost_platform::WorkspaceCapability::parse(key)
             .and_then(outpost_platform::workspace_os_capability_control);
-        let button = gtk::CheckButton::with_label(control.map_or("", |(title, _)| title));
+        let button = Switch::new();
         button.set_active(*enabled);
         button.set_sensitive(*editable);
         if !editable {
@@ -299,13 +304,8 @@ pub fn present_requested(app: &Application) {
                 "Managed by administrator policy or unavailable in this build.",
             ));
         }
-        if let Some((_, detail)) = control {
-            capability_page.append(&button);
-            let description = Label::new(Some(detail));
-            description.set_wrap(true);
-            description.set_xalign(0.0);
-            description.add_css_class("dim-label");
-            capability_page.append(&description);
+        if let Some((title, detail)) = control {
+            capability_page.append(&capability_row(title, detail, &button));
         }
         capabilities.push((key.clone(), button));
     }
@@ -320,7 +320,7 @@ pub fn present_requested(app: &Application) {
         install.set_active(install.is_active() && update.is_active());
         install.set_sensitive(install.is_sensitive() && update.is_sensitive());
         let update = update.clone();
-        install.connect_toggled(move |install| update.set_active(install.is_active()));
+        install.connect_active_notify(move |install| update.set_active(install.is_active()));
     }
     add_page(&stack, &capability_page, "capabilities");
     inset.append(&stack);
@@ -460,13 +460,41 @@ fn labeled(parent: &GtkBox, title: &str, widget: &impl IsA<gtk::Widget>) {
     parent.append(&label);
     parent.append(widget);
 }
+fn capability_row(title: &str, detail: &str, toggle: &Switch) -> GtkBox {
+    let row = GtkBox::new(Orientation::Horizontal, 20);
+    row.add_css_class("outpost-setting-row");
+    row.add_css_class("outpost-capability-row");
+    let labels = GtkBox::new(Orientation::Vertical, 4);
+    labels.set_hexpand(true);
+    labels.set_valign(Align::Center);
+    let heading = Label::new(Some(title));
+    heading.add_css_class("outpost-card-title");
+    heading.set_xalign(0.0);
+    let description = Label::new(Some(detail));
+    description.add_css_class("outpost-card-detail");
+    description.set_xalign(0.0);
+    description.set_wrap(true);
+    description.set_max_width_chars(64);
+    labels.append(&heading);
+    labels.append(&description);
+    row.append(&labels);
+    toggle.set_widget_name(title);
+    toggle.set_valign(Align::Center);
+    toggle.set_halign(Align::End);
+    if toggle.tooltip_text().is_none() {
+        toggle.set_tooltip_text(Some(title));
+    }
+    row.append(toggle);
+    row
+}
+
 fn creation_command(
     token: u64,
     profile: &str,
     title: &str,
     root: bool,
     network: bool,
-    capabilities: &[(String, gtk::CheckButton)],
+    capabilities: &[(String, Switch)],
     shares: &[ShareRow],
 ) -> Result<String, String> {
     let disabled: Vec<_> = capabilities
@@ -544,7 +572,7 @@ mod tests {
         atomic::{AtomicBool, Ordering},
     };
 
-    const OFFER: &str = "v1 42\ntitle 436166c3a9\nprofile host-access\nroot 1 1\nnetwork 1 1\nreadwrite 1\nprofile-option host-access 1\nprofile-option ephemeral 1\nprofile-option sandboxed 1\ncapability camera 1 1 43616d657261\ncapability usb 0 0 555342\n";
+    const OFFER: &str = "v1 42\ntitle 436166c3a9\nprofile host-access\nroot 1 1\nnetwork 1 1\nreadwrite 1\nprofile-option host-access 1\nprofile-option ephemeral 1\nprofile-option sandboxed 1\ncapability camera 1 1 43616d657261\ncapability usb 0 0 555342\ncapability account-management 1 1 41\ncapability microphone 1 1 41\ncapability software-install 1 1 41\ncapability software-update 1 1 41\ncapability system-configuration 1 1 41\n";
     #[test]
     fn malformed_workspace_offers_are_rejected() {
         assert!(Offer::parse(OFFER).is_some());
@@ -571,6 +599,17 @@ mod tests {
                     .downcast::<gtk::CheckButton>()
                     .ok()
                     .filter(|button| button.label().as_deref() == Some(label))
+            })
+            .unwrap()
+    }
+    fn capability_switch(w: &gtk::Window, title: &str) -> Switch {
+        descendants(w.upcast_ref())
+            .into_iter()
+            .find_map(|widget| {
+                widget
+                    .downcast::<Switch>()
+                    .ok()
+                    .filter(|toggle| toggle.widget_name() == title)
             })
             .unwrap()
     }
@@ -684,8 +723,15 @@ mod tests {
         capture(&w, "workspace-isolation");
         click(&w, &button(&w, "Back"));
         click(&w, &button(&w, "Capabilities"));
-        check(&w, "Camera devices").set_active(false);
-        assert!(!check(&w, "USB device access").is_sensitive());
+        let camera = capability_switch(&w, "Camera devices");
+        camera.set_active(false);
+        let root = capability_switch(&w, "Allow root access");
+        settle();
+        let camera_bounds = camera.compute_bounds(&w).unwrap();
+        let root_bounds = root.compute_bounds(&w).unwrap();
+        assert!((camera_bounds.x() - root_bounds.x()).abs() < 1.0);
+        assert!(camera_bounds.x() > w.width() as f32 * 0.75);
+        assert!(!capability_switch(&w, "USB device access").is_sensitive());
         capture(&w, "workspace-capabilities");
         click(&w, &button(&w, "Back"));
         click(&w, &button(&w, "Isolation and folder shares"));

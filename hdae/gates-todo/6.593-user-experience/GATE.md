@@ -837,3 +837,14 @@ Atomic replacement with rollback hardlinks at
 /var/tmp/outpost-before-workspace-gtk.u6deu4. Login manager restart successful,
 active/running, NRestarts=0; new greeter logged at 09:17:17 VM time. Development
 binary deployment only; RPM metadata unchanged. Await owner installed UI review.
+
+
+Capabilities visual follow-up: owner requested a table-like list with controls on
+the right. Replaced creation capability/root checkboxes with GTK Switches, using
+compact shared Settings rows: title/detail left, consistently aligned switch right.
+Preserved policy sensitivity, hidden defaults and install/update coupling. Full
+catalog fixture now included. Shell 55 tests passed; native wizard passed after
+final spacing (12.83s), including right-column bounds, disabled policy control,
+submission and page persistence. Strict Shell Clippy passed before final spacing;
+format/diff checks pass. Full-list screenshot inspected. Not deployed; prior VM
+build remains installed. No push, merge or gate closure.

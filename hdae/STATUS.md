@@ -1,3 +1,11 @@
+# Capability rows — ready for review
+
+Creation Capabilities now use compact Settings-style rows and right-aligned GTK
+Switches, including root access. Full-list screenshot inspected and native wizard
+checks pass. Source change is not deployed; VM still has the prior wizard build.
+Continue Gate 6.593 on improve/user-experience. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # GTK4 Workspace wizard — deployed to local VM
 
 Owner requested deployment for validation. Compositor and Shell release binaries
