@@ -1,3 +1,14 @@
+# Sidebar popup correction — deployed to local VM
+
+Gate 6.593, improve/user-experience. Corrected popup minimum sizing to include CSS
+chrome and use monitor bounds before opening. Owner confirmed panels open again.
+Bottom status popups are now fixed-size per owner request; workflow panels retain
+resizing. Shell unit tests, strict Clippy, native restoration/resize/page-walk tests
+and new popup sizing regression pass. Clean Shell deployed without restarting the
+session; diagnostic launcher removed. Next: owner continues VM review. No push,
+merge or gate closure. Active skill .agents/skills/hdae-development/SKILL.md; reload
+after context shifts.
+
 # Matte desktop panels and persistence — ready for review
 
 Active gate 6.593, branch improve/user-experience. Owner approved the smooth Ember

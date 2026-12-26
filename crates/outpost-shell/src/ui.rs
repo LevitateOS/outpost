@@ -566,12 +566,12 @@ pub fn resizable_surface(
         &format!("size-{key}"),
     )));
     let preferred = Rc::new(Cell::new((
-        if state.borrow().number("width") > 0.0 {
+        if !compact && state.borrow().number("width") > 0.0 {
             state.borrow().number("width") as i32
         } else {
             default.0
         },
-        if state.borrow().number("height") > 0.0 {
+        if !compact && state.borrow().number("height") > 0.0 {
             state.borrow().number("height") as i32
         } else {
             default.1
@@ -580,13 +580,28 @@ pub fn resizable_surface(
     let viewport = viewport.as_ref().clone();
     viewport.set_hexpand(true);
     viewport.set_vexpand(true);
-    let bounds = Rc::new(Cell::new((1920, 1080)));
+    // Size the complete surface (including CSS chrome), before its popup maps.
+    // A hard minimum on the inner viewport can exceed the compositor configure
+    // by the border/padding width, causing GTK to dismiss the popup immediately.
+    let initial_bounds = surface
+        .display()
+        .monitors()
+        .item(0)
+        .and_downcast::<gtk::gdk::Monitor>()
+        .map(|monitor| {
+            let g = monitor.geometry();
+            (g.width(), g.height())
+        })
+        .unwrap_or((1920, 1080));
+    let bounds = Rc::new(Cell::new(initial_bounds));
     let apply: Rc<dyn Fn((i32, i32))> = Rc::new({
-        let viewport = viewport.clone();
+        let target = surface.downgrade();
         let bounds = bounds.clone();
         move |requested| {
             let (w, h) = outpost_tokens::panel_size(bounds.get(), requested, compact);
-            viewport.set_size_request(w, h);
+            if let Some(target) = target.upgrade() {
+                target.set_size_request(w, h);
+            }
         }
     });
     // Do not overwrite a larger saved preference merely because this display is smaller.
@@ -608,7 +623,7 @@ pub fn resizable_surface(
     });
     surface.connect_realize({
         let preferred = preferred.clone();
-        let viewport = viewport.downgrade();
+        let viewport = surface.downgrade();
         let bounds = bounds.clone();
         move |surface| {
             if let Some(monitor) = surface
@@ -632,6 +647,9 @@ pub fn resizable_surface(
         }
     });
     apply(preferred.get());
+    if compact {
+        return;
+    }
     let motion = gtk::EventControllerMotion::new();
     motion.connect_motion({
         let surface = surface.downgrade();
@@ -664,11 +682,10 @@ pub fn resizable_surface(
     drag.connect_drag_begin({
         let surface = surface.downgrade();
         let start = start.clone();
-        let viewport = viewport.clone();
         move |gesture, x, y| {
             if let Some(surface) = surface.upgrade() {
                 let (dx, dy) = resize_edges(surface.width(), surface.height(), x, y);
-                start.set((viewport.width(), viewport.height(), dx, dy));
+                start.set((surface.width(), surface.height(), dx, dy));
                 gesture.set_state(if dx == 0 && dy == 0 {
                     gtk::EventSequenceState::Denied
                 } else {

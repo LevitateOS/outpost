@@ -75,9 +75,10 @@ view. The live Workspace is never replaced with a screenshot.
 
 Workflow panels default to 1120×780 logical pixels, capped at 1440×1000, with
 screen-relative height and space outside the rail. Small outputs constrain those
-sizes; compact status panels default to 380×360 and cap their width at 560.
-Dragging a panel edge or corner changes its size around its existing rail/center
-anchor. Each panel remembers the chosen size; temporarily clamping it on a smaller
+sizes; compact status panels stay fixed at 380×360, constrained to fit the screen,
+without resize handles or remembered custom sizes. Dragging a workflow panel edge
+or corner changes its size around its existing rail/center anchor. Each workflow
+panel remembers the chosen size; temporarily clamping it on a smaller
 display does not replace the saved preference. Monitor geometry changes reapply
 bounds. No dimming is added around sidebar panels.
 

@@ -281,17 +281,17 @@ fn panel_resize_remembers_size_and_ignores_interior_drags() {
         let window = show(&surface);
         (surface, content, window)
     };
-    let (surface, content, window) = make();
+    let (surface, _content, window) = make();
     let controllers = surface.observe_controllers();
     let gesture = (0..controllers.n_items())
         .find_map(|i| controllers.item(i).and_downcast::<gtk::GestureDrag>())
         .unwrap();
-    let before = (content.width(), content.height());
+    let before = (surface.width(), surface.height());
     gesture.emit_by_name::<()>("drag-begin", &[&100.0_f64, &100.0_f64]);
     gesture.emit_by_name::<()>("drag-update", &[&-200.0_f64, &-100.0_f64]);
     gesture.emit_by_name::<()>("drag-end", &[&-200.0_f64, &-100.0_f64]);
     settle();
-    assert_eq!((content.width(), content.height()), before);
+    assert_eq!((surface.width(), surface.height()), before);
     gesture.emit_by_name::<()>(
         "drag-begin",
         &[
@@ -307,10 +307,75 @@ fn panel_resize_remembers_size_and_ignores_interior_drags() {
     assert_eq!(saved.number("height"), f64::from(before.1 - 100));
     window.close();
     settle();
-    let (_, content, window) = make();
+    let (surface, _, window) = make();
     // This test window's own default size may be larger; the requested panel size is exact.
-    assert_eq!(content.width_request(), before.0 - 200);
-    assert_eq!(content.height_request(), before.1 - 100);
+    assert_eq!(surface.width_request(), before.0 - 200);
+    assert_eq!(surface.height_request(), before.1 - 100);
     window.close();
     settle();
+}
+
+#[test]
+#[ignore = "requires isolated native GTK display and config"]
+fn rail_buttons_open_and_switch_popovers() {
+    assert_eq!(env::var("OUTPOST_SETTINGS_TEST").as_deref(), Ok("1"));
+    gtk::init().unwrap();
+    let provider = gtk::CssProvider::new();
+    provider.load_from_data(&outpost_tokens::shell_stylesheet_for(Appearance::Dark));
+    gtk::style_context_add_provider_for_display(
+        &gdk::Display::default().unwrap(),
+        &provider,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    let mut saved = panel_state::PanelState::load(905, "size-Files");
+    saved.set("height", 5000);
+    saved.save();
+    let rail = GtkBox::new(Orientation::Vertical, 4);
+    let content = ui::large_panel("Files", "Test navigation");
+    let files = ui::panel_button(905, "folder-symbolic", "Files", &content);
+    let status = ui::status_panel_button(
+        905,
+        "audio-volume-high-symbolic",
+        "Audio",
+        &Label::new(Some("Audio controls")),
+    );
+    let status_surface = status.popover().child().unwrap();
+    let controllers = status_surface.observe_controllers();
+    assert!(
+        !(0..controllers.n_items()).any(|i| controllers
+            .item(i)
+            .is_some_and(|c| c.is::<gtk::GestureDrag>())),
+        "status popups must not resize"
+    );
+    ui::coordinate_panel_buttons(&[files.clone(), status.clone()]);
+    rail.append(files.widget());
+    rail.append(status.widget());
+    let window = gtk::Window::builder()
+        .default_width(72)
+        .default_height(800)
+        .decorated(false)
+        .child(&rail)
+        .build();
+    window.present();
+    settle();
+    assert_eq!(window.width(), 72, "popover changed rail width");
+    for button in [&files, &status, &files] {
+        button.emit_clicked();
+        settle();
+        assert!(
+            button.popover().is_mapped(),
+            "{} did not map",
+            button.tooltip_text().unwrap()
+        );
+        assert!(button.popover().width() > 100);
+        let monitor = gtk::prelude::WidgetExt::display(&window)
+            .monitor_at_surface(&window.surface().unwrap())
+            .unwrap();
+        assert!(
+            button.popover().height()
+                <= outpost_tokens::workflow_panel_height(monitor.geometry().height()),
+            "panel chrome exceeded output budget"
+        );
+    }
+    window.close();
 }

@@ -470,3 +470,22 @@ VM/hardware install, real pointer-drag review in Outpost, and owner visual accep
 remain pending. No deployment, push, merge or gate closure. Next: owner reviews the
 screenshots/build and chooses deployment. Active skill remains
 .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+### Sidebar popup sizing regression
+Owner reported rail buttons did not open panels after VM deployment. The live
+Wayland trace reproduced a 722px minimum popup receiving a 720px configure, then
+GTK destroying it before attaching a buffer. The inner viewport minimum excluded
+CSS chrome and initially used guessed display bounds. Size requests now apply to
+the complete surface and start from the advertised monitor size. Live Files popup
+then remained mapped and attached a 1120x720 buffer. Owner confirmed Files, Settings
+and bottom panels open normally. Owner additionally requested fixed-size bottom
+status popups; these now have no resize gesture/cursor or saved custom size.
+
+Verification: 54 regular Shell tests, strict all-target Clippy, full private Weston
+Settings page walks and restoration/resize tests pass. Added a narrow-rail native
+popup open/switch regression with a deliberately oversized saved height, CSS chrome
+budget assertion, and a check that status panels have no resize gesture. Final
+fixed-status regression also passes at 1280x800. Clean release Shell deployed to
+the local VM; temporary automatic popup/protocol diagnostics removed from the
+installed launcher. Compositor and session stayed running during the shell refresh.
+No push, merge or gate closure.
