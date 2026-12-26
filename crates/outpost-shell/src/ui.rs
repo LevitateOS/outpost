@@ -204,15 +204,15 @@ pub fn date_panel_button(
     clock.append(&weekday);
     clock.append(&date);
     clock.append(&time);
-    let update_clock = move || {
-        let (weekday_text, date_text, time_text) = crate::date_labels();
-        weekday.set_text(&weekday_text);
-        date.set_text(&date_text);
-        time.set_text(&time_text);
+    refresh_rail_clock(&clock);
+    let weak_clock = clock.downgrade();
+    gtk::glib::timeout_add_seconds_local(5, move || {
+        let Some(clock) = weak_clock.upgrade() else {
+            return gtk::glib::ControlFlow::Break;
+        };
+        refresh_rail_clock(&clock);
         gtk::glib::ControlFlow::Continue
-    };
-    update_clock();
-    gtk::glib::timeout_add_seconds_local(5, update_clock);
+    });
     button.set_child(Some(&clock));
 
     let popover = Popover::new();
@@ -222,6 +222,25 @@ pub fn date_panel_button(
     popover.set_autohide(STATUS_CONTRACT.autohide);
     let refresh = attach_status_popover(&popover, content, workspace, tooltip);
     panel_control(button, popover, refresh)
+}
+
+pub(super) fn refresh_rail_clock(clock: &GtkBox) {
+    let (weekday, date, time) = crate::date_labels();
+    let horizontal = clock.orientation() == Orientation::Horizontal;
+    let texts = if horizontal {
+        [format!("{weekday} ·"), format!("{date} ·"), time]
+    } else {
+        [weekday, date, time]
+    };
+    let mut child = clock.first_child();
+    for text in texts {
+        if let Some(widget) = child {
+            child = widget.next_sibling();
+            if let Some(label) = widget.downcast_ref::<Label>() {
+                label.set_text(&text);
+            }
+        }
+    }
 }
 
 pub fn panel_button(

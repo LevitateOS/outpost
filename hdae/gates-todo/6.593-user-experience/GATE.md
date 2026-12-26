@@ -1071,3 +1071,33 @@ Final check completed after SSH recovered: running login-manager PIDs 25397 and
 file digests. A fresh SSH check confirms the same OLM MainPID active and zero
 restarts. No cause established for transient SSH unresponsiveness; no sleep
 fix was attempted. Deployment verification complete; physical review pending.
+
+
+### Bottom default, horizontal clock and focused application glow
+Owner requested bottom placement for new Workspaces, a less cramped horizontal
+clock, and matching focused-window/icon feedback; selected soft tinted glow.
+New and reused closed slots now start at Bottom/Medium. Saved explicit placement
+is retained on reload. Top/bottom clocks use one line (weekday · date · time),
+with the existing clock-format preference; side rails retain three lines.
+
+The existing focused border already uses palette.focus. Publish focused state
+through the existing window-state feed and use that exact token for a soft inset
+GTK icon glow. Resolve focus directly from the callback surface to avoid keyboard
+lock re-entry. Skip identical state writes and retain button objects for stable
+window lists so focus updates do not interrupt gestures. No background sampling,
+new renderer or continuous blur pass is introduced.
+
+Evidence: Shell 56 tests, Tokens 32 (known unrelated stylesheet geometry failure
+excluded), compositor 245 tests pass. Native four-edge/three-size clock/icon/popup
+matrix passes (26.52s), rapid shrink with Settings open passes (4.53s), focus class
+transfer/minimization/clearing and button identity regression passes (1.50s).
+Bottom 44px clock capture inspected. Strict Shell Clippy passes. Final compositor
+rail checks (10) and strict Clippy pass after the shared configuration refactor. Installed-session
+focus appearance remains for owner review; no VM deployment, push or gate closure.
+
+Owner additionally requested a divider between date/time and status icons. Added
+one native GtkSeparator that rotates with the rail, keeping a compact fixed
+length and centered alignment. Native matrix now asserts its orientation and
+nonzero allocation alongside clock/icon containment. Final Shell 56, native matrix (25.24s), strict Shell Clippy and formatting pass.
+Bottom 44px capture inspected with the divider visible. Signed commit on the
+existing branch; installed VM unchanged.

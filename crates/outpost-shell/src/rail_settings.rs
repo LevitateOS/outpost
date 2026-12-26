@@ -7,7 +7,7 @@ pub(super) fn configuration(workspace: usize) -> (String, i32) {
     let text = fs::read_to_string(preferences_path()).unwrap_or_default();
     let edge = scoped_preference(&text, workspace, "rail-edge")
         .filter(|s| matches!(s.as_str(), "left" | "right" | "top" | "bottom"))
-        .unwrap_or_else(|| "left".into());
+        .unwrap_or_else(|| "bottom".into());
     let size = scoped_preference(&text, workspace, "rail-size")
         .and_then(|s| s.parse::<i32>().ok())
         .and_then(outpost_tokens::saved_rail_width)
@@ -49,6 +49,7 @@ pub struct Layout {
     pub status: GtkBox,
     pub tray: GtkBox,
     pub separator: Separator,
+    pub clock_separator: Separator,
     pub panels: Vec<ui::PanelButton>,
 }
 
@@ -89,11 +90,19 @@ pub fn watch(workspace: usize, window: &ApplicationWindow, layout: Layout) {
         for container in [&layout.rail, &layout.running, &layout.status, &layout.tray] {
             container.set_orientation(orientation);
         }
-        layout.separator.set_orientation(if horizontal {
-            Orientation::Vertical
-        } else {
-            Orientation::Horizontal
-        });
+        for separator in [&layout.separator, &layout.clock_separator] {
+            separator.set_orientation(if horizontal {
+                Orientation::Vertical
+            } else {
+                Orientation::Horizontal
+            });
+        }
+        layout.clock_separator.set_size_request(
+            if horizontal { 1 } else { 24 },
+            if horizontal { 24 } else { 1 },
+        );
+        layout.clock_separator.set_halign(Align::Center);
+        layout.clock_separator.set_valign(Align::Center);
         layout.spacer.set_hexpand(horizontal);
         layout.spacer.set_vexpand(!horizontal);
         layout.rail.set_size_request(
@@ -114,13 +123,23 @@ pub fn watch(workspace: usize, window: &ApplicationWindow, layout: Layout) {
         });
         layout.tray.set_halign(Align::Center);
         layout.tray.set_valign(Align::Center);
+        for panel in &layout.panels {
+            let button = panel.widget();
+            if button.has_css_class("outpost-date-button")
+                && let Some(clock) = button.child().and_downcast::<GtkBox>()
+            {
+                clock.set_orientation(orientation);
+                clock.set_spacing(if horizontal { 5 } else { 0 });
+                ui::refresh_rail_clock(&clock);
+            }
+        }
         let ratio = size as f64 / RAIL_WIDTH as f64;
         let padding = (6.0 * ratio).floor() as i32;
         let target = size - 2 * padding;
         let status_target = (28.0 * ratio).round() as i32;
         let icon = icon_size(size, 24);
         let status_icon = icon_size(size, 20);
-        provider.load_from_data(&format!(".outpost-rail {{ padding: {padding}px; }} .outpost-rail > button, .outpost-rail .outpost-running-windows > button {{ min-width: {target}px; min-height: {target}px; }} .outpost-rail button.outpost-status-button {{ min-width: {status_target}px; min-height: {status_target}px; }} .outpost-rail button.outpost-date-button {{ padding: 0px 2px; }} .outpost-rail .outpost-date-day {{ font-size: {}px; }} .outpost-rail .outpost-date-time {{ font-size: {}px; }}", (9.0*ratio).round(), (11.0*ratio).round()));
+        provider.load_from_data(&format!(".outpost-rail {{ padding: {padding}px; }} .outpost-rail > button, .outpost-rail .outpost-running-windows > button {{ min-width: {target}px; min-height: {target}px; }} .outpost-rail button.outpost-status-button {{ min-width: {status_target}px; min-height: {status_target}px; }} .outpost-rail button.outpost-date-button {{ padding: 0px 2px; }} .outpost-rail .outpost-date-day {{ font-size: {}px; }} .outpost-rail .outpost-date-time {{ font-size: {}px; }}", if horizontal { 11.0 } else { (9.0*ratio).round() }, if horizontal { 14.0 } else { (11.0*ratio).round() }));
         fn resize_icons(widget: &gtk::Widget, normal: i32, small: i32, status: bool) {
             if widget.is::<Button>() {
                 widget.set_size_request(-1, -1);
@@ -204,6 +223,41 @@ mod tests {
                 assert!(pixels <= size - 12);
             }
         }
+    }
+
+    #[test]
+    #[ignore = "requires private tools/test-overview-ui.sh"]
+    fn native_running_window_focus_updates_without_replacing_buttons() {
+        gtk::init().unwrap();
+        let app = Application::builder()
+            .application_id("org.resf.outpost.RailFocusTest")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(None::<&gio::Cancellable>).unwrap();
+        build_ui(&app, 1);
+        for window in app.windows() {
+            window.close();
+        }
+        let path = outpost_tokens::runtime_path("rail-focus-test");
+        let container = GtkBox::new(Orientation::Horizontal, 4);
+        fs::write(&path, "v2\n1\toutpost-files-symbolic\tfocused\tFiles\n2\toutpost-search-symbolic\tvisible\tSearch\n").unwrap();
+        refresh_running_windows(1, &container, &path);
+        let first = container.first_child().unwrap();
+        let second = first.next_sibling().unwrap();
+        assert!(first.has_css_class("window-focused"));
+        assert!(!second.has_css_class("window-focused"));
+        fs::write(&path, "v2\n1\toutpost-files-symbolic\tminimized\tFiles\n2\toutpost-search-symbolic\tfocused\tSearch\n").unwrap();
+        refresh_running_windows(1, &container, &path);
+        assert_eq!(container.first_child(), Some(first.clone()));
+        assert_eq!(first.next_sibling(), Some(second.clone()));
+        assert!(!first.has_css_class("window-focused"));
+        assert!(first.has_css_class("minimized"));
+        assert!(second.has_css_class("window-focused"));
+        fs::write(&path, "v2\n1\toutpost-files-symbolic\tvisible\tFiles\n2\toutpost-search-symbolic\tvisible\tSearch\n").unwrap();
+        refresh_running_windows(1, &container, &path);
+        assert!(!first.has_css_class("minimized"));
+        assert!(!second.has_css_class("window-focused"));
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
@@ -451,6 +505,19 @@ mod tests {
                         );
                     }
                 }
+                let divider = controls
+                    .iter()
+                    .find(|w| w.has_css_class("outpost-clock-divider"))
+                    .unwrap();
+                assert_eq!(
+                    divider.downcast_ref::<Separator>().unwrap().orientation(),
+                    if horizontal {
+                        Orientation::Vertical
+                    } else {
+                        Orientation::Horizontal
+                    }
+                );
+                assert!(divider.width() > 0 && divider.height() > 0);
                 let date = controls
                     .iter()
                     .find(|w| w.has_css_class("outpost-date-button"))
@@ -468,8 +535,14 @@ mod tests {
                 let day_bounds = weekday.compute_bounds(date).unwrap();
                 let date_bounds = calendar_date.compute_bounds(date).unwrap();
                 let time_bounds = time.compute_bounds(date).unwrap();
-                assert!(day_bounds.y() + day_bounds.height() <= date_bounds.y());
-                assert!(date_bounds.y() + date_bounds.height() <= time_bounds.y());
+                if horizontal {
+                    assert!(day_bounds.x() + day_bounds.width() <= date_bounds.x());
+                    assert!(date_bounds.x() + date_bounds.width() <= time_bounds.x());
+                    assert!(weekday.text().ends_with('·'));
+                } else {
+                    assert!(day_bounds.y() + day_bounds.height() <= date_bounds.y());
+                    assert!(date_bounds.y() + date_bounds.height() <= time_bounds.y());
+                }
                 assert!(day_bounds.y() >= 0.0);
                 assert!(time_bounds.y() + time_bounds.height() <= date.height() as f32);
                 let first = overview.compute_bounds(&w).unwrap();

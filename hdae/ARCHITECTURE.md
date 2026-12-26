@@ -224,7 +224,11 @@ starts a thumbnail renderer. Explicit Preview retains the live renderer path.
 Preference acknowledgements and background imports run off GTK's event loop;
 rejected controls restore their accepted value with visible feedback. Hardware
 commands retain bounded asynchronous subprocesses and refresh after changes.
-Rail placement and logical thickness are per-Workspace preferences. The domain
+Rail placement and logical thickness are per-Workspace preferences. Newly created
+Workspaces start at the bottom, including reused closed slots; explicit saved
+placement survives reload. Horizontal rails show weekday, date and time inline,
+while vertical rails retain the stacked clock. A native separator divides the
+clock from status icons and rotates with the rail. The domain
 model owns rail/work-area rectangles for all four edges; scene drawing and input
 routing consume those same rectangles. GTK observes persisted settings to rotate
 its containers and scale targets, without restarting the Workspace. Thickness
@@ -314,3 +318,10 @@ render start, so draw time is included in the frame budget. CPU/GPU Sun shading
 shares three smoothly blended, world-fixed photographic projections to avoid
 edge-on strip stretching; this is a reconstruction from the credited disc,
 not a complete observational map. The flight path is unchanged.
+
+Focused application rail items use a soft inset glow from the same workspace
+palette focus token as compositor window borders. The compositor publishes focus
+with window state on keyboard-focus changes, resolving the callback surface
+without querying the keyboard under its lock. Unchanged state is not rewritten;
+Shell retains buttons when window identities/order are unchanged and updates
+focus/minimized classes in place. Minimized windows cannot be marked focused.

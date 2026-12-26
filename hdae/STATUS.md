@@ -1,3 +1,22 @@
+# Bottom rail, horizontal clock and focus glow — tested, not deployed
+
+Gate 6.593 on improve/user-experience. Owner approved bottom defaults for newly
+created Workspaces, a readable inline horizontal clock, and a soft tinted icon
+glow matching the focused window border, plus a divider between status icons and
+clock. Implemented in shared preference/layout,
+GTK clock and compositor window-state paths. Reused closed slots also reset to
+Bottom/Medium; saved explicit placement survives reload. Focus updates retain
+buttons when identities/order are unchanged and do not re-lock the keyboard.
+
+Shell 56, Tokens 32 (known unrelated stylesheet failure excluded), compositor 245
+pass. Native clock/layout matrix, rapid resize and focus-state update tests pass;
+44px bottom capture inspected. Strict Shell Clippy and formatting pass. Final
+compositor rail checks (10) and strict Clippy pass after shared configuration
+extraction. Divider matrix rerun passes (25.24s), Shell 56 and strict Clippy pass;
+small bottom-rail capture inspected.
+No deployment: VM retains earlier running binaries. Next: owner review/requested deployment. Changes committed with sign-off. No push/merge/closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Mock rebuild and RTX deployment verified
 
 Packaging commit d0e695f on improve/user-experience includes bd45706 rail presets.

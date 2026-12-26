@@ -1163,11 +1163,20 @@ pub fn shell_stylesheet_for_workspace(
     } else {
         (theme, accent)
     };
-    apply_workspace_tint(
+    let colors = workspace_palette(theme, accent, appearance, tint);
+    let mut stylesheet = apply_workspace_tint(
         shell_stylesheet_for_customization(appearance, high_contrast, theme, accent),
         palette(theme, accent, appearance),
-        workspace_palette(theme, accent, appearance, tint),
-    )
+        colors,
+    );
+    // Same focus token as compositor window borders; a soft halo stays inside
+    // the button, so adjacent targets and small rails are not clipped.
+    let focus = colors.focus.rgb_css();
+    stylesheet.push_str(&format!(
+        ".outpost-rail button.outpost-running-window.window-focused {{ background: rgba({focus}, 0.20); box-shadow: inset 0 0 10px 2px rgba({focus}, 0.32); }}\n\
+         .outpost-rail button.outpost-running-window.window-focused:hover {{ background: rgba({focus}, 0.28); }}\n"
+    ));
+    stylesheet
 }
 
 fn customize_stylesheet(
@@ -1414,6 +1423,26 @@ pub fn firefox_chrome_stylesheet_for_customization(
 mod tests {
     use super::*;
     use std::ffi::OsString;
+
+    #[test]
+    fn running_window_glow_matches_workspace_focus_border() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            let tint = Some(WorkspaceTint(26, 135, 167));
+            let colors = workspace_palette(Theme::default(), Accent::default(), appearance, tint);
+            let css = shell_stylesheet_for_workspace(
+                appearance,
+                false,
+                Theme::default(),
+                Accent::default(),
+                tint,
+            );
+            assert!(css.contains(&format!(
+                "box-shadow: inset 0 0 10px 2px rgba({}, 0.32)",
+                colors.focus.rgb_css()
+            )));
+            assert!(css.contains("button.outpost-running-window.window-focused"));
+        }
+    }
 
     #[test]
     fn panels_fit_small_outputs_and_cap_large_outputs() {

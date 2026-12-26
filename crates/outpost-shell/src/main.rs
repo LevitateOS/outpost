@@ -168,6 +168,7 @@ struct RunningWindow {
     icon: String,
     title: String,
     minimized: bool,
+    focused: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -651,6 +652,9 @@ fn build_ui(application: &Application, workspace: usize) {
         .connect_map(move |_| refresh_battery());
     status_tray.append(battery_button.widget());
     status_cluster.append(&status_tray);
+    let clock_separator = Separator::new(Orientation::Horizontal);
+    clock_separator.add_css_class("outpost-clock-divider");
+    status_cluster.append(&clock_separator);
     status_cluster.append(date_button.widget());
     rail.append(&status_cluster);
 
@@ -664,6 +668,7 @@ fn build_ui(application: &Application, workspace: usize) {
             status: status_cluster.clone(),
             tray: status_tray.clone(),
             separator: rail_separator,
+            clock_separator,
             panels: vec![
                 applications_button.clone(),
                 files_button.clone(),
@@ -849,11 +854,15 @@ fn parse_running_windows(contents: &str) -> Vec<RunningWindow> {
     lines
         .filter_map(|line| {
             let mut fields = line.splitn(4, '\t');
+            let id = fields.next()?.parse().ok()?;
+            let icon = fields.next()?.to_owned();
+            let state = fields.next()?;
             Some(RunningWindow {
-                id: fields.next()?.parse().ok()?,
-                icon: fields.next()?.to_owned(),
-                minimized: match fields.next()? {
-                    "visible" => false,
+                id,
+                icon,
+                focused: state == "focused",
+                minimized: match state {
+                    "visible" | "focused" => false,
                     "minimized" => true,
                     _ => return None,
                 },
@@ -864,24 +873,55 @@ fn parse_running_windows(contents: &str) -> Vec<RunningWindow> {
 }
 
 fn refresh_running_windows(workspace: usize, container: &GtkBox, path: &Path) {
-    while let Some(child) = container.first_child() {
-        container.remove(&child);
-    }
     let entries = fs::read_to_string(path)
         .map(|contents| parse_running_windows(&contents))
         .unwrap_or_default();
-    for entry in entries {
-        let button = ui::icon_button(&entry.icon, &entry.title);
+    // Focus updates must not destroy a button during its pointer gesture.
+    let mut existing = Vec::new();
+    let mut child = container.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        existing.push(widget.downcast::<Button>().unwrap());
+    }
+    let reuse = existing.len() == entries.len()
+        && existing
+            .iter()
+            .zip(&entries)
+            .all(|(button, entry)| button.widget_name() == entry.id.to_string());
+    if !reuse {
+        for button in &existing {
+            container.remove(button);
+        }
+    }
+    for (index, entry) in entries.into_iter().enumerate() {
+        let button = if reuse {
+            existing[index].clone()
+        } else {
+            let button = ui::icon_button(&entry.icon, &entry.title);
+            button.set_widget_name(&entry.id.to_string());
+            let id = entry.id;
+            button.connect_clicked(move |_| {
+                issue_command(&format!("v1 activate-window {workspace} {id}\n"));
+            });
+            container.append(&button);
+            button
+        };
+        button.set_tooltip_text(Some(&entry.title));
+        if let Some(image) = button.child().and_downcast::<Image>() {
+            image.set_icon_name(Some(&entry.icon));
+        }
         button.add_css_class("outpost-running-window");
         rail_settings::scale_running_icon(workspace, &button);
-        if entry.minimized {
-            button.add_css_class("minimized");
+        for (class, enabled) in [
+            ("minimized", entry.minimized),
+            ("window-focused", entry.focused),
+        ] {
+            if enabled {
+                button.add_css_class(class);
+            } else {
+                button.remove_css_class(class);
+            }
         }
-        let id = entry.id;
-        button.connect_clicked(move |_| {
-            issue_command(&format!("v1 activate-window {workspace} {id}\n"));
-        });
-        container.append(&button);
     }
 }
 
@@ -5872,7 +5912,7 @@ mod tests {
     fn running_window_state_keeps_each_window_as_a_distinct_rail_item() {
         assert_eq!(
             parse_running_windows(
-                "v2\n41\tfirefox\tvisible\tResearch\n42\tfirefox\tminimized\tDocumentation\n43\torg.gnome.Ptyxis\tvisible\tTerminal\n"
+                "v2\n41\tfirefox\tfocused\tResearch\n42\tfirefox\tminimized\tDocumentation\n43\torg.gnome.Ptyxis\tvisible\tTerminal\n"
             ),
             vec![
                 RunningWindow {
@@ -5880,18 +5920,21 @@ mod tests {
                     icon: "firefox".to_owned(),
                     title: "Research".to_owned(),
                     minimized: false,
+                    focused: true,
                 },
                 RunningWindow {
                     id: 42,
                     icon: "firefox".to_owned(),
                     title: "Documentation".to_owned(),
                     minimized: true,
+                    focused: false,
                 },
                 RunningWindow {
                     id: 43,
                     icon: "org.gnome.Ptyxis".to_owned(),
                     title: "Terminal".to_owned(),
                     minimized: false,
+                    focused: false,
                 },
             ]
         );

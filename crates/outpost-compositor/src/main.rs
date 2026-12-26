@@ -748,7 +748,7 @@ impl Default for Preferences {
             accent: outpost_tokens::Accent::Amber,
             workspace_backgrounds: vec!["default".to_owned()],
             workspace_appearances: vec![None],
-            workspace_rails: vec![(RailEdge::Left, outpost_tokens::RAIL_WIDTH)],
+            workspace_rails: vec![(RailEdge::Bottom, outpost_tokens::RAIL_WIDTH)],
             overview_background: "ember-reach".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
@@ -1113,7 +1113,7 @@ impl Preferences {
                 .workspace_rails
                 .get(index)
                 .copied()
-                .unwrap_or((RailEdge::Left, outpost_tokens::RAIL_WIDTH));
+                .unwrap_or((RailEdge::Bottom, outpost_tokens::RAIL_WIDTH));
             contents.push_str(&format!(
                 "workspace.{}.rail-edge={}\nworkspace.{}.rail-size={}\n",
                 index + 1,
@@ -1190,7 +1190,7 @@ impl Preferences {
         self.workspace_backgrounds.resize(count, fallback);
         self.workspace_appearances.resize(count, None);
         self.workspace_rails
-            .resize(count, (RailEdge::Left, outpost_tokens::RAIL_WIDTH));
+            .resize(count, (RailEdge::Bottom, outpost_tokens::RAIL_WIDTH));
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         while self.workspace_names.len() < count {
@@ -1220,7 +1220,7 @@ impl Preferences {
         self.workspace_backgrounds.resize(count, fallback);
         self.workspace_appearances.resize(count, None);
         self.workspace_rails
-            .resize(count, (RailEdge::Left, outpost_tokens::RAIL_WIDTH));
+            .resize(count, (RailEdge::Bottom, outpost_tokens::RAIL_WIDTH));
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         self.workspace_names.truncate(count);
@@ -4908,7 +4908,11 @@ impl State {
         audit.sync_data()
     }
 
-    fn publish_window_state(&self, workspace: usize) -> io::Result<()> {
+    fn publish_window_state(
+        &self,
+        workspace: usize,
+        focused: Option<(usize, WindowId)>,
+    ) -> io::Result<()> {
         let mut contents = String::from("v2\n");
         for window in self.workspace_models[workspace].stack() {
             let Some(record) = self.surfaces.iter().find(|record| {
@@ -4940,6 +4944,8 @@ impl State {
                     .unwrap_or(false)
                 {
                     "minimized"
+                } else if focused == Some((workspace, *window)) {
+                    "focused"
                 } else {
                     "visible"
                 },
@@ -4947,14 +4953,21 @@ impl State {
             ));
         }
         let path = window_state_path(workspace);
+        if std::fs::read_to_string(&path).ok().as_deref() == Some(&contents) {
+            return Ok(());
+        }
         let temporary = path.with_extension("tmp");
         std::fs::write(&temporary, contents)?;
         std::fs::rename(temporary, path)
     }
 
     fn publish_all_window_state(&self) {
+        self.publish_window_focus(self.focused_client_window());
+    }
+
+    fn publish_window_focus(&self, focused: Option<(usize, WindowId)>) {
         for workspace in 0..self.workspace_models.len() {
-            if let Err(error) = self.publish_window_state(workspace) {
+            if let Err(error) = self.publish_window_state(workspace, focused) {
                 tracing::warn!(
                     ?error,
                     workspace = workspace + 1,
@@ -5536,7 +5549,11 @@ impl State {
 
     fn focused_client_window(&self) -> Option<(usize, WindowId)> {
         let surface = self.seat.get_keyboard()?.current_focus()?;
-        let root = Self::root_surface(&surface);
+        self.client_window_for_surface(&surface)
+    }
+
+    fn client_window_for_surface(&self, surface: &WlSurface) -> Option<(usize, WindowId)> {
+        let root = Self::root_surface(surface);
         if let Some(record) = self.surfaces.iter().find(|record| record.surface == root)
             && let SurfaceRole::Client(window) = record.role
         {
@@ -6601,28 +6618,7 @@ impl State {
                         .filter(|n| outpost_tokens::RAIL_SIZES.contains(n))
                         .ok_or("Rail size must be Small (44), Medium (56), or Large (68).")?;
                 }
-                self.preferences.workspace_rails[index] = rail;
-                self.workspace_models[index].set_rail(rail.0, rail.1);
-                self.persist_preferences();
-                let r = self.workspace_models[index].rail_geometry();
-                let work = self.workspace_models[index].work_area();
-                for record in self.surfaces.iter().filter(|r| r.workspace == index) {
-                    let size = match record.role {
-                        SurfaceRole::Rail => Some((r.width, r.height)),
-                        SurfaceRole::Empty => Some((work.width, work.height)),
-                        _ => None,
-                    };
-                    if let Some(size) = size {
-                        record
-                            .toplevel
-                            .with_pending_state(|state| state.size = Some(size.into()));
-                        record.toplevel.send_configure();
-                    }
-                }
-                self.configure_workspace(index);
-                self.damage_workspace(index, true);
-                self.output_dirty = true;
-                self.full_output_damage = true;
+                self.apply_workspace_rail(index, rail);
                 Ok(())
             }
             ["v1", "appearance", mode] => {
@@ -8143,6 +8139,31 @@ impl State {
         tracing::info!(workspace = workspace + 1, "Workspace closed from Overview");
     }
 
+    fn apply_workspace_rail(&mut self, index: usize, rail: (RailEdge, i32)) {
+        self.preferences.workspace_rails[index] = rail;
+        self.workspace_models[index].set_rail(rail.0, rail.1);
+        self.persist_preferences();
+        let r = self.workspace_models[index].rail_geometry();
+        let work = self.workspace_models[index].work_area();
+        for record in self.surfaces.iter().filter(|r| r.workspace == index) {
+            let size = match record.role {
+                SurfaceRole::Rail => Some((r.width, r.height)),
+                SurfaceRole::Empty => Some((work.width, work.height)),
+                _ => None,
+            };
+            if let Some(size) = size {
+                record
+                    .toplevel
+                    .with_pending_state(|state| state.size = Some(size.into()));
+                record.toplevel.send_configure();
+            }
+        }
+        self.configure_workspace(index);
+        self.damage_workspace(index, true);
+        self.output_dirty = true;
+        self.full_output_damage = true;
+    }
+
     fn add_workspace(&mut self, creation: WorkspaceCreationState) -> Result<usize, String> {
         let title = normalize_workspace_title(&creation.title_input, creation.target_index);
         if let Some(index) = self.workspace_active.iter().position(|active| !active) {
@@ -8159,6 +8180,7 @@ impl State {
             })?;
             self.workspace_active[index] = true;
             self.preferences.active_workspaces[index] = true;
+            self.apply_workspace_rail(index, (RailEdge::Bottom, outpost_tokens::RAIL_WIDTH));
             self.persist_preferences();
             self.scheduler.damage(
                 self.workspace_models[index].id(),
@@ -10809,6 +10831,10 @@ impl SeatHandler for State {
         }
         set_data_device_focus(&self.display_handle, seat, client.clone());
         set_primary_focus(&self.display_handle, seat, client);
+        // Use the callback surface: querying the keyboard here would re-lock it.
+        self.publish_window_focus(
+            focused.and_then(|surface| self.client_window_for_surface(surface)),
+        );
         for workspace in 0..self.workspace_models.len() {
             if self.workspace_active[workspace] {
                 self.damage_workspace(workspace, false);
@@ -17611,6 +17637,20 @@ mod tests {
     }
 
     #[test]
+    fn new_workspaces_default_to_bottom_without_moving_existing_rails() {
+        let mut preferences = Preferences::default();
+        assert_eq!(preferences.workspace_rails, vec![(RailEdge::Bottom, 56)]);
+        preferences.workspace_rails[0] = (RailEdge::Left, 44);
+        preferences.ensure_workspace_count(2);
+        assert_eq!(
+            preferences.workspace_rails,
+            vec![(RailEdge::Left, 44), (RailEdge::Bottom, 56)]
+        );
+        let restored = Preferences::parse(&preferences.serialize());
+        assert_eq!(restored.workspace_rails, preferences.workspace_rails);
+    }
+
+    #[test]
     fn workspace_rail_preferences_roundtrip_and_reject_invalid_values() {
         let saved = Preferences::parse(
             "workspace-count=4\nworkspace.1.rail-edge=left\nworkspace.2.rail-edge=right\nworkspace.3.rail-edge=top\nworkspace.4.rail-edge=bottom\nworkspace.2.rail-size=96\nworkspace.3.rail-size=48\n",
@@ -17630,7 +17670,7 @@ mod tests {
         );
         let invalid =
             Preferences::parse("workspace.1.rail-edge=diagonal\nworkspace.1.rail-size=999\n");
-        assert_eq!(invalid.workspace_rails, vec![(RailEdge::Left, 56)]);
+        assert_eq!(invalid.workspace_rails, vec![(RailEdge::Bottom, 56)]);
     }
 
     #[test]
