@@ -2,6 +2,7 @@
 use super::*;
 use smithay::backend::{
     allocator::{
+        Buffer, Modifier,
         dmabuf::{AsDmabuf, Dmabuf},
         gbm::{GbmBuffer, GbmBufferFlags, GbmDevice},
     },
@@ -76,6 +77,42 @@ impl DesktopBackend for GlesRenderer {
     }
 }
 
+// Keep allocation, EGL import and KMS registration in agreement about layout.
+// In particular, NVIDIA exposes tiled render targets, not implicit/linear ones.
+fn allocate_scanout<A: std::os::fd::AsFd + 'static>(
+    gbm: &GbmDevice<A>,
+    display: &EGLDisplay,
+    size: Size<i32, Physical>,
+) -> io::Result<GbmBuffer> {
+    let modifiers = display
+        .dmabuf_render_formats()
+        .iter()
+        .filter(|f| f.code == Fourcc::Xrgb8888 && f.modifier != Modifier::Invalid)
+        .map(|f| f.modifier)
+        .collect::<Vec<_>>();
+    let flags = GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT;
+    if modifiers.is_empty() {
+        return gbm
+            .create_buffer_object::<()>(size.w as u32, size.h as u32, Fourcc::Xrgb8888, flags)
+            .map(|bo| GbmBuffer::from_bo(bo, true));
+    }
+    gbm.create_buffer_object_with_modifiers2::<()>(
+        size.w as u32,
+        size.h as u32,
+        Fourcc::Xrgb8888,
+        modifiers.into_iter(),
+        flags,
+    )
+    .map(|bo| GbmBuffer::from_bo(bo, false))
+}
+fn framebuffer_flags(buffer: &GbmBuffer) -> control::FbCmd2Flags {
+    if Buffer::format(buffer).modifier == Modifier::Invalid {
+        control::FbCmd2Flags::empty()
+    } else {
+        control::FbCmd2Flags::MODIFIERS
+    }
+}
+
 pub(super) struct Scanout {
     pub framebuffer: control::framebuffer::Handle,
     pub dmabuf: Dmabuf,
@@ -117,13 +154,7 @@ impl DesktopGpu {
         }
         tracing::info!(renderer = %name, "desktop GPU selected");
         let make = |renderer: &mut GlesRenderer| -> DesktopResult<Scanout> {
-            let bo = gbm.create_buffer_object::<()>(
-                size.w as u32,
-                size.h as u32,
-                Fourcc::Xrgb8888,
-                GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
-            )?;
-            let buffer = GbmBuffer::from_bo(bo, true);
+            let buffer = allocate_scanout(&gbm, &display, size)?;
             let mut dmabuf = buffer.export()?;
             // Validate import/render before selecting this backend.
             let mut target = renderer.bind(&mut dmabuf)?;
@@ -134,8 +165,7 @@ impl DesktopGpu {
             )?;
             frame.finish()?.wait()?;
             drop(target);
-            let framebuffer =
-                device.add_planar_framebuffer(&buffer, control::FbCmd2Flags::empty())?;
+            let framebuffer = device.add_planar_framebuffer(&buffer, framebuffer_flags(&buffer))?;
             Ok(Scanout {
                 framebuffer,
                 dmabuf,
@@ -197,6 +227,68 @@ mod tests {
                 element.geometry(scale.into()),
                 smithay_rect(rect).to_physical_precise_round(scale)
             );
+        }
+    }
+
+    #[test]
+    #[ignore = "explicit DRM primary node required; allocation/render/readback only, no modesetting"]
+    fn scanout_buffers_render_and_read_back() {
+        use std::os::fd::{AsFd, BorrowedFd};
+        struct ProbeDevice(std::fs::File);
+        impl AsFd for ProbeDevice {
+            fn as_fd(&self) -> BorrowedFd<'_> {
+                self.0.as_fd()
+            }
+        }
+        impl smithay::reexports::drm::Device for ProbeDevice {}
+        impl control::Device for ProbeDevice {}
+        let path = std::env::var("OUTPOST_DRM_PRIMARY_NODE").expect("explicit primary node");
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .unwrap();
+        let device = std::sync::Arc::new(ProbeDevice(file));
+        let gbm = GbmDevice::new(device.clone()).unwrap();
+        let display = unsafe { EGLDisplay::new(gbm.clone()).unwrap() };
+        let context = EGLContext::new(&display).unwrap();
+        let mut renderer = unsafe { GlesRenderer::new(context).unwrap() };
+        for size in [(800, 500), (2880, 1800), (3840, 2160)] {
+            let size: Size<i32, Physical> = size.into();
+            let buffer = allocate_scanout(&gbm, &display, size).unwrap();
+            eprintln!("{size:?}: {:?}", Buffer::format(&buffer));
+            let mut dmabuf = buffer.export().unwrap();
+            let mut target = renderer.bind(&mut dmabuf).unwrap();
+            let mut frame = renderer
+                .render(&mut target, size, Transform::Normal)
+                .unwrap();
+            frame
+                .clear(Color32F::BLACK, &[Rectangle::from_size(size)])
+                .unwrap();
+            frame
+                .clear(
+                    Color32F::new(1.0, 0.0, 0.0, 1.0),
+                    &[Rectangle::new((0, 0).into(), (20, 20).into())],
+                )
+                .unwrap();
+            frame.finish().unwrap().wait().unwrap();
+            let mapping = renderer
+                .copy_framebuffer(
+                    &target,
+                    Rectangle::from_size((size.w, size.h).into()),
+                    Fourcc::Argb8888,
+                )
+                .unwrap();
+            let bytes = renderer.map_texture(&mapping).unwrap();
+            assert_eq!(&bytes[..3], &[0, 0, 255]);
+            let bottom = ((size.h - 1) * size.w * 4) as usize;
+            assert_eq!(&bytes[bottom..bottom + 3], &[0, 0, 0]);
+            // Register only our private buffer; never set_crtc/page_flip/set_master.
+            let fb = device
+                .add_planar_framebuffer(&buffer, framebuffer_flags(&buffer))
+                .unwrap();
+            device.destroy_framebuffer(fb).unwrap();
+            eprintln!("render, upright readback and KMS registration passed");
         }
     }
 

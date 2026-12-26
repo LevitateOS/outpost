@@ -45,7 +45,10 @@ transforms and ordering used to render it.
 Desktop composition executes that same scene through either Smithay GLES or
 Pixman. The optional GLES context uses GBM on the output's own DRM device,
 keeps live Workspace framebuffers as textures, and draws into two scanout-capable
-buffers without per-frame CPU readback. Software GL, allocation/import failures
+buffers without per-frame CPU readback. Scanout allocation uses EGL-advertised
+renderable modifiers and preserves them through DMA-BUF export and KMS
+framebuffer registration; implicit layout is reserved for drivers without
+explicit render modifiers. Software GL, allocation/import failures
 or runtime rendering errors select the retained CPU path; recovery clears the
 output and damages every Workspace before resuming. Screenshots alone read back
 pixels. This does not change the screensaver child or its bounded pixel IPC.

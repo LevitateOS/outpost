@@ -1,26 +1,27 @@
-# User experience optimization — Solar pacing follow-up
+# User experience optimization — RTX buffer import
 
 Active gate: [6.593](gates-todo/6.593-user-experience/GATE.md), branch
-improve/user-experience. Owner approved investigating/fixing subtle RTX Solar
-judder; no deployment/restart. Active skill:
-.agents/skills/hdae-development/SKILL.md; full reload after context shift,
-then required reference, project documents and gate.
+improve/user-experience. Active skill .agents/skills/hdae-development/SKILL.md;
+reload completely after context shifts, then reference, project documents/gate.
 
-Read-only RTX inspection confirmed running 3fcd8c9 with NVIDIA Solar GPU shading,
-but before desktop composition 56c75ba. Native output 2880x1800. Five-second
-sample: 163 submitted frames (~32.59 fps), mean compositor draw 21.50 ms.
-This is not unique Solar-frame cadence or presentation timing. Host unchanged.
+Hardware agent deployed ad88c73 (recorded in 631a6ba). Owner reports EGLImage
+failure and authorizes direct investigation. No restart/deployment in this task.
+NVIDIA 620.85.02 context succeeds, but old implicit GBM scanout import fails.
+An offscreen render-node probe reproduced that failure and rendered successfully
+with explicit driver-advertised modifiers. Root cause: discarded layout metadata.
 
-Bounded scheduler fix implemented: renderer completion no longer bypasses frame
-cadence as urgent full damage; animation deadlines stay anchored to scene start,
-skipping late slots without drift or catch-up. No scene/flight/speed/quality or
-process-boundary change. Rocky verification: 24 targeted cadence/pacing, wake/lock, worker-failure and
-seat-recovery tests passed, one existing production-worker test ignored. Strict
-all-target Clippy, formatting and diff checks passed. RPM verification on the
-RTX host was clean. Signed commit accompanies this checkpoint. Next: hardware
-agent must deploy both
-56c75ba desktop acceleration and this correction before visual/performance
-acceptance. No push/merge or gate closure.
+Fix implemented: allocate with explicit EGL-renderable modifiers and
+RENDERING|SCANOUT flags; preserve modifier in exported DMA-BUF and set KMS
+MODIFIERS flag. Implicit allocation remains only for drivers without explicit
+render modifiers; errors retain CPU fallback. No upstream patches.
+Strict Clippy, formatting and focused ordinary regression passed. RTX production-
+helper probe passed 800x500, 2880x1800 and 4K import/render/upright-readback/KMS
+registration with no modeset/pageflip/master acquisition. Primary node required
+sudo because greeter owns it; unprivileged render-node reproduction and image
+parity passed. Workspace pixels exact, Overview mean error <=0.196/255 at
+100/150/200 percent. Fix committed with this checkpoint. Next: hardware agent
+deploys current improve/user-experience, verifies GPU-enabled journal and live
+Sun/starfield pacing. Installed session unchanged; gate remains open for review.
 
 # Combined hardware fixes PR submitted
 

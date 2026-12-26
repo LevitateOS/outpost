@@ -205,3 +205,39 @@ Strict all-target Clippy, cargo fmt and git diff checks passed. No host files,
 services or playback changed. This confirms the scheduler correction, not live
 smoothness: deployment plus repeated Sun/starfield presentation measurements
 and owner review remain required. The measured 32.59 fps is the old build only.
+
+### RTX scanout import investigation
+Owner authorizes direct test-host inspection after ad88c73 deployment reports
+`EGLImage not supported`. The hardware agent recorded deployment separately.
+Live journal confirms NVIDIA context creation succeeds, then importing the GBM
+scanout as a renderbuffer fails (`Failed to bind Framebuffer`); CPU fallback is
+active. Driver 620.85.02, RTX Spark N1X. Investigate allocation/modifier metadata
+with an explicit render-node, offscreen-only probe, preserving the active display
+and installed RPM. Verify any fix with native buffer import/render/readback,
+CPU/GPU parity and strict Clippy. No restart/deployment is part of this follow-up.
+
+Root-cause probe on RTX: implicit XR24/Invalid-modifier allocation reproduced
+`Failed to bind Framebuffer`; explicit driver-renderable modifier
+216172782120099860 imported and rendered successfully. NVIDIA advertised twelve
+tiled render modifiers and no linear render target for XR24 in this display.
+Production allocation now uses explicit modifiers plus RENDERING|SCANOUT, exports
+the actual modifier, and registers KMS framebuffer with MODIFIERS. The same
+helper is exercised by the final opt-in hardware regression. No patched Smithay
+or driver-specific rendering path; CPU fallback remains for unavailable support.
+
+Final validation on RTX: production `allocate_scanout` helper passed EGL import,
+render, upright BGRA readback and KMS framebuffer registration/removal at
+800x500, 2880x1800 and 3840x2160. Test explicitly opens card1 and never calls
+set_master, set_crtc or page_flip. Initial unprivileged primary-node open was
+permission denied while the greeter owns the seat; rerun with sudo passed in
+0.38 seconds. Earlier render-node reproduction and shared-scene parity ran as gmk.
+Parity: Workspace exact at 100/150/200%, Overview mean RGB error
+0.1375/0.1959/0.1255 out of 255, within unchanged limits. Strict all-target
+Clippy and ordinary fractional-opacity test passed in Rocky; format/diff checks
+passed. Outpost Login Manager remained active, no installed binary or display
+state changed. Real presentation/page-flipping and smoothness still require
+hardware-agent deployment of this signed branch commit and owner review.
+Reproduce allocation check using the release test executable with
+`OUTPOST_DRM_PRIMARY_NODE=/dev/dri/card1 <test-executable>
+desktop_gpu::tests::scanout_buffers_render_and_read_back --ignored --nocapture`
+(with device access), and parity using `desktop_gpu::tests::shared_scene_and_overview_match_cpu`.
