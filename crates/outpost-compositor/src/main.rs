@@ -11649,18 +11649,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if path.is_file() {
                 continue;
             }
-            // Poll the existing bounded renderer in this helper, never on the compositor loop.
+            // Asset-generation command only; Settings loads packaged stills.
+            // Use a representative scene time, not reduced-motion opening stars.
             for _ in 0..1000 {
                 screensaver_worker::poll();
-                if let Some(pixels) =
-                    screensaver_pixels((320, 180).into(), kind, Duration::from_millis(12345), true)
-                {
+                if let Some(pixels) = screensaver_pixels(
+                    (640, 360).into(),
+                    kind,
+                    Duration::from_secs(if kind == ScreensaverKind::OrbitGarden {
+                        30
+                    } else {
+                        12
+                    }),
+                    false,
+                ) {
                     let surface = cairo::ImageSurface::create_for_data(
                         (*pixels).clone(),
                         cairo::Format::ARgb32,
-                        320,
-                        180,
-                        1280,
+                        640,
+                        360,
+                        2560,
                     )?;
                     let temporary = path.with_extension("tmp");
                     surface.write_to_png(&mut File::create(&temporary)?)?;
@@ -11668,6 +11676,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(20));
+            }
+            if !path.is_file() {
+                return Err(format!("Could not generate {} preview", kind.label()).into());
             }
         }
         return Ok(());

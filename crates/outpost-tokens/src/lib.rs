@@ -732,9 +732,9 @@ pub fn shell_stylesheet() -> String {
          .outpost-status-title {{ color: {}; font-size: 14px; font-weight: 700; }}\n\
          .outpost-status-surface .outpost-panel-subtitle {{ font-size: 10px; }}\n\
          .outpost-status-value {{ color: {}; font-size: 20px; font-weight: 650; }}\n\
-         .outpost-status-action {{ min-height: 32px; padding: 0 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
+         .outpost-status-action, button.outpost-setting-action {{ min-height: 32px; padding: 0 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
          .outpost-status-secondary {{ min-height: 28px; padding: 0 9px; font-size: 11px; }}\n\
-         .outpost-status-action:hover {{ background: rgba(247, 175, 71, 0.14); border-color: rgba(247, 175, 71, 0.58); }}\n\
+         .outpost-status-action:hover, button.outpost-setting-action:hover {{ background: rgba(247, 175, 71, 0.14); border-color: rgba(247, 175, 71, 0.58); }}\n\
          .outpost-status-action.destructive-action {{ color: #ffb4ab; }}\n\
          .outpost-clipboard-panel {{ min-width: 316px; }}\n\
          .outpost-clipboard-history {{ border-top: 1px solid rgba(255, 255, 255, 0.10); }}\n\
@@ -762,7 +762,7 @@ pub fn shell_stylesheet() -> String {
          entry.outpost-path, entry.outpost-files-search, .outpost-files-search {{ min-height: 24px; padding: 0 7px; border: 1px solid transparent; border-radius: 6px; font-size: 13px; }}\n\
          popover.outpost-path-suggestions-popover > contents {{ padding: 3px; background: #181f21; border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 7px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34); }}\n\
          .outpost-path-suggestions {{ min-width: 420px; }}\n\
-         button.outpost-path-suggestion {{ min-height: 26px; padding: 0 8px; background: transparent; border: none; border-radius: 4px; box-shadow: none; text-align: left; }}\n\
+         button.outpost-path-suggestion {{ min-height: 26px; padding: 0 8px; background: transparent; border: none; border-radius: 4px; box-shadow: none; }}\n\
          button.outpost-path-suggestion:hover {{ background: rgba(247, 175, 71, 0.14); }}\n\
          .outpost-files-sidebar {{ min-width: 174px; padding: 7px 6px; background: rgba(7, 10, 11, 0.20); border-right: 1px solid rgba(255, 255, 255, 0.10); }}\n\
          .outpost-files-places-title {{ color: #a59f98; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; padding: 2px 8px 5px 8px; }}\n\
@@ -836,13 +836,21 @@ pub fn shell_stylesheet() -> String {
          .outpost-dropdown-options {{ padding: 4px; background: transparent; }}\n\
          button.outpost-dropdown-option {{ min-width: 174px; min-height: 34px; padding: 0 12px; background: transparent; border: none; border-radius: 7px; box-shadow: none; }}\n\
          button.outpost-dropdown-option:hover, button.outpost-dropdown-option.active {{ background: rgba(247, 175, 71, 0.18); color: #f7af47; }}\n\
+         button.outpost-setting-action:checked {{ background: rgba(247,175,71,0.18); border-color: #f7af47; color: #f7af47; }}\n\
+         .outpost-setting-title {{ font-weight: 600; }}\n\
+         .outpost-settings-panel calendar.view {{ background: transparent; }}\n\
+         .outpost-settings-panel calendar label:selected {{ background: #f7af47; color: #1d2929; border-radius: 4px; }}\n\
+         .outpost-settings-panel switch:checked {{ background: #f7af47; }}\n\
+         .outpost-settings-panel .error {{ color: #ffb4ab; }}\n\
+         .outpost-settings-status .outpost-status-header {{ margin-bottom: 8px; }}\n\
+         .outpost-settings-status .outpost-status-title {{ font-size: 18px; font-weight: 700; }}\n\
          .outpost-setting-row {{ min-height: 68px; padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.17); }}\n\
          .outpost-background-catalog {{ padding: 2px 0 6px; }}\n\
          button.outpost-background-back {{ min-height: 34px; padding: 0 10px 0 7px; background: transparent; border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 7px; box-shadow: none; }}\n\
          button.outpost-background-back:hover {{ color: #f7af47; border-color: rgba(247, 175, 71, 0.58); background: rgba(247, 175, 71, 0.10); }}\n\
          button.outpost-background-tile {{ min-width: 156px; min-height: 118px; padding: 6px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 8px; box-shadow: none; }}\n\
          button.outpost-background-tile:hover {{ border-color: rgba(247, 175, 71, 0.58); background: rgba(255, 255, 255, 0.075); }}\n\
-         button.outpost-background-tile.selected {{ border-color: #f7af47; box-shadow: inset 0 0 0 1px #f7af47; }}\n\
+         button.outpost-background-tile.selected, button.outpost-background-tile:checked {{ border-color: #f7af47; box-shadow: inset 0 0 0 1px #f7af47; }}\n\
          button.outpost-background-remove {{ min-height: 28px; padding: 0 8px; background: transparent; border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
          scale {{ min-height: 34px; padding: 0; }}\n\
          scale trough {{ min-height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); }}\n\
@@ -939,8 +947,8 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
              .outpost-panel-surface { background-color: @outpost_panel_surface; border-color: @outpost_panel_border; }\n\
              .outpost-status-surface { background-color: @outpost_panel_surface; color: #1d2929; border-color: @outpost_panel_border; }\n\
              .outpost-status-title, .outpost-status-value { color: #1d2929; }\n\
-             .outpost-status-action { background: rgba(22, 47, 44, 0.055); color: #1d2929; border-color: rgba(36, 48, 47, 0.20); }\n\
-             .outpost-status-action:hover { background: #efd6ae; border-color: #c77c1e; }\n\
+             .outpost-status-action, button.outpost-setting-action { background: rgba(22, 47, 44, 0.055); color: #1d2929; border-color: rgba(36, 48, 47, 0.20); }\n\
+             .outpost-status-action:hover, button.outpost-setting-action:hover { background: #efd6ae; border-color: #c77c1e; }\n\
              .outpost-status-action.destructive-action { color: #8c1d18; }\n\
              .outpost-clipboard-history, .outpost-clipboard-entry { border-color: rgba(36, 48, 47, 0.14); }\n\
              .outpost-clipboard-entry:hover { background: rgba(20, 43, 40, 0.07); }\n\

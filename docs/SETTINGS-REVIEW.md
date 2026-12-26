@@ -1,0 +1,57 @@
+# Existing Settings usability review
+
+Scope: repair existing Overview pages using the shared Workspace widgets and
+palette. No new network connection editor, timezone administration, power profile,
+association editor or biometric controls. Ownership remains in [SETTINGS-SCOPE.md](SETTINGS-SCOPE.md).
+
+## Page audit
+
+| Page | Reviewed behavior and changes | Verification |
+| --- | --- | --- |
+| About | Readable wrapping, consistent headings, no hidden-page width expansion. | Native navigation and size checks. |
+| Background | Lazy catalog; apply/import/remove run outside GTK's event loop; selection changes after acknowledgement; errors remain visible. | Existing bounded import/deduplication/link-rejection tests; native catalog layout. |
+| Display | Application scale acknowledges saves; zoom restores rejected values; existing preference monitor retained. | Shared control tests, zoom-step tests, preference round trip, native layout. |
+| Audio | Debounce volume writes for 150 ms; one outstanding operation; refresh volume/mute after success; rejected volume restores accepted position; unavailable service disables controls. | Fake PipeWire interaction test: slider burst issues one write, mute refreshes, rejection rolls back. |
+| Network | Radio toggles refresh state immediately; prevent concurrent requests; Refresh retries service discovery; connection editing explicitly unavailable. | Fake NetworkManager test toggles off/on without reopening. |
+| Date & Time | Shared acknowledged format control replaces an unchecked save and recurring format poll; calendar/zone remain informational. | Shared choice rejection/success tests; clock-format regression; native layout. |
+| Keyboard & Input | Scrolling choices roll back rejection. Shortcut begin/save/clear/default are asynchronous; capture waits for lease release before enabling Save. | Delayed socket test, natural-scroll rejection, full native Record/capture/Save/Clear/Default journey. |
+| Power | Shared page typography, current power state refreshed on entry; configuration limitation explicit. | Battery present/absent fixture tests and native layout. |
+| Notifications | Choice acknowledgement and nonblocking test action; existing location/duration behavior retained. | Shared control tests, notification preference regression, native layout. |
+| Accessibility | Switch rollback with recursion guard; navigation switches pages immediately without overlapping crossfades. | Switch rejection test, shared layout checks, existing preference tests. |
+| Screen Lock | Six packaged stills; explicit selected border; Random/pool and single selection serialized; disabled timing displays effective policy values and explanation; live Preview remains explicit. | All six resources decode at 640×360; selection/Random rejection; pool/policy persistence regressions; gallery and bottom controls captured. |
+| Applications | Informational integrations, no implication of an implemented association editor. | Native page walk and existing ownership tests. |
+
+Shared fixes: background I/O and preference socket waits leave GTK responsive;
+read/write timeouts remain two seconds. The affected control is disabled while
+saving and a visible error reports rejection. Shared buttons have consistent
+padding, selection and hover styling. Navigation remains 180 logical pixels;
+the Stack measures only its visible page, instead of hidden pages forcing an
+oversized window. Removed unsupported GTK `text-align` CSS. Calendar selection uses the shared accent.
+
+## Reproduce
+
+On Rocky with GTK development packages and headless Weston:
+
+1. `cargo test --manifest-path crates/outpost-shell/Cargo.toml --no-run`
+2. Pass the printed **test executable** path to
+   `tools/test-settings-ui.sh /absolute/test/executable /tmp/settings-review`.
+3. `cargo test --manifest-path crates/outpost-shell/Cargo.toml`
+4. `cargo test --manifest-path crates/outpost-tokens/Cargo.toml`
+5. `cargo clippy --manifest-path crates/outpost-shell/Cargo.toml --all-targets -- -D warnings`
+
+The script uses a private Wayland display, runtime/config/data directories,
+control socket and fake wpctl/nmcli commands. It never changes real volume,
+Wi-Fi, compositor preferences or the installed session. It walks every page at
+800×600 and 1000×700 logical sizes and repeats at 2× scale. Optional screenshots
+include the bottom of long Screen Lock and Keyboard pages. Hardware service
+actuation and subjective visual acceptance remain separate owner checks.
+
+## Screensaver stills
+
+`outpost-compositor --settings-thumbnails <new-directory>` uses the existing
+bounded renderer to capture 640×360 PNGs (Solar at 30 seconds, others at 12).
+Copy reviewed outputs into `crates/outpost-shell/resources/screensavers/` and
+rebuild Shell. GResource embeds them in the binary/RPM. Settings does not spawn
+renderers or poll for thumbnail files; Preview alone runs a live scene.
+Images retain the source scenes' artwork/photo attribution. These are illustrative
+stills, not snapshots of the user's desktop or promises of current planet dates.

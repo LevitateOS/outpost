@@ -67,29 +67,45 @@ pub fn editor() -> GtkBox {
             let status = status.clone();
             let pending = pending.clone();
             let save = save.clone();
-            move |button| match send_command("v1 shortcut-record begin\n") {
-                Ok(()) => {
-                    let token = (action, std::time::Instant::now());
-                    active.set(Some(token));
-                    pending.set(None);
-                    save.set_sensitive(false);
-                    status.set_text("Press a key or combination… Escape cancels.");
-                    button.grab_focus();
-                    let active = active.clone();
-                    let status = status.clone();
-                    glib::timeout_add_local_once(Duration::from_secs(15), move || {
-                        if active.get() == Some(token) {
-                            active.set(None);
-                            status.set_text("Recording timed out. Click Record to try again.");
+            let page = page.downgrade();
+            move |button| {
+                let Some(page) = page.upgrade() else {
+                    return;
+                };
+                let active = active.clone();
+                let status = status.clone();
+                let pending = pending.clone();
+                let save = save.clone();
+                let button = button.clone();
+                settings_work(
+                    &page,
+                    || send_command("v1 shortcut-record begin\n"),
+                    move |result| match result {
+                        Ok(()) => {
+                            let token = (action, std::time::Instant::now());
+                            pending.set(None);
+                            save.set_sensitive(false);
+                            status.set_text("Press a key or combination… Escape cancels.");
+                            button.grab_focus();
+                            active.set(Some(token));
+                            glib::timeout_add_local_once(Duration::from_secs(15), move || {
+                                if active.get() == Some(token) {
+                                    active.set(None);
+                                    status.set_text(
+                                        "Recording timed out. Click Record to try again.",
+                                    );
+                                }
+                            });
                         }
-                    });
-                }
-                Err(error) => status.set_text(&error),
+                        Err(error) => status.set_text(&error),
+                    },
+                );
             }
         });
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         keys.connect_key_pressed({
+            let page = page.downgrade();
             let active = active.clone();
             let status = status.clone();
             let pending = pending.clone();
@@ -100,7 +116,9 @@ pub fn editor() -> GtkBox {
                 }
                 if key == gdk::Key::Escape {
                     active.set(None);
-                    issue_command("v1 shortcut-record end\n");
+                    if let Some(page) = page.upgrade() {
+                        settings_command(&page, "v1 shortcut-record end\n".into(), |_| {});
+                    }
                     status.set_text("Recording canceled.");
                     return glib::Propagation::Stop;
                 }
@@ -118,11 +136,30 @@ pub fn editor() -> GtkBox {
                 match binding.validate() {
                     Ok(()) => {
                         active.set(None);
-                        issue_command("v1 shortcut-record end\n");
                         pending.set(Some(binding));
-                        status.set_text(&format!("{} — click Save", label(Some(binding))));
-                        save.set_sensitive(true);
-                        save.grab_focus();
+                        let status = status.clone();
+                        let control = save.clone();
+                        let Some(page) = page.upgrade() else {
+                            return glib::Propagation::Stop;
+                        };
+                        settings_work(
+                            &page,
+                            || send_command("v1 shortcut-record end\n"),
+                            move |result| match result {
+                                Ok(()) => {
+                                    status.set_text(&format!(
+                                        "{} — click Save",
+                                        label(Some(binding))
+                                    ));
+                                    control.set_sensitive(true);
+                                    control.grab_focus();
+                                }
+                                Err(error) => {
+                                    status.set_text(&error);
+                                    control.set_sensitive(false);
+                                }
+                            },
+                        );
                     }
                     Err(error) => status.set_text(&error),
                 }
@@ -131,12 +168,15 @@ pub fn editor() -> GtkBox {
         });
         record.add_controller(keys);
         record.connect_has_focus_notify({
+            let page = page.downgrade();
             let active = active.clone();
             move |button| {
                 if !button.has_focus() && active.get().is_some_and(|(current, _)| current == action)
                 {
                     active.set(None);
-                    issue_command("v1 shortcut-record end\n");
+                    if let Some(page) = page.upgrade() {
+                        settings_command(&page, "v1 shortcut-record end\n".into(), |_| {});
+                    }
                 }
             }
         });
@@ -144,22 +184,30 @@ pub fn editor() -> GtkBox {
             let active = active.clone();
             let status = status.clone();
             let pending = pending.clone();
+            let row = row.downgrade();
             move |button| {
                 let Some(binding) = pending.get() else {
                     return;
                 };
-                match send_command(&format!(
-                    "v1 shortcut {} {}\n",
-                    action.id(),
-                    binding.encode()
-                )) {
-                    Ok(()) => {
-                        active.set(None);
-                        status.set_text(&label(Some(binding)));
-                        button.set_sensitive(false);
-                    }
-                    Err(error) => status.set_text(&error),
-                }
+                let Some(row) = row.upgrade() else {
+                    return;
+                };
+                let command = format!("v1 shortcut {} {}\n", action.id(), binding.encode());
+                let active = active.clone();
+                let status = status.clone();
+                let button = button.clone();
+                settings_work(
+                    &row,
+                    move || send_command(&command),
+                    move |result| match result {
+                        Ok(()) => {
+                            active.set(None);
+                            status.set_text(&label(Some(binding)));
+                            button.set_sensitive(false);
+                        }
+                        Err(error) => status.set_text(&error),
+                    },
+                );
             }
         });
         for (button, value, binding) in [
@@ -170,16 +218,29 @@ pub fn editor() -> GtkBox {
             let active = active.clone();
             let save = save.clone();
             let pending = pending.clone();
+            let row = row.downgrade();
             button.connect_clicked(move |_| {
-                match send_command(&format!("v1 shortcut {} {value}\n", action.id())) {
-                    Ok(()) => {
-                        active.set(None);
-                        pending.set(None);
-                        save.set_sensitive(false);
-                        status.set_text(&label(binding));
-                    }
-                    Err(error) => status.set_text(&error),
-                }
+                let Some(row) = row.upgrade() else {
+                    return;
+                };
+                let command = format!("v1 shortcut {} {value}\n", action.id());
+                let status = status.clone();
+                let active = active.clone();
+                let save = save.clone();
+                let pending = pending.clone();
+                settings_work(
+                    &row,
+                    move || send_command(&command),
+                    move |result| match result {
+                        Ok(()) => {
+                            active.set(None);
+                            pending.set(None);
+                            save.set_sensitive(false);
+                            status.set_text(&label(binding));
+                        }
+                        Err(error) => status.set_text(&error),
+                    },
+                );
             });
         }
     }
@@ -189,6 +250,15 @@ pub fn editor() -> GtkBox {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn settle() {
+        let until = std::time::Instant::now() + Duration::from_millis(150);
+        while std::time::Instant::now() < until {
+            while glib::MainContext::default().pending() {
+                glib::MainContext::default().iteration(false);
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
     #[test]
     #[ignore = "requires an isolated GTK display and OUTPOST_SHORTCUT_TEST=1"]
     fn recorder_captures_saves_clears_and_restores() {
@@ -256,6 +326,7 @@ mod tests {
         let clear = save.next_sibling().unwrap().downcast::<Button>().unwrap();
         let restore = clear.next_sibling().unwrap().downcast::<Button>().unwrap();
         record.emit_clicked();
+        settle();
         let controllers = record.observe_controllers();
         let keys = (0..controllers.n_items())
             .find_map(|i| {
@@ -271,13 +342,17 @@ mod tests {
             &[&gdk::Key::F8, &74u32, &gdk::ModifierType::SUPER_MASK],
         );
         assert!(stopped);
+        settle();
         assert!(save.is_sensitive());
         assert!(status.text().contains("F8"));
         save.emit_clicked();
+        settle();
         assert!(!save.is_sensitive());
         clear.emit_clicked();
+        settle();
         assert_eq!(status.text(), "Unassigned");
         restore.emit_clicked();
+        settle();
         assert!(status.text().contains("AudioRaiseVolume"));
         window.close();
         assert_eq!(

@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
   <gresource prefix="/org/resf/outpost">
+    <file>screensavers/outpost-drift.png</file>
+    <file>screensavers/outpost-tide.png</file>
+    <file>screensavers/outpost-aurora.png</file>
+    <file>screensavers/outpost-relay.png</file>
+    <file>screensavers/ember-field.png</file>
+    <file>screensavers/orbit-garden.png</file>
+
     <file>icons/scalable/apps/outpost-editor.svg</file>
     <file>icons/scalable/apps/outpost-minesweeper.svg</file>
     <file>icons/scalable/apps/outpost-solitaire.svg</file>

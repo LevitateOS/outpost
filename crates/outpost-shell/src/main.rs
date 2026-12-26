@@ -3142,6 +3142,13 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
     panel.add_css_class("outpost-wide-panel");
     panel.add_css_class("outpost-settings-panel");
     panel.add_css_class("outpost-fixed-panel");
+    let feedback = Label::new(None);
+    feedback.set_wrap(true);
+    feedback.set_halign(Align::Start);
+    feedback.add_css_class("error");
+    feedback.set_visible(false);
+    SETTINGS_FEEDBACK.with(|slot| *slot.borrow_mut() = feedback.downgrade());
+    panel.append(&feedback);
     panel.append(&ui::divider());
     let body = GtkBox::new(Orientation::Horizontal, 28);
     body.set_vexpand(true);
@@ -3178,12 +3185,14 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
     let detail_adjustment = gtk::Adjustment::new(0.0, 0.0, 0.0, 10.0, 100.0, 100.0);
     let stack = gtk::Stack::new();
     stack.set_vhomogeneous(false);
+    stack.set_hhomogeneous(false);
     stack.set_hexpand(true);
     stack.set_vexpand(true);
     stack.set_margin_end(28);
     stack.set_margin_bottom(28);
-    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-    stack.set_transition_duration(ui::PANEL_CONTRACT.transition_ms);
+    // Settings navigation should reveal the requested controls immediately.
+    // Crossfading heavy catalog pages temporarily overlaps text and pictures.
+    stack.set_transition_type(gtk::StackTransitionType::None);
     let settings_navigator = SettingsNavigator {
         stack: stack.clone(),
         adjustment: detail_adjustment.clone(),
@@ -3415,8 +3424,12 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
     let test_notification = Button::with_label("Show test notification");
     test_notification.add_css_class("outpost-test-action");
     test_notification.set_halign(Align::Start);
-    test_notification.connect_clicked(move |_| {
-        issue_command(&format!("v1 test-notification {workspace}\n"));
+    test_notification.connect_clicked(move |button| {
+        settings_command(
+            button,
+            format!("v1 test-notification {workspace}\n"),
+            |_| {},
+        );
     });
     notifications_page.append(&test_notification);
     let accessibility_page = settings_page(
@@ -3459,6 +3472,13 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
     } else {
         battery_panel()
     };
+    if system {
+        for page in [&audio_page, &network_page, &power_page] {
+            page.add_css_class("outpost-settings-status");
+        }
+        network_page.append(&information_row("Connections", "Connection setup is not available here yet. Manage saved connections with the system network tools."));
+        power_page.append(&information_row("Power management", "Battery status is shown above. Power profiles and sleep configuration are not available here yet."));
+    }
     let date_time_page = if system {
         date_time_settings_page()
     } else {
@@ -3532,6 +3552,8 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
     navigation_viewport.add_css_class("outpost-settings-scroll");
     navigation_viewport.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     navigation_viewport.set_min_content_width(180);
+    navigation_viewport.set_max_content_width(180);
+    navigation_viewport.set_hexpand(false);
     navigation_viewport.set_margin_bottom(28);
     navigation_viewport.set_child(Some(&navigation));
     body.append(&navigation_viewport);
@@ -3628,10 +3650,7 @@ fn date_time_settings_page() -> GtkBox {
 }
 
 fn applications_settings_page() -> GtkBox {
-    let page = settings_page(
-        "Applications",
-        "Current first-party and system application defaults.",
-    );
+    let page = settings_page("Applications", "Applications integrated with Outpost.");
     page.append(&information_row(
         "Text and code",
         "Outpost Editor · Markdown, source code, configuration, and DSL documents",
@@ -3688,6 +3707,58 @@ fn about_settings_page() -> GtkBox {
     page
 }
 
+thread_local! {
+    static SETTINGS_FEEDBACK: std::cell::RefCell<glib::WeakRef<Label>> = std::cell::RefCell::new(glib::WeakRef::new());
+}
+
+// Socket I/O never runs on GTK's event loop. Disable the affected control until
+// acknowledgement, then update or restore its accepted value on the main thread.
+fn settings_command(
+    owner: &impl IsA<gtk::Widget>,
+    command: String,
+    done: impl FnOnce(bool) + 'static,
+) {
+    settings_work(
+        owner,
+        move || send_command(&command),
+        move |result| done(result.is_ok()),
+    );
+}
+
+fn settings_work<T: Send + 'static>(
+    owner: &impl IsA<gtk::Widget>,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+    done: impl FnOnce(Result<T, String>) + 'static,
+) {
+    let owner = owner.as_ref().downgrade();
+    if let Some(widget) = owner.upgrade() {
+        widget.set_sensitive(false);
+    }
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    let mut done = Some(done);
+    glib::timeout_add_local(Duration::from_millis(10), move || {
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
+            Err(_) => Err("The settings request could not finish.".into()),
+        };
+        if let Some(widget) = owner.upgrade() {
+            widget.set_sensitive(true);
+        }
+        SETTINGS_FEEDBACK.with(|feedback| {
+            if let Some(label) = feedback.borrow().upgrade() {
+                label.set_text(result.as_ref().err().map_or("", String::as_str));
+                label.set_visible(result.is_err());
+            }
+        });
+        done.take().unwrap()(result);
+        glib::ControlFlow::Break
+    });
+}
+
 fn setting_choice_row<const N: usize>(
     title: &str,
     detail: &str,
@@ -3709,20 +3780,35 @@ fn setting_choice_row<const N: usize>(
     row.append(&labels);
     let segmented = GtkBox::new(Orientation::Horizontal, 0);
     segmented.add_css_class("outpost-segmented");
-    let mut group = None::<ToggleButton>;
-    for (label, command, active) in choices {
+    let accepted = Rc::new(Cell::new(
+        choices
+            .iter()
+            .position(|(_, _, active)| *active)
+            .unwrap_or(0),
+    ));
+    let buttons = Rc::new(std::cell::RefCell::new(Vec::<ToggleButton>::new()));
+    for (index, (label, command, active)) in choices.into_iter().enumerate() {
         let button = ToggleButton::with_label(label);
-        if let Some(first) = &group {
+        if let Some(first) = buttons.borrow().first() {
             button.set_group(Some(first));
-        } else {
-            group = Some(button.clone());
         }
         button.set_active(active);
-        button.connect_toggled(move |button| {
-            if button.is_active() {
-                issue_command(&command);
-            }
+        let accepted = accepted.clone();
+        let buttons_for_click = buttons.clone();
+        let owner = row.clone();
+        button.connect_clicked(move |_| {
+            let accepted = accepted.clone();
+            let buttons = buttons_for_click.clone();
+            settings_command(&owner, command.clone(), move |ok| {
+                if ok {
+                    accepted.set(index);
+                }
+                for (i, button) in buttons.borrow().iter().enumerate() {
+                    button.set_active(i == accepted.get());
+                }
+            });
         });
+        buttons.borrow_mut().push(button.clone());
         segmented.append(&button);
     }
     segmented.set_valign(Align::Center);
@@ -3803,16 +3889,26 @@ fn setting_dropdown_row_vec(
         let selected_option = option.clone();
         let selected_label = selected_label.clone();
         let popover = popover.clone();
+        let owner = dropdown_button.clone();
         option.connect_clicked(move |_| {
-            if index == accepted.get() || issue_command(&command) {
-                accepted.set(index);
-                selected_label.set_text(label);
-                for button in option_buttons_for_click.borrow().iter() {
-                    button.remove_css_class("active");
-                }
-                selected_option.add_css_class("active");
-            }
             popover.popdown();
+            if index == accepted.get() {
+                return;
+            }
+            let accepted = accepted.clone();
+            let selected_label = selected_label.clone();
+            let buttons = option_buttons_for_click.clone();
+            let selected_option = selected_option.clone();
+            settings_command(&owner, command.clone(), move |ok| {
+                if ok {
+                    accepted.set(index);
+                    selected_label.set_text(label);
+                    for button in buttons.borrow().iter() {
+                        button.remove_css_class("active");
+                    }
+                    selected_option.add_css_class("active");
+                }
+            });
         });
         option_buttons.borrow_mut().push(option.clone());
         options.append(&option);
@@ -3961,11 +4057,17 @@ fn append_background_tile(
     let selected_for_click = Rc::clone(&context.selected);
     let registry_for_click = Rc::clone(&context.registry);
     let target = context.target;
+    let grid = context.grid.clone();
     tile.connect_clicked(move |_| {
-        if issue_command(&format!("v1 {target} {selection_for_click}\n")) {
-            *selected_for_click.borrow_mut() = selection_for_click.clone();
-            refresh_background_catalogs(&registry_for_click);
-        }
+        let selected = selected_for_click.clone();
+        let registry = registry_for_click.clone();
+        let selection = selection_for_click.clone();
+        settings_command(&grid, format!("v1 {target} {selection}\n"), move |ok| {
+            if ok {
+                *selected.borrow_mut() = selection;
+                refresh_background_catalogs(&registry);
+            }
+        });
     });
     item.append(&tile);
     if imported {
@@ -3976,23 +4078,42 @@ fn append_background_tile(
         let selected_for_remove = Rc::clone(&context.selected);
         let other_selected_for_remove = Rc::clone(&context.other_selected);
         let registry_for_remove = Rc::clone(&context.registry);
-        remove.connect_clicked(move |_| {
+        remove.connect_clicked(move |button| {
             if *selected_for_remove.borrow() == selection_for_remove
                 || *other_selected_for_remove.borrow() == selection_for_remove
             {
                 return;
             }
-            let _ = fs::remove_file(outpost_tokens::background_library_dir().join(&imported_name));
-            let _ = fs::remove_file(outpost_tokens::background_cache_dir().join(&imported_name));
-            if let Some(items) = registry_for_remove
-                .items
-                .borrow()
-                .get(&selection_for_remove)
-            {
-                for item in items {
-                    item.set_visible(false);
-                }
-            }
+            let imported_name = imported_name.clone();
+            let selection = selection_for_remove.clone();
+            let registry = registry_for_remove.clone();
+            settings_work(
+                button,
+                move || {
+                    for path in [
+                        outpost_tokens::background_library_dir().join(&imported_name),
+                        outpost_tokens::background_cache_dir().join(&imported_name),
+                    ] {
+                        match fs::remove_file(path) {
+                            Ok(()) => {}
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                            Err(error) => {
+                                return Err(format!("Background could not be removed: {error}"));
+                            }
+                        }
+                    }
+                    Ok(())
+                },
+                move |result| {
+                    if result.is_ok()
+                        && let Some(items) = registry.items.borrow().get(&selection)
+                    {
+                        for item in items {
+                            item.set_visible(false);
+                        }
+                    }
+                },
+            );
         });
         item.append(&remove);
     }
@@ -4076,49 +4197,42 @@ fn background_import_row_for(
                 if response == gtk::ResponseType::Accept
                     && let Some(path) = dialog.file().and_then(|file| file.path())
                 {
-                    match imported_background_selection(&path) {
-                        Ok(selection) => {
-                            if !registry.items.borrow().contains_key(&selection) {
-                                let imported_name = selection.trim_start_matches("imported:");
-                                let short = imported_name
-                                    .strip_prefix("background-")
-                                    .and_then(|name| name.strip_suffix(".png"))
-                                    .unwrap_or(imported_name);
-                                let name = format!("Imported {}", &short[..short.len().min(8)]);
-                                let path =
-                                    outpost_tokens::background_library_dir().join(imported_name);
-                                append_background_tile(
-                                    &BackgroundCatalogContext {
-                                        grid: workspace_grid.clone(),
-                                        target,
-                                        selected: Rc::clone(&workspace_selected),
-                                        other_selected: Rc::clone(&overview_selected),
-                                        registry: Rc::clone(&registry),
-                                    },
-                                    selection.clone(),
-                                    name.clone(),
-                                    path.clone(),
-                                    true,
-                                );
-                            }
-                            if issue_command(&format!("v1 {target} {selection}\n")) {
-                                *workspace_selected.borrow_mut() = selection;
+                    let selected = workspace_selected.clone();
+                    let other = overview_selected.clone();
+                    let registry = registry.clone();
+                    let grid = workspace_grid.clone();
+                    settings_work(
+                        &workspace_grid,
+                        move || {
+                            let selection = imported_background_selection(&path)?;
+                            send_command(&format!("v1 {target} {selection}\n"))?;
+                            Ok(selection)
+                        },
+                        move |result| {
+                            if let Ok(selection) = result {
+                                if !registry.items.borrow().contains_key(&selection) {
+                                    let imported_name = selection.trim_start_matches("imported:");
+                                    let path = outpost_tokens::background_library_dir()
+                                        .join(imported_name);
+                                    append_background_tile(
+                                        &BackgroundCatalogContext {
+                                            grid,
+                                            target,
+                                            selected: selected.clone(),
+                                            other_selected: other,
+                                            registry: registry.clone(),
+                                        },
+                                        selection.clone(),
+                                        "Imported image".into(),
+                                        path,
+                                        true,
+                                    );
+                                }
+                                *selected.borrow_mut() = selection;
                                 refresh_background_catalogs(&registry);
                             }
-                        }
-                        Err(message) => {
-                            let error = gtk::MessageDialog::builder()
-                                .transient_for(dialog)
-                                .modal(true)
-                                .message_type(gtk::MessageType::Error)
-                                .buttons(gtk::ButtonsType::Close)
-                                .text("Background could not be imported")
-                                .secondary_text(message)
-                                .build();
-                            error.connect_response(|error, _| error.close());
-                            error.present();
-                        }
-                    }
+                        },
+                    );
                 }
                 dialog.close();
             });
@@ -4273,13 +4387,22 @@ fn natural_scrolling_toggle_row(enabled: bool) -> GtkBox {
                 return;
             }
             let enabled = toggle.is_active();
-            if issue_command(&PreferenceCommand::NaturalScroll(enabled).encode()) {
-                accepted.set(enabled);
-            } else {
-                syncing.set(true);
-                toggle.set_active(accepted.get());
-                syncing.set(false);
-            }
+            let accepted = accepted.clone();
+            let syncing = syncing.clone();
+            let control = toggle.clone();
+            settings_command(
+                toggle,
+                PreferenceCommand::NaturalScroll(enabled).encode(),
+                move |ok| {
+                    if ok {
+                        accepted.set(enabled);
+                    } else {
+                        syncing.set(true);
+                        control.set_active(accepted.get());
+                        syncing.set(false);
+                    }
+                },
+            );
         }
     });
     row.append(&toggle);
@@ -4320,13 +4443,18 @@ fn accessibility_toggle_row(
                 return;
             }
             let enabled = toggle.is_active();
-            if issue_command(&command(enabled).encode()) {
-                accepted.set(enabled);
-            } else {
-                syncing.set(true);
-                toggle.set_active(accepted.get());
-                syncing.set(false);
-            }
+            let accepted = accepted.clone();
+            let syncing = syncing.clone();
+            let control = toggle.clone();
+            settings_command(toggle, command(enabled).encode(), move |ok| {
+                if ok {
+                    accepted.set(enabled);
+                } else {
+                    syncing.set(true);
+                    control.set_active(accepted.get());
+                    syncing.set(false);
+                }
+            });
         }
     });
     row.append(&toggle);
@@ -4392,14 +4520,23 @@ fn zoom_setting_row(zoom_percent: u16) -> GtkBox {
             if percent == accepted.get() {
                 return;
             }
-            if issue_command(&PreferenceCommand::Zoom(percent).encode()) {
-                accepted.set(percent);
-            } else {
-                syncing.set(true);
-                scale.set_value(f64::from(accepted.get()));
-                value_label.set_text(&format!("{}%", accepted.get()));
-                syncing.set(false);
-            }
+            let accepted = accepted.clone();
+            let syncing = syncing.clone();
+            let control = scale.clone();
+            let value_label = value_label.clone();
+            settings_command(
+                scale,
+                PreferenceCommand::Zoom(percent).encode(),
+                move |ok| {
+                    if ok {
+                        accepted.set(percent);
+                    }
+                    syncing.set(true);
+                    control.set_value(f64::from(accepted.get()));
+                    value_label.set_text(&format!("{}%", accepted.get()));
+                    syncing.set(false);
+                },
+            );
         }
     });
 
@@ -4448,19 +4585,20 @@ fn run_system_command(arguments: &[&str], callback: impl FnOnce(Result<String, S
             return;
         }
     };
+    let completed = Rc::new(Cell::new(false));
     glib::timeout_add_local_once(Duration::from_secs(3), {
+        let completed = completed.clone();
         let process = process.clone();
         move || {
-            if !process.has_exited() {
+            if !completed.get() {
                 process.force_exit();
             }
         }
     });
     let process_for_result = process.clone();
-    process.communicate_utf8_async(
-        None,
-        None::<&gio::Cancellable>,
-        move |result| match result {
+    process.communicate_utf8_async(None, None::<&gio::Cancellable>, move |result| {
+        completed.set(true);
+        match result {
             Ok((stdout, _stderr)) if process_for_result.is_successful() => {
                 callback(Ok(
                     stdout.map_or_else(String::new, |value| value.to_string())
@@ -4474,8 +4612,8 @@ fn run_system_command(arguments: &[&str], callback: impl FnOnce(Result<String, S
                 .trim()
                 .to_owned())),
             Err(error) => callback(Err(error.to_string())),
-        },
-    );
+        }
+    });
 }
 
 fn audio_panel() -> (GtkBox, Rc<dyn Fn()>) {
@@ -4483,79 +4621,170 @@ fn audio_panel() -> (GtkBox, Rc<dyn Fn()>) {
     let value = Label::new(Some("Checking…"));
     value.add_css_class("outpost-status-value");
     value.set_halign(Align::Start);
+    value.set_wrap(true);
     panel.append(&value);
     let volume = GtkScale::with_range(Orientation::Horizontal, 0.0, 100.0, 1.0);
     volume.set_draw_value(false);
     volume.set_sensitive(false);
     volume.set_hexpand(true);
+    panel.append(&volume);
+    let mute = Button::with_label("Mute");
+    mute.add_css_class("outpost-status-action");
+    mute.set_sensitive(false);
+    panel.append(&mute);
     let syncing = Rc::new(Cell::new(false));
-    volume.connect_value_changed({
+    let busy = Rc::new(Cell::new(false));
+    let accepted = Rc::new(Cell::new(0u8));
+    let refresh: Rc<dyn Fn()> = Rc::new({
         let value = value.clone();
-        let syncing = Rc::clone(&syncing);
-        move |volume| {
+        let volume = volume.clone();
+        let mute = mute.clone();
+        let syncing = syncing.clone();
+        let busy = busy.clone();
+        let accepted = accepted.clone();
+        move || {
+            if busy.replace(true) {
+                return;
+            }
+            volume.set_sensitive(false);
+            mute.set_sensitive(false);
+            run_system_command(&["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], {
+                let value = value.clone();
+                let volume = volume.clone();
+                let mute = mute.clone();
+                let syncing = syncing.clone();
+                let busy = busy.clone();
+                let accepted = accepted.clone();
+                move |result| {
+                    busy.set(false);
+                    match result.ok().and_then(|output| parse_audio_state(&output)) {
+                        Some(state) => {
+                            accepted.set(state.percent);
+                            syncing.set(true);
+                            volume.set_range(0.0, f64::from(state.percent.max(100)));
+                            volume.set_value(f64::from(state.percent));
+                            syncing.set(false);
+                            volume.set_sensitive(true);
+                            mute.set_sensitive(true);
+                            mute.set_label(if state.muted { "Unmute" } else { "Mute" });
+                            value.set_text(&format!(
+                                "{}%{}",
+                                state.percent,
+                                if state.muted { " · Muted" } else { "" }
+                            ));
+                        }
+                        None => value.set_text("Audio service unavailable"),
+                    }
+                }
+            });
+        }
+    });
+    // Coalesce slider motion; only the last position after a short quiet interval
+    // reaches PipeWire. Never launch one process for every pointer event.
+    let debounce = Rc::new(std::cell::RefCell::new(None::<glib::SourceId>));
+    volume.connect_value_changed({
+        let syncing = syncing.clone();
+        let value = value.clone();
+        let mute = mute.clone();
+        let refresh = refresh.clone();
+        let busy = busy.clone();
+        move |slider| {
             if syncing.get() {
                 return;
             }
-            let percent = volume.value().round() as u8;
+            if let Some(timer) = debounce.borrow_mut().take() {
+                timer.remove();
+            }
+            let percent = slider.value().round() as u8;
             value.set_text(&format!("{percent}%"));
+            let slider = slider.downgrade();
+            let value = value.clone();
+            let mute = mute.clone();
+            let refresh = refresh.clone();
+            let busy = busy.clone();
+            let pending = debounce.clone();
+            let accepted = accepted.clone();
+            let syncing = syncing.clone();
+            mute.set_sensitive(false);
+            *debounce.borrow_mut() = Some(glib::timeout_add_local_once(
+                Duration::from_millis(150),
+                move || {
+                    pending.borrow_mut().take();
+                    let Some(slider) = slider.upgrade() else {
+                        return;
+                    };
+                    if busy.replace(true) {
+                        refresh();
+                        return;
+                    }
+                    slider.set_sensitive(false);
+                    mute.set_sensitive(false);
+                    run_system_command(
+                        &[
+                            "wpctl",
+                            "set-volume",
+                            "@DEFAULT_AUDIO_SINK@",
+                            &format!("{percent}%"),
+                        ],
+                        move |result| {
+                            busy.set(false);
+                            match result {
+                                Ok(_) => refresh(),
+                                Err(error) => {
+                                    syncing.set(true);
+                                    slider.set_value(f64::from(accepted.get()));
+                                    syncing.set(false);
+                                    value.set_text(&format!(
+                                        "Volume could not be changed · {error}"
+                                    ));
+                                    slider.set_sensitive(true);
+                                    mute.set_sensitive(true);
+                                }
+                            }
+                        },
+                    );
+                },
+            ));
+        }
+    });
+    mute.connect_clicked({
+        let refresh = refresh.clone();
+        let value = value.clone();
+        move |button| {
+            if busy.replace(true) {
+                return;
+            }
+            button.set_sensitive(false);
+            volume.set_sensitive(false);
+            let volume = volume.clone();
+            let button = button.clone();
+            let busy = busy.clone();
+            let value = value.clone();
+            let refresh = refresh.clone();
             run_system_command(
-                &[
-                    "wpctl",
-                    "set-volume",
-                    "@DEFAULT_AUDIO_SINK@",
-                    &format!("{percent}%"),
-                ],
-                {
-                    let value = value.clone();
-                    move |result| {
-                        if let Err(error) = result {
-                            value.set_text(&format!("Unavailable · {error}"));
+                &["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"],
+                move |result| {
+                    busy.set(false);
+                    match result {
+                        Ok(_) => refresh(),
+                        Err(error) => {
+                            value.set_text(&format!("Mute could not be changed · {error}"));
+                            volume.set_sensitive(true);
+                            button.set_sensitive(true);
                         }
                     }
                 },
             );
         }
     });
-    panel.append(&volume);
-    let mute = Button::with_label("Mute or unmute");
-    mute.add_css_class("outpost-status-action");
-    mute.connect_clicked({
-        let value = value.clone();
-        move |_| {
-            run_system_command(&["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"], {
-                let value = value.clone();
-                move |result| {
-                    if result.is_err() {
-                        value.set_text("Audio service unavailable");
-                    }
-                }
-            });
-        }
+    let retry = Button::with_label("Refresh audio status");
+    retry.add_css_class("outpost-setting-action");
+    retry.set_halign(Align::Start);
+    retry.connect_clicked({
+        let refresh = refresh.clone();
+        move |_| refresh()
     });
-    panel.append(&mute);
-    let refresh: Rc<dyn Fn()> = Rc::new(move || {
-        value.set_text("Checking…");
-        volume.set_sensitive(false);
-        run_system_command(&["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], {
-            let value = value.clone();
-            let volume = volume.clone();
-            let syncing = Rc::clone(&syncing);
-            move |result| match result.ok().and_then(|output| parse_audio_state(&output)) {
-                Some(state) => {
-                    syncing.set(true);
-                    volume.set_value(f64::from(state.percent));
-                    volume.set_sensitive(true);
-                    syncing.set(false);
-                    value.set_text(&format!(
-                        "{}%{}",
-                        state.percent,
-                        if state.muted { " · Muted" } else { "" }
-                    ));
-                }
-                None => value.set_text("Audio service unavailable"),
-            }
-        });
-    });
+    panel.append(&retry);
     refresh();
     (panel, refresh)
 }
@@ -4801,70 +5030,105 @@ fn wifi_panel() -> (GtkBox, Rc<dyn Fn()>) {
     toggle.add_css_class("outpost-status-action");
     toggle.set_sensitive(false);
     let enabled = Rc::new(Cell::new(false));
-    toggle.connect_clicked({
-        let enabled = Rc::clone(&enabled);
+    panel.append(&toggle);
+    let busy = Rc::new(Cell::new(false));
+    let refresh: Rc<dyn Fn()> = Rc::new({
+        let network = network.clone();
         let detail = detail.clone();
-        move |_| {
-            let action = if enabled.get() { "off" } else { "on" };
-            detail.set_text("Updating Wi-Fi…");
-            run_system_command(&["nmcli", "radio", "wifi", action], {
+        let toggle = toggle.clone();
+        let enabled = enabled.clone();
+        let busy = busy.clone();
+        move || {
+            if busy.replace(true) {
+                return;
+            }
+            network.set_text("Checking…");
+            detail.set_text("Reading the current connection");
+            toggle.set_sensitive(false);
+            run_system_command(&["nmcli", "-t", "-f", "WIFI", "general"], {
+                let network = network.clone();
                 let detail = detail.clone();
-                move |result| {
-                    detail.set_text(if result.is_ok() {
-                        "Wi-Fi updated. Reopen this panel to refresh."
-                    } else {
-                        "Wi-Fi could not be changed."
-                    });
+                let toggle = toggle.clone();
+                let enabled = Rc::clone(&enabled);
+                let busy = busy.clone();
+                move |radio| match radio {
+                    Ok(radio) => run_system_command(
+                        &["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device"],
+                        move |devices| {
+                            busy.set(false);
+                            let Ok(devices) = devices else {
+                                network.set_text("Network state unavailable");
+                                detail.set_text("Could not read network devices. Try Refresh.");
+                                return;
+                            };
+                            let combined = format!("{}\n{}", radio.trim(), devices);
+                            if let Some(state) = parse_network_state(&combined) {
+                                enabled.set(state.enabled);
+                                toggle.set_label(if state.enabled {
+                                    "Turn Wi-Fi off"
+                                } else {
+                                    "Turn Wi-Fi on"
+                                });
+                                toggle.set_sensitive(true);
+                                if state.connected {
+                                    network.set_text(state.name.as_deref().unwrap_or("Connected"));
+                                    detail.set_text("Connected through NetworkManager");
+                                } else if state.enabled {
+                                    network.set_text("Not connected");
+                                    detail.set_text("Wi-Fi is on, with no active connection");
+                                } else {
+                                    network.set_text("Wi-Fi off");
+                                    detail.set_text("Wireless networking is disabled");
+                                }
+                            } else {
+                                network.set_text("Network state unavailable");
+                                detail.set_text("NetworkManager returned an unreadable response");
+                            }
+                        },
+                    ),
+                    Err(_) => {
+                        busy.set(false);
+                        network.set_text("Network service unavailable");
+                        detail.set_text("NetworkManager is not available in this session");
+                    }
                 }
             });
         }
     });
-    panel.append(&toggle);
-    let refresh: Rc<dyn Fn()> = Rc::new(move || {
-        network.set_text("Checking…");
-        detail.set_text("Reading the current connection");
-        toggle.set_sensitive(false);
-        run_system_command(&["nmcli", "-t", "-f", "WIFI", "general"], {
-            let network = network.clone();
-            let detail = detail.clone();
-            let toggle = toggle.clone();
-            let enabled = Rc::clone(&enabled);
-            move |radio| match radio {
-                Ok(radio) => run_system_command(
-                    &["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device"],
-                    move |devices| {
-                        let combined = format!("{}\n{}", radio.trim(), devices.unwrap_or_default());
-                        if let Some(state) = parse_network_state(&combined) {
-                            enabled.set(state.enabled);
-                            toggle.set_label(if state.enabled {
-                                "Turn Wi-Fi off"
-                            } else {
-                                "Turn Wi-Fi on"
-                            });
-                            toggle.set_sensitive(true);
-                            if state.connected {
-                                network.set_text(state.name.as_deref().unwrap_or("Connected"));
-                                detail.set_text("Connected through NetworkManager");
-                            } else if state.enabled {
-                                network.set_text("Not connected");
-                                detail.set_text("Wi-Fi is on, with no active connection");
-                            } else {
-                                network.set_text("Wi-Fi off");
-                                detail.set_text("Wireless networking is disabled");
-                            }
-                        } else {
-                            network.set_text("Network state unavailable");
-                            detail.set_text("NetworkManager returned an unreadable response");
-                        }
-                    },
-                ),
-                Err(_) => {
-                    network.set_text("Network service unavailable");
-                    detail.set_text("NetworkManager is not available in this session");
-                }
+    toggle.connect_clicked({
+        let refresh = refresh.clone();
+        let busy = busy.clone();
+        move |button| {
+            if busy.replace(true) {
+                return;
             }
-        });
+            let action = if enabled.get() { "off" } else { "on" };
+            button.set_sensitive(false);
+            detail.set_text("Updating Wi-Fi…");
+            let button = button.clone();
+            let detail = detail.clone();
+            let busy = busy.clone();
+            let refresh = refresh.clone();
+            run_system_command(&["nmcli", "radio", "wifi", action], move |result| {
+                busy.set(false);
+                match result {
+                    Ok(_) => refresh(),
+                    Err(error) => {
+                        detail.set_text(&format!("Wi-Fi could not be changed · {error}"));
+                        button.set_sensitive(true);
+                    }
+                }
+            });
+        }
     });
+    let retry = Button::with_label("Refresh network status");
+    retry.add_css_class("outpost-setting-action");
+    retry.set_halign(Align::Start);
+    retry.connect_clicked({
+        let refresh = refresh.clone();
+        move |_| refresh()
+    });
+    panel.append(&retry);
     refresh();
     (panel, refresh)
 }
@@ -4912,57 +5176,22 @@ fn date_panel() -> GtkBox {
                 .and_then(|value| ClockFormat::parse(&value))
         })
         .unwrap_or_default();
-    let format_row = GtkBox::new(Orientation::Horizontal, 8);
-    format_row.add_css_class("outpost-clock-format-row");
-    let format_label = Label::new(Some("Time format"));
-    format_label.add_css_class("outpost-card-detail");
-    format_label.set_halign(Align::Start);
-    format_label.set_hexpand(true);
-    format_row.append(&format_label);
-    let format_choices = GtkBox::new(Orientation::Horizontal, 0);
-    format_choices.add_css_class("outpost-segmented");
-    let twelve = ToggleButton::with_label("12 hour");
-    let twenty_four = ToggleButton::with_label("24 hour");
-    twenty_four.set_group(Some(&twelve));
-    twelve.set_active(format == ClockFormat::TwelveHour);
-    twenty_four.set_active(format == ClockFormat::TwentyFourHour);
-    let syncing = Rc::new(Cell::new(false));
-    for (button, command) in [
-        (
-            twelve.clone(),
-            PreferenceCommand::ClockFormat("12-hour").encode(),
-        ),
-        (
-            twenty_four.clone(),
-            PreferenceCommand::ClockFormat("24-hour").encode(),
-        ),
-    ] {
-        let syncing = Rc::clone(&syncing);
-        button.connect_toggled(move |button| {
-            if button.is_active() && !syncing.get() {
-                issue_command(&command);
-            }
-        });
-        format_choices.append(&button);
-    }
-    glib::timeout_add_seconds_local(2, {
-        let syncing = Rc::clone(&syncing);
-        let twelve = twelve.clone();
-        let twenty_four = twenty_four.clone();
-        move || {
-            let format = fs::read_to_string(preferences_path())
-                .ok()
-                .and_then(|contents| clock_format_from_preferences(&contents))
-                .unwrap_or_default();
-            syncing.set(true);
-            twelve.set_active(format == ClockFormat::TwelveHour);
-            twenty_four.set_active(format == ClockFormat::TwentyFourHour);
-            syncing.set(false);
-            glib::ControlFlow::Continue
-        }
-    });
-    format_row.append(&format_choices);
-    panel.append(&format_row);
+    panel.append(&setting_choice_row(
+        "Time format",
+        "How times appear in Outpost.",
+        [
+            (
+                "12 hour",
+                PreferenceCommand::ClockFormat("12-hour").encode(),
+                format == ClockFormat::TwelveHour,
+            ),
+            (
+                "24 hour",
+                PreferenceCommand::ClockFormat("24-hour").encode(),
+                format == ClockFormat::TwentyFourHour,
+            ),
+        ],
+    ));
     let calendar = gtk::Calendar::new();
     calendar.set_size_request(244, -1);
     panel.append(&calendar);
@@ -5046,6 +5275,9 @@ fn request_command_with_limit(command: &str, limit: u64) -> Result<Vec<String>, 
         .set_read_timeout(Some(Duration::from_secs(2)))
         .map_err(|error| error.to_string())?;
     stream
+        .set_write_timeout(Some(Duration::from_secs(2)))
+        .map_err(|error| error.to_string())?;
+    stream
         .write_all(command.as_bytes())
         .map_err(|error| error.to_string())?;
     stream
@@ -5072,6 +5304,9 @@ fn send_command(command: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     stream
         .set_read_timeout(Some(Duration::from_secs(2)))
+        .map_err(|error| error.to_string())?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(2)))
         .map_err(|error| error.to_string())?;
     stream
         .write_all(command.as_bytes())
@@ -5620,7 +5855,10 @@ mod tests {
             .split_once("let appearance_page = settings_page")
             .expect("settings stack precedes its pages")
             .0;
-        assert!(settings.contains("stack.set_vhomogeneous(false);"));
+        assert!(settings.contains(
+            "stack.set_vhomogeneous(false);
+    stack.set_hhomogeneous(false);"
+        ));
     }
 
     #[test]

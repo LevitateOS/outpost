@@ -1,3 +1,26 @@
+# Existing Settings review — ready for owner review
+
+Active gate: [6.593](gates-todo/6.593-user-experience/GATE.md), branch
+improve/user-experience. Owner approved fixing/polishing existing pages only.
+Active skill: .agents/skills/hdae-development/SKILL.md; reload complete skill,
+reference, project documents and gate after context shifts.
+
+Implemented packaged stills, asynchronous acknowledged controls with rollback,
+nonblocking image import/removal, Audio/Wi-Fi refresh, shortcut saves, fixed-width
+navigation, immediate page switching and shared control styling. All twelve pages
+are documented in docs/SETTINGS-REVIEW.md. No additional features or host deployment.
+
+Evidence: 51 Shell +31 Tokens tests pass; six compositor preference and two Random
+pool/policy regressions pass; strict Shell Clippy passes. Private Weston tests pass
+for delayed/rejected saves, shortcuts, mocked Audio/Wi-Fi and all twelve pages at
+800×600, 1000×700 and 2× scale. Screenshots /tmp/outpost-settings-review-final;
+reproduce with tools/test-settings-ui.sh. Actual hardware actuation/owner visual
+acceptance remains pending. Managed 45-second/12-second caps and final serialized
+shortcut lease release passed native checks. Final screenshots inspected; no
+crossfade overlap or clipped controls at the reviewed sizes. Changes are delivered
+in the signed Settings repair commit containing this checkpoint. Next: owner review
+and deployment coordination with the hardware agent. No push/restart/deployment.
+
 # Solar motion and Sun surface follow-up
 
 Active gate: [6.593](gates-todo/6.593-user-experience/GATE.md), branch

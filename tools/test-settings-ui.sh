@@ -1,0 +1,41 @@
+#!/bin/sh
+# Run a built Shell test executable on a private display with fake system services.
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+exe=${1:?usage: test-settings-ui.sh /absolute/path/to/shell-test-executable [screenshot-directory]}
+case "$exe" in /*) ;; *) exe="$PWD/$exe" ;; esac
+scratch=$(mktemp -d /tmp/outpost-settings-review.XXXXXX)
+pid=
+cleanup() { if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || :; wait "$pid" 2>/dev/null || :; fi; rm -rf "$scratch"; }
+trap cleanup EXIT HUP INT TERM
+export XDG_RUNTIME_DIR="$scratch/runtime" XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data"
+export OUTPOST_SYSTEM_TEST_DIR="$scratch/services"
+mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$OUTPOST_SYSTEM_TEST_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
+for service in wpctl nmcli; do
+ cp "$root/crates/outpost-shell/tests/fixtures/system-control" "$OUTPOST_SYSTEM_TEST_DIR/$service"
+ chmod 700 "$OUTPOST_SYSTEM_TEST_DIR/$service"
+done
+export PATH="$OUTPOST_SYSTEM_TEST_DIR:$PATH"
+weston --backend=headless --width=3200 --height=2000 --socket=review --idle-time=0 --log="$scratch/weston.log" &
+pid=$!
+for attempt in 1 2 3 4 5; do [ ! -S "$XDG_RUNTIME_DIR/review" ] || break; sleep 1; done
+export WAYLAND_DISPLAY=review GDK_BACKEND=wayland GSK_RENDERER=cairo
+export OUTPOST_ALLOWED_SCREENSAVERS=outpost-drift,outpost-tide,outpost-aurora,outpost-relay,ember-field,orbit-garden
+export OUTPOST_SETTINGS_TEST=1 OUTPOST_SHORTCUT_TEST=1
+"$exe" system_settings::tests::saves_remain_responsive_and_restore_rejected_values --ignored --nocapture
+"$exe" shortcuts::tests::recorder_captures_saves_clears_and_restores --ignored --nocapture
+"$exe" system_settings::tests::audio_and_wifi_refresh_without_reopening --ignored --nocapture
+for variant in compact standard hidpi; do
+ case "$variant" in compact) width=800; height=600; scale=1;; standard) width=1000; height=700; scale=1;; hidpi) width=1000; height=700; scale=2;; esac
+ export OUTPOST_SETTINGS_WIDTH="$width" OUTPOST_SETTINGS_HEIGHT="$height" GDK_SCALE="$scale"
+ if [ "$#" -ge 2 ]; then export OUTPOST_UI_REVIEW_DIR="$2/$variant"; fi
+ "$exe" system_settings::tests::native_settings_widget_review --ignored --nocapture
+done
+
+# Non-preset administrator ceilings must show their effective value, not a default.
+export OUTPOST_SCREENSAVER_IDLE_LOCKED=yes OUTPOST_SCREENSAVER_IDLE_SECONDS=45
+export OUTPOST_SCREENSAVER_LOCK_DELAY_LOCKED=yes OUTPOST_SCREENSAVER_LOCK_DELAY_SECONDS=12
+export GDK_SCALE=1
+if [ "$#" -ge 2 ]; then export OUTPOST_UI_REVIEW_DIR="$2/managed"; fi
+"$exe" system_settings::tests::native_settings_widget_review --ignored --nocapture
