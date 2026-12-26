@@ -1,13 +1,19 @@
-# Settings scrolling — local VM deployment pending
+# Settings scrolling — deployed to local VM
 
 Active gate 6.593, branch improve/user-experience. Active skill
 .agents/skills/hdae-development/SKILL.md; reload after context shifts.
-Corrected natural-scroll inversion, seeded macOS QEMU guests disabled, and
-partitioned scanout damage to prevent repeated alpha blending while scrolling.
+Signed fix 26fdb72 corrects natural-scroll inversion, seeds macOS QEMU guests
+disabled, and partitions scanout damage to prevent repeated alpha blending.
 229 compositor tests, strict Clippy, QEMU harness and physical offscreen GPU
-brightness regression passed. No physical session changes. Next: deploy signed
-fix to local VM and disable its natural-scroll preference after the update;
-owner checks live About scrolling. See docs/SETTINGS-REVIEW.md.
+brightness regression passed. Local RPM git26fdb72b7f56 installed and verified;
+OLM active, zero restarts. Persisted natural-scroll=disabled for the VM user.
+An old graphical session survived the OLM restart with deleted executables;
+terminated session-301.scope, then killed its remaining processes after they
+ignored termination. Only the newly installed greeter compositor remains live.
+This deployment lifecycle issue is recorded, not fixed in this scrolling patch.
+Physical installed session unchanged. Next: owner signs into VM and reviews
+scrolling; physical deployment remains coordinated with the hardware agent.
+See docs/SETTINGS-REVIEW.md for regression evidence.
 
 # Existing Settings review — ready for owner review
 

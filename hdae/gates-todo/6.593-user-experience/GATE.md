@@ -362,3 +362,10 @@ suppression of kinetic scrolling. Regression: 229 compositor tests pass,
 GPU test reproduces the raw-overlap brightness bug and verifies the fix exactly.
 Physical installed session unchanged; live visual acceptance remains pending.
 See docs/SETTINGS-REVIEW.md for reproduction and limits.
+
+Local VM deployment: 26fdb72 RPM installed, rpm -V clean, OLM active with zero
+restarts. Natural scrolling disabled in the user's persisted preferences. Old
+session 301 retained deleted compositor/Shell executables across OLM restart;
+explicitly terminated and cleaned that stale scope. Remaining live compositor
+uses the installed path. This lifecycle issue requires separate follow-up; no
+service lifecycle code changed here. Physical host not deployed.
