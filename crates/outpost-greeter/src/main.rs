@@ -667,6 +667,9 @@ fn four_square_mark() -> Grid {
             let tile = GtkBox::new(Orientation::Horizontal, 0);
             tile.add_css_class("mark-tile");
             tile.add_css_class(&format!("tile-{}", row * 2 + column + 1));
+            if row == 0 && column == 1 {
+                tile.add_css_class("emphasized");
+            }
             tile.set_size_request(MARK_TILE_SIZE, MARK_TILE_SIZE);
             grid.attach(&tile, column, row, 1, 1);
         }
@@ -688,7 +691,7 @@ fn stylesheet() -> String {
          .brand-name {{ color: {text}; font-size: 34px; font-weight: 500; letter-spacing: 20px; margin-top: 23px; }}\n\
          .brand-line {{ color: rgba(244, 239, 229, 0.76); font-size: 16px; font-weight: 400; letter-spacing: 3px; }}\n\
          .outpost-mark .mark-tile {{ background: transparent; border: 2px solid {text}; border-radius: 13px; }}\n\
-         .outpost-mark .tile-2 {{ background: rgba(255, 174, 45, 0.22); border-color: #ffb12d; box-shadow: 0 0 24px rgba(255, 174, 45, 0.58); }}\n\
+         .outpost-mark .emphasized {{ background: rgba(255, 174, 45, 0.22); border-color: #ffb12d; box-shadow: 0 0 24px rgba(255, 174, 45, 0.58); }}\n\
          .outpost-mark.authenticating .mark-tile {{ opacity: 0.48; }}\n\
          .outpost-mark.authenticating .tile-1, .outpost-mark.accepted .mark-tile {{ border-color: {focus}; opacity: 1; }}\n\
          .outpost-mark.accepted-motion .tile-1 {{ transform: translate(5px, 5px); }}\n\

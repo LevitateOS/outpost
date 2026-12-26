@@ -1,3 +1,18 @@
+# Four-frame login branding — tested, not deployed
+
+Gate 6.593, improve/user-experience. Owner requested four PNG crossfades with
+clockwise emphasis and confirmed startup/post-login transitions only. Idle login
+form and lock remain static. Native GTK Stack crossfades predecoded frames;
+shared greeter mark exports bundled assets. Optional /etc/outpost/login-animation/
+01.png–04.png override the existing single-PNG fallback. Reduced motion holds the
+first frame. Existing transition budgets and branding-only handoff are preserved.
+Rocky greeter: 10 regular tests passed, 3 ignored; isolated native splash test
+passed, observing all four frame names and active GTK crossfade, form release and
+800x600 handoff PNG. Strict all-target Clippy, format and diff checks passed.
+Log: VM /tmp/outpost-logo-sequence-check.log. No deployment or push.
+Next: requested deployment and owner visual review of startup/post-login motion.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Trackpad Overview gestures — tested, not deployed
 
 Gate 6.593, improve/user-experience. Owner approved trackpad-only three-finger

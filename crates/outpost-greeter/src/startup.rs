@@ -2,6 +2,7 @@
 use super::*;
 
 const LOGO_PATH: &str = "/etc/outpost/login-logo.png";
+const ANIMATION_PATH: &str = "/etc/outpost/login-animation";
 const MAX_LOGO_BYTES: u64 = 8 * 1024 * 1024;
 
 fn smooth(value: f64) -> f64 {
@@ -42,6 +43,41 @@ fn custom_logo(path: &std::path::Path) -> Option<gdk::Texture> {
     gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes)).ok()
 }
 
+// Four fixed names keep administrator assets ordered and decoding bounded.
+fn sequence(directory: &std::path::Path) -> Option<Vec<gdk::Texture>> {
+    (1..=4)
+        .map(|index| custom_logo(&directory.join(format!("{index:02}.png"))))
+        .collect()
+}
+
+fn logo_frames() -> (Vec<gdk::Texture>, bool) {
+    if let Some(frames) = sequence(std::path::Path::new(ANIMATION_PATH)) {
+        return (frames, false);
+    }
+    if let Some(texture) = custom_logo(std::path::Path::new(LOGO_PATH)) {
+        return (vec![texture], false);
+    }
+    let frames = [
+        include_bytes!("../assets/login-animation/01.png").as_slice(),
+        include_bytes!("../assets/login-animation/02.png").as_slice(),
+        include_bytes!("../assets/login-animation/03.png").as_slice(),
+        include_bytes!("../assets/login-animation/04.png").as_slice(),
+    ]
+    .into_iter()
+    .map(|bytes| {
+        gdk::Texture::from_bytes(&glib::Bytes::from_static(bytes)).expect("bundled logo PNG")
+    })
+    .collect();
+    (frames, true)
+}
+
+fn sequence_index(seconds: f64, reduced: bool, count: usize) -> usize {
+    if reduced || count <= 1 {
+        return 0;
+    }
+    (((seconds - 0.4).max(0.0) / 0.25) as usize).min(count - 1)
+}
+
 pub fn install(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool) {
     animate(overlay, login, focus, reduced, false);
 }
@@ -65,14 +101,20 @@ fn animate(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool, exi
     center.set_valign(Align::Center);
     center.set_hexpand(true);
     center.set_vexpand(true);
-    if let Some(texture) = custom_logo(std::path::Path::new(LOGO_PATH)) {
-        let image = Image::from_paintable(Some(&texture));
+    let (frames, caption) = logo_frames();
+    let count = frames.len();
+    let stack = gtk::Stack::new();
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(if reduced { 0 } else { 200 });
+    stack.set_halign(Align::Center);
+    for (index, texture) in frames.iter().enumerate() {
+        let image = Image::from_paintable(Some(texture));
         image.set_pixel_size(240);
-        center.append(&image);
-    } else {
-        let mark = four_square_mark();
-        mark.set_halign(Align::Center);
-        center.append(&mark);
+        stack.add_named(&image, Some(&index.to_string()));
+    }
+    stack.set_visible_child_name("0");
+    center.append(&stack);
+    if caption {
         let name = Label::new(Some("OUTPOST"));
         name.add_css_class("brand-name");
         center.append(&name);
@@ -98,6 +140,11 @@ fn animate(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool, exi
         } else {
             frame(elapsed, reduced)
         };
+        let sequence_time = if exiting { elapsed - 0.4 } else { elapsed };
+        let index = sequence_index(sequence_time, reduced, count).to_string();
+        if stack.visible_child_name().as_deref() != Some(index.as_str()) {
+            stack.set_visible_child_name(&index);
+        }
         center.set_opacity(logo_alpha);
         cover.set_opacity(cover_alpha);
         let duration = if exiting {
@@ -156,6 +203,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sequence_visits_all_frames_before_reveal_and_holds_for_handoff() {
+        for (time, expected) in [
+            (0.0, 0),
+            (0.4, 0),
+            (0.66, 1),
+            (0.91, 2),
+            (1.16, 3),
+            (2.2, 3),
+        ] {
+            assert_eq!(sequence_index(time, false, 4), expected);
+            assert_eq!(sequence_index(time, true, 4), 0);
+            assert_eq!(sequence_index(time, false, 1), 0);
+        }
+    }
+
+    #[test]
     fn black_start_and_full_pulse_precede_login_reveal() {
         assert_eq!(frame(0.0, false), (0.0, 1.0));
         assert_eq!(frame(0.4, false), (0.8, 1.0));
@@ -209,6 +272,65 @@ mod tests {
 }
 
 #[cfg(test)]
+mod asset_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "exports bundled PNG frames from the existing native logo; requires OUTPOST_LOGO_EXPORT_DIR"]
+    fn export_logo_frames() {
+        gtk::init().unwrap();
+        let directory = std::path::PathBuf::from(env::var_os("OUTPOST_LOGO_EXPORT_DIR").unwrap());
+        std::fs::create_dir_all(&directory).unwrap();
+        let provider = gtk::CssProvider::new();
+        provider.load_from_data(&stylesheet());
+        gtk::style_context_add_provider_for_display(
+            &gdk::Display::default().unwrap(),
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_USER + 2,
+        );
+        let canvas = GtkBox::new(Orientation::Vertical, 0);
+        canvas.set_size_request(256, 256);
+        let mark = four_square_mark();
+        mark.set_halign(Align::Center);
+        mark.set_valign(Align::Center);
+        mark.set_vexpand(true);
+        canvas.append(&mark);
+        let window = gtk::Window::builder()
+            .decorated(false)
+            .child(&canvas)
+            .build();
+        window.present();
+        for (frame, selected) in [2, 4, 3, 1].into_iter().enumerate() {
+            let mut tile = mark.first_child();
+            while let Some(child) = tile {
+                if child.has_css_class(&format!("tile-{selected}")) {
+                    child.add_css_class("emphasized");
+                } else {
+                    child.remove_css_class("emphasized");
+                }
+                tile = child.next_sibling();
+            }
+            for _ in 0..20 {
+                while glib::MainContext::default().iteration(false) {}
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let snapshot = gtk::Snapshot::new();
+            gtk::WidgetPaintable::new(Some(&canvas)).snapshot(&snapshot, 256.0, 256.0);
+            window
+                .renderer()
+                .unwrap()
+                .render_texture(
+                    snapshot.to_node().unwrap(),
+                    Some(&gtk::graphene::Rect::new(0.0, 0.0, 256.0, 256.0)),
+                )
+                .save_to_png(directory.join(format!("{:02}.png", frame + 1)))
+                .unwrap();
+        }
+        window.close();
+    }
+}
+
+#[cfg(test)]
 mod native_tests {
     use super::*;
 
@@ -234,6 +356,20 @@ mod native_tests {
         std::fs::remove_file(&path).unwrap();
         assert!(custom_logo(&path).is_none());
 
+        let directory = std::env::temp_dir().join(format!("outpost-frames-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        for index in 1..=4 {
+            texture
+                .save_to_png(directory.join(format!("{index:02}.png")))
+                .unwrap();
+        }
+        assert_eq!(sequence(&directory).unwrap().len(), 4);
+        std::fs::write(directory.join("03.png"), b"invalid").unwrap();
+        assert!(sequence(&directory).is_none());
+        std::fs::remove_dir_all(directory).unwrap();
+        let (frames, _) = logo_frames();
+        assert_eq!(frames.len(), 4);
+
         let login = Overlay::new();
         let entry = Entry::new();
         login.set_child(Some(&entry));
@@ -250,8 +386,20 @@ mod native_tests {
         window.present();
         let started = std::time::Instant::now();
         let mut captured = false;
+        let cover = overlay.last_child().unwrap();
+        let stack = cover
+            .first_child()
+            .unwrap()
+            .first_child()
+            .unwrap()
+            .downcast::<gtk::Stack>()
+            .unwrap();
+        let mut observed = std::collections::BTreeSet::new();
+        let mut crossfaded = false;
         while started.elapsed() < Duration::from_millis(2400) {
             while glib::MainContext::default().iteration(false) {}
+            observed.insert(stack.visible_child_name().unwrap().to_string());
+            crossfaded |= stack.is_transition_running();
             if started.elapsed() < Duration::from_millis(1400) {
                 assert!(!login.is_sensitive());
             }
@@ -274,6 +422,11 @@ mod native_tests {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+        assert_eq!(
+            observed.into_iter().collect::<Vec<_>>(),
+            ["0", "1", "2", "3"]
+        );
+        assert!(crossfaded);
         assert!(login.is_sensitive());
         assert_eq!(overlay.first_child(), overlay.last_child());
         depart(&overlay, &login, &entry, false);

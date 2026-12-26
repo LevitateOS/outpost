@@ -98,9 +98,10 @@ publication, licensing, and release policy before production deployment.
 
 ### Login startup logo
 
-The login screen starts black, fades in its logo, completes one gentle pulse,
+The login screen starts black, fades in its logo, crossfades through four clockwise highlighted squares during one gentle pulse,
 then reveals the login form. This takes about 1.8 seconds, including on fast boots.
-Reduced motion uses a fade and a quiet hold instead of pulsing. Lock screens skip
+The logo is static while the form waits for a password.
+Reduced motion uses the first frame with a fade and quiet hold instead of pulsing. Lock screens skip
 this startup sequence.
 
 To replace the Outpost splash mark, install a readable transparent PNG at
@@ -111,6 +112,14 @@ does not receive an additional Outpost caption. The image is fitted to a 240-pix
 logical icon size. Use a PNG no larger than 4096×4096 pixels and 8 MiB. Missing or
 invalid artwork falls back to the built-in Outpost mark. RPM updates do not replace
 this optional administrator-owned file.
+
+For a replacement animation, install four transparent PNGs named `01.png` through
+`04.png` in `/etc/outpost/login-animation/`. Use matching canvas sizes and artwork
+alignment for a smooth crossfade. Each frame has the same limits as the single
+logo above; all four are decoded once before playback. A complete valid sequence
+takes precedence over the single logo. An incomplete or invalid sequence falls
+back to the single logo, then the bundled four-frame mark. These optional files
+are administrator-owned and are not replaced by RPM updates.
 
 After successful sign-in, the login form fades to the same logo, completes a pulse,
 and holds that logo while the desktop starts. The final branding frame is carried

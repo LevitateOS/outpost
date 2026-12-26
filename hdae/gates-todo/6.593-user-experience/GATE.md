@@ -1336,3 +1336,20 @@ The final serial full compositor suite passes: 255 passed, 13 ignored, 94.97s;
 strict all-target Clippy, formatting and diff checks pass. No hardware touchpad
 acceptance is claimed. VM logs /tmp/outpost-trackpad-{check,final,serial}.log.
 Signed implementation commit on improve/user-experience; no deployment or push.
+
+
+## Four-frame login branding
+
+Owner approved four transparent PNG crossfades during startup and post-login
+only; no idle login animation. Bundled clockwise emphasis frames are exported
+from the existing native mark, with a reproducible ignored GTK asset test.
+GTK Stack owns crossfades; decoding occurs once before animation. Replacement
+01.png–04.png in /etc/outpost/login-animation take precedence; invalid/incomplete
+sets fall back to existing login-logo.png, then bundled assets. Existing per-PNG
+size/dimension bounds remain. Reduced motion holds the first frame. Existing
+1.8s startup and 2.2s departure, branding-only transfer and desktop fade remain.
+Rocky: 10 regular greeter tests pass, isolated native test passes and observes
+all frames, a running crossfade, login release and final handoff PNG. Strict
+all-target Clippy, format/diff checks pass. Log /tmp/outpost-logo-sequence-check.log.
+No deployment, push or visual acceptance claimed. Next: owner review after
+requested deployment. Gate remains open.
