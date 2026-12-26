@@ -1,0 +1,98 @@
+# Managing Outpost
+
+Outpost is designed for managed Rocky Linux workstations without making the
+desktop hostile to its users. Users control their environment by default. An
+administrator can provide an editable default or explicitly restrict a value or
+action. Restrictions apply only to their declared scope and must remain visible
+in the interface.
+
+## Authority and policy precedence
+
+Effective authority is the intersection of:
+
+1. organization and SELinux policy;
+2. root-owned Outpost machine policy;
+3. user preferences;
+4. product defaults.
+
+Each higher layer may remove authority. Machine policy cannot silently force on
+root access, networking, sharing, or another capability. A malformed or
+untrusted machine-policy file fails the session closed rather than falling back
+to weaker behavior.
+
+Administrator policy can restrict privilege, Workspace profiles, networking,
+folder sharing, devices, media, persistence, package and service changes,
+remote access, applications, themes, keybindings, locking, and screen-saver
+timing. Enforcement occurs at the Workspace, compositor, process, filesystem,
+or service boundary rather than only by disabling a first-party control.
+
+## SELinux
+
+SELinux remains owned by Rocky Linux and the organization. Outpost does not
+invent MLS levels or MCS categories, relabel organizational data, enter
+permissive mode, or create allow rules from AVC denials.
+
+The Outpost Login Manager and greeter run under the distribution display-manager
+policy. PAM transitions an authenticated session into the administrator-mapped
+SELinux user, role, type, level, and categories. Invalid, unavailable, or denied
+contexts fail before a graphical session begins. Session teardown closes the
+same bounded PAM and logind lifecycle.
+
+## MLS and STIG-hardened environments
+
+Outpost has been verified on disposable Rocky Linux 10.3 AArch64 systems under:
+
+- SELinux targeted enforcing;
+- the full MLS policy with administrator-provided mappings and levels;
+- the RHEL 10 DISA STIG profile; and
+- the RHEL 10 DISA STIG with GUI profile.
+
+The matrices cover login, Workspace startup, logout, greeter recovery,
+invalid-context denial, PAM lockout, audit, password expiry, filesystem and
+service hardening, forced child failure, and reboot. Retained evidence includes
+AVC and audit records, journals, OpenSCAP ARF and results, reports, serial logs,
+QEMU logs, and exit status.
+
+These results establish that the tested Outpost lifecycle remains functional in
+the qualified hardened environments. They do not certify the complete operating
+system, deployment, network, or organization as STIG compliant. Residual SCAP
+findings remain deployment evidence for the responsible administrator.
+
+## Workspace isolation
+
+Every Workspace owns one attributable process tree and one containerized
+isolation domain. Host Access, Ephemeral, and Sandboxed profiles determine
+filesystem and persistence behavior. Root, network, and folder-sharing choices
+are sealed before the first application starts.
+
+Ephemeral and Sandboxed Workspaces use private mount, process, IPC, hostname,
+and network views. Explicit read-only or read-write folder shares are the only
+host paths granted to those environments. Cross-Workspace clipboard and sharing
+are controlled rather than ambient.
+
+Read the [Workspace isolation contract](GATE-6-ISOLATION.md) for the complete
+threat model, enforcement boundaries, and limitations.
+
+## Auditing and compliance
+
+Outpost records effective policy and security-relevant Workspace lifecycle
+events without recording file contents or credentials. Compliance should be
+evaluated from the effective running configuration, denials, audit records, and
+reproducible hardened-environment tests rather than from the presence of a
+settings control.
+
+The [desktop capability checklist](DESKTOP-CHECKLIST.md) defines the broader
+release target. A blank status cell means the capability has not yet been
+assessed and must not be represented as verified.
+
+## Updates and recovery
+
+The RPM installs the native session, login manager, isolation helpers,
+applications, resources, systemd units, and SELinux integration as one package.
+Administrator configuration is preserved across package updates. Installation
+selects Outpost for the next graphical boot and does not terminate an active
+desktop session.
+
+Development RPMs are currently unsigned. Resolve package signing, repository
+publication, licensing, and release policy before production deployment.
+

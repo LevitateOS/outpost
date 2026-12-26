@@ -1,0 +1,92 @@
+# Using Outpost
+
+Outpost is a native Rocky Linux desktop organized around Workspaces. A
+Workspace contains applications and windows, owns its layout and appearance,
+and defines the isolation boundary inherited by everything launched inside it.
+
+## Overview and Workspaces
+
+Overview is the spatial view of all Workspaces. Every card is the actual live
+Workspace framebuffer, not a screenshot or reconstructed preview. Applications
+continue running and the view remains current while Overview is open.
+
+Enter a Workspace by selecting its live card. Return to Overview from the rail
+or with the configured Overview shortcut. Global Settings includes a shortcut
+recorder, and reserved system bindings remain protected from conflicts.
+
+Each Workspace independently owns:
+
+- tiled or floating window layout;
+- focus and placement behavior;
+- light or dark application appearance;
+- its background and background-derived accent colors;
+- its name, isolation profile, network access, root policy, and folder shares;
+- its private clipboard and persistence behavior when isolated.
+
+## Workspace profiles
+
+### Host Access
+
+Use Host Access for ordinary trusted work that should use the signed-in user's
+normal files and persistent environment. Normal authenticated root escalation
+is available only when the Workspace and machine policy allow it.
+
+### Ephemeral
+
+Use Ephemeral for development, testing, package inspection, or experimentation
+that should feel host-like without changing the underlying system. A disposable
+writable overlay covers the host root. Changes disappear when the Workspace is
+removed, except for explicitly shared writable folders.
+
+### Sandboxed
+
+Use Sandboxed for untrusted applications and strongly bounded tasks. It uses a
+read-only private root, private process and IPC views, disposable storage, a
+constrained device view, and explicit sharing. Network access can be disabled
+or limited without granting routes to host services, the LAN, or another
+Workspace.
+
+## Applications and windows
+
+Outpost supports tiled and floating window management. Each Workspace keeps its
+own mode and placement behavior. Fixed-size windows participate without being
+stretched beyond their supported geometry.
+
+The shell provides Applications, Files, Search, Global Settings,
+notifications, locking, and system actions. First-party applications include a
+native editor, Minesweeper, Solitaire, and Pinball. Installed applications are
+shown alongside the built-in applications.
+
+## Appearance and accessibility
+
+Workspace appearance is independent. Background images drive the native palette
+and accent colors used by the compositor, shell, and supported applications.
+Global Settings owns the Overview and login backgrounds, display scale, input,
+audio, networking, notifications, accessibility, screen saver, and power
+choices.
+
+Reduced motion and high contrast apply across the session. Outpost includes
+playful compositor-owned screen savers, including Solar Journey, without using
+third-party executable screen-saver plugins.
+
+## Idle behavior and locking
+
+Screen Saver controls the scene, preview, idle delay, lock behavior, and display
+sleep. Display sleep defaults to thirty minutes. Power controls system sleep,
+which defaults to Never on AC power or systems without a battery and ten
+minutes on battery.
+
+Automatic system sleep locks first and honors operating-system inhibitors.
+Waking the display never unlocks the session. Administrators may require
+locking or impose maximum delays.
+
+## Failure and recovery
+
+Outpost makes failures visible and bounded. The session supervisor recovers
+managed components, the login manager returns to a clean greeter after a user
+session ends, and isolated Workspaces remove their descendant processes during
+teardown. Recovery behavior is tested alongside normal startup and shutdown.
+
+For detailed settings ownership and current limitations, see
+[Settings ownership](SETTINGS-SCOPE.md).
+

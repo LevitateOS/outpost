@@ -1,82 +1,144 @@
 # Outpost
 
-Outpost is a clean restart of the Rocky Linux desktop project. It keeps
-the product intent and selected visual references, but carries forward no
-runtime implementation.
+Outpost is a native, enterprise-first Linux desktop and workstation environment
+for Rocky Linux. It is designed to be beautiful, lightweight, fast, clean, and
+simple while making security, compliance, recovery, and centralized management
+part of the desktop itself.
 
-The new architecture is deliberately small:
+**What do you get when you cross container isolation with a desktop
+environment?** Outpost Workspaces.
 
-- one authoritative scene and framebuffer per Workspace;
-- an Overview that always displays live views of those authoritative Workspace
-  framebuffers, never screenshots, snapshots, or reconstructed previews;
-- one scene graph shared by rendering, hit testing, focus, and input routing;
-- damage-driven rendering with no polling preview loop;
-- Rust with Smithay for the native Wayland compositor and GTK 4 through gtk-rs
-  for the native shell, built from stable upstream APIs without product patches
-  or forks;
-- a single reusable design system for first-party surfaces; and
-- one containerized isolation domain per Workspace for every application and
-  descendant process launched there, with explicit cross-Workspace sharing; and
-- narrow process and capability boundaries that can be tested independently.
+Each Workspace is both a familiar collection of applications and windows and
+one containerized isolation domain. Users work with desktops, applications, and
+files while Outpost enforces the underlying filesystem, process, network,
+device, privilege, persistence, and sharing boundaries.
 
-The governing words are **beautiful, lightweight, fast, clean, and simple**.
-They are acceptance criteria, not aspirational labels.
+## Why Outpost
 
-In product language, **Workspace** is the only name for a user environment that
-contains applications and windows. **Outpost** describes the complete product
-and Wayland session; the UI never calls an individual Workspace a desktop.
+Enterprise desktops should not force users to choose between a delightful
+experience and a manageable, secure system. Outpost brings both together:
 
-## Authority
+- **A complete native desktop.** A Rust and Smithay Wayland compositor, GTK 4
+  shell, login manager, design system, applications, and packaging form one
+  coherent product rather than a management layer over another desktop.
+- **Continuously live Workspaces.** Overview shows the actual running
+  framebuffer for every Workspace, never a screenshot, reconstruction, or
+  suspended substitute.
+- **Container-based separation.** Host Access, Ephemeral, and Sandboxed
+  Workspaces provide clear choices for normal work, disposable experimentation,
+  untrusted applications, and agentic workloads.
+- **Enterprise security.** Outpost runs with SELinux enforcing and has been
+  verified through targeted, full MLS, RHEL 10 DISA STIG, and STIG with GUI
+  lifecycle matrices on Rocky Linux 10.3.
+- **Understandable management.** Administrators can provide defaults or
+  restrict specific capabilities. Users retain control unless a choice is
+  explicitly restricted, and the interface explains the effective result.
+- **A delightful daily environment.** Tiled and floating window management,
+  an adaptive side rail, light and dark appearance, Global and Workspace
+  settings, live spatial Overview, notifications, secure locking, playful
+  screensavers, and first-party applications share one visual language.
 
-- Product intent: [`hdae/PROJECT.md`](hdae/PROJECT.md)
-- Architecture and invariants: [`hdae/ARCHITECTURE.md`](hdae/ARCHITECTURE.md)
-- Gate order and checkpoint policy: [`hdae/PLAN.md`](hdae/PLAN.md)
-- Current resumable state: [`hdae/STATUS.md`](hdae/STATUS.md)
-- Engineering boundaries: [`docs/ENGINEERING-CONTRACT.md`](docs/ENGINEERING-CONTRACT.md)
-- Design-system contract: [`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md)
-- Legacy-gate consolidation: [`hdae/LEGACY-GATE-MAP.md`](hdae/LEGACY-GATE-MAP.md)
+## Workspaces
 
-## What was intentionally retained
+| Profile | Intended use | Persistence | Host relationship |
+| --- | --- | --- | --- |
+| **Host Access** | Normal trusted work | Normal host persistence | Uses the signed-in user's host environment |
+| **Ephemeral** | Development, testing, and experimentation | Changes disappear except explicit writable shares | Presents the host through a disposable writable overlay |
+| **Sandboxed** | Untrusted applications and bounded agent work | Private changes disappear except explicit writable shares | Uses a read-only private root and constrained resource views |
 
-`design/mockups/` contains the basic Workspace and Overview references. It does
-not contain Settings, dialog, modal, launcher, Files, or Search mockups.
-`design/backgrounds/` contains the two current Workspace and Overview
-backgrounds. The retained Overview background still has its legacy
-`summary-wallpaper.png` filename. These files are references until Gate 2
-explicitly accepts them.
+Every application and descendant process inherits its Workspace boundary.
+Networking, root escalation, and host-folder shares are explicit. Cross-
+Workspace access is attributable rather than ambient.
 
-## What was intentionally left behind
+This model is particularly useful for agentic workloads. An agent can receive
+a source tree and controlled network access without receiving the user's home
+directory, raw credentials, unrelated devices, other Workspaces, or host root
+authority. The same boundary can limit a conferencing environment to selected
+files, camera, microphone, screen sharing, and network access.
 
-No source code, build output, dependency patch, snapshot pipeline, hidden
-Workspace traversal, reconstructed preview, or old test harness is part of this
-project. The previous repository remains historical evidence only.
+## Security, compliance, and management
 
-## Start here
+Outpost treats security controls as product behavior:
+
+- SELinux policy remains owned by Rocky Linux and the organization. Outpost
+  preserves administrator-assigned users, roles, types, levels, and categories
+  and fails closed when a requested context is unavailable or denied.
+- Disposable verification systems exercise targeted enforcing, full MLS, and
+  the RHEL 10 DISA STIG and STIG with GUI profiles across login, Workspace
+  startup, logout, denial, recovery, lockout, audit, service hardening, and
+  reboot.
+- Root-owned machine policy may remove authority for privilege, devices, media,
+  persistence, software, services, networking, remote access, appearance, and
+  other desktop capabilities. It cannot silently grant additional authority.
+- Effective policy and denials are visible and attributable. Passing the
+  Outpost matrices demonstrates compatibility with the tested hardened
+  environments; it does not certify an entire operating-system deployment.
+
+See [Managing Outpost](docs/MANAGING-OUTPOST.md) for the security and policy
+model and [Desktop capability checklist](docs/DESKTOP-CHECKLIST.md) for the
+broader product target.
+
+## Project status
+
+Outpost is under active development and is already usable as a daily desktop in
+its qualified environments. Publicly distributed and signed packages are being
+prepared. Until the release repository is available, contributors and
+evaluators can build development RPMs or use the disposable Rocky Linux QEMU
+laboratory.
+
+The project has not completed a dedicated security audit. SELinux, STIG,
+isolation, denial-path, and recovery evidence establish specific tested
+properties, not an assurance that the codebase contains no exploitable defects.
+
+## Build and evaluate
+
+The cleanest end-to-end evaluation builds an RPM, installs it into a fresh Rocky
+Linux 10 virtual machine, boots the Outpost Login Manager, authenticates, and
+checks the live desktop:
 
 ```sh
-./tests/check-foundation.sh
+make qemu-rpm-test
 ```
 
-Build and boot the active Gate 3 direct Outpost session in an ephemeral Rocky
-Linux 10 AArch64 QEMU guest:
+For a bounded headless startup check:
 
 ```sh
-make qemu-test
+OUTPOST_QEMU_RPM_TEST_HEADLESS=1 make qemu-rpm-test
 ```
 
-The first run prepares a reusable local base image; every test run copies the
-current checkout into a fresh disposable overlay, builds and verifies it in
-Rocky Linux, and then starts the Smithay-based Outpost session directly on the
-QEMU display without GNOME/Mutter. See
-[`tools/qemu/README.md`](tools/qemu/README.md) for host prerequisites and
-configuration.
+Build a development RPM directly on Rocky Linux 10 with:
 
-Implementation may begin only after the relevant gate is approved. A gate that
-passes automated checks remains open until its recorded review boundary is met.
+```sh
+sudo dnf install rpm-build dnf-plugins-core
+sudo dnf builddep packaging/outpost.spec
+make rpm
+```
 
-## RPM builds
+Read [Building Outpost RPMs](packaging/README.md) before installing a local
+build. Development packages are unsigned and are not a public release.
 
-Use `make rpm` on Rocky Linux or `make qemu-rpm` for an isolated Rocky QEMU
-build. Both write source and binary RPMs to the project root; generated RPMs
-and build directories are ignored. See [packaging/README.md](packaging/README.md)
-for prerequisites, source snapshots and rebuild instructions.
+## Contributing
+
+Outpost is intended to become a community-built enterprise desktop. The product
+architecture, major security boundaries, and testing laboratory are in place,
+and contributions are welcome.
+
+For substantial work, begin with the problem, desired behavior, constraints,
+and evidence of success. Aligning the outcome before generating a large patch
+keeps review focused on the product rather than reverse-engineering a proposed
+implementation. Small, already aligned fixes can begin directly as focused
+changes.
+
+Start with [Developing Outpost](docs/DEVELOPING-OUTPOST.md), the
+[documentation index](docs/README.md), and the
+[engineering contract](docs/ENGINEERING-CONTRACT.md).
+
+## Documentation
+
+- [Using Outpost](docs/USING-OUTPOST.md)
+- [Managing Outpost](docs/MANAGING-OUTPOST.md)
+- [Developing Outpost](docs/DEVELOPING-OUTPOST.md)
+- [Complete documentation index](docs/README.md)
+- [Product intent](hdae/PROJECT.md)
+- [Architecture and invariants](hdae/ARCHITECTURE.md)
+- [Current engineering status](hdae/STATUS.md)
