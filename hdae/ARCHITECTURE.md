@@ -34,6 +34,17 @@ scene, renderer, input, token, and native toolkit paths. OLM also supervises
 narrow privileged children such as the Workspace network broker; they are not
 separate systemd services. No desktop process runs as root.
 
+Login branding uses the native greeter widget as its sole rendering source. After
+accepted authentication, OLM copies its bounded, owner-checked, branding-only PNG
+into a root-owned runtime file. OLM reserves a free VT for the authenticated
+session, sets graphics mode before activation, and activates the greeter's VT on
+return. Separate logind sessions cannot overlap on the same VT. The authenticated
+compositor primes its initial
+scanouts and existing fade overlay with that frame. OLM retains the seat-paused
+greeter until a per-login readiness token acknowledges desktop presentation, with
+a ten-second bound. Login forms, credentials and Workspace pixels are not
+transferred across identities. Missing/corrupt artwork uses an opaque black cover.
+
 Every Workspace owns one complete ordered scene and one complete live
 framebuffer. Wallpaper, rail, client surfaces, popups, overlays, scrims, and
 modals enter that scene exactly once. Work and Overview sample the same

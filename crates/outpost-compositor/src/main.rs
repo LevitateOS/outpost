@@ -4125,6 +4125,7 @@ struct State {
     start_time: Instant,
     session_fade_started: Option<Instant>,
     session_fade_pending: bool,
+    session_handoff_announced: bool,
     _session: LibSeatSession,
     output: DirectOutput,
     wl_output: Output,
@@ -7834,6 +7835,20 @@ impl State {
                 self.metrics.max_input_to_present_us.max(latency_us);
         }
         self.metrics.output_frames += 1;
+        if !self.greeter_mode
+            && !self.session_handoff_announced
+            && !self.session_fade_pending
+            && self.session_fade_started.is_some()
+            && let Ok(token) = env::var(outpost_login_manager::handoff::TOKEN_ENV)
+        {
+            let path = outpost_tokens::runtime_path(outpost_login_manager::handoff::READY_NAME);
+            if !outpost_login_manager::handoff::is_ready(&path, &token) {
+                let temporary = path.with_extension("new");
+                std::fs::write(&temporary, token)?;
+                std::fs::rename(temporary, path)?;
+            }
+            self.session_handoff_announced = true;
+        }
         let shell_rails = self
             .surfaces
             .iter()
@@ -12338,6 +12353,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         start_time: Instant::now(),
         session_fade_started: None,
         session_fade_pending: !greeter_mode,
+        session_handoff_announced: false,
         _session: session,
         output,
         wl_output,
@@ -13327,10 +13343,16 @@ fn create_direct_output(
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "DRM output has no mode"))?;
     let crtc = select_crtc(&device, &resources, &connector)?;
     let (width, height) = mode.size();
-    let scanouts = [
+    let handoff_surface = load_login_handoff((i32::from(width), i32::from(height)).into());
+    let mut scanouts = [
         create_scanout_buffer(&device, width, height)?,
         create_scanout_buffer(&device, width, height)?,
     ];
+    if let Some(surface) = handoff_surface.as_ref() {
+        for scanout in &mut scanouts {
+            prime_handoff_scanout(&device, scanout, surface)?;
+        }
+    }
     device.set_crtc(
         crtc,
         Some(scanouts[0].framebuffer),
@@ -13396,7 +13418,22 @@ fn create_direct_output(
             workspace_creation_state: None,
             zoom_notice: None,
             notification_toasts: None,
-            session_transition_overlay: create_session_transition_overlay(output_size)?,
+            session_transition_overlay: if let Some(mut surface) = handoff_surface {
+                surface.flush();
+                let data = surface.data()?;
+                MemoryRenderBuffer::from_slice(
+                    &data,
+                    Fourcc::Argb8888,
+                    (output_size.w, output_size.h),
+                    1,
+                    Transform::Normal,
+                    Some(vec![Rectangle::from_size(
+                        (output_size.w, output_size.h).into(),
+                    )]),
+                )
+            } else {
+                create_session_transition_overlay(output_size)?
+            },
             sleep_transition_overlay: MemoryRenderBuffer::from_slice(
                 &[0, 0, 0, 255],
                 Fourcc::Argb8888,
@@ -13473,6 +13510,62 @@ fn create_overview_chrome(
             (physical_size.w, physical_size.h).into(),
         )]),
     ))
+}
+
+fn load_login_handoff(size: Size<i32, Physical>) -> Option<cairo::ImageSurface> {
+    use outpost_login_manager::handoff;
+    if env::var(handoff::TOKEN_ENV)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .is_none()
+        || env::var_os("OUTPOST_GREETER_MODE").is_some()
+    {
+        return None;
+    }
+    let bytes = handoff::read_image(Path::new(handoff::IMAGE), 0).ok()?;
+    let image = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(bytes)).ok()?;
+    compose_handoff_image(&image, size).ok()
+}
+
+fn compose_handoff_image(
+    image: &cairo::ImageSurface,
+    size: Size<i32, Physical>,
+) -> Result<cairo::ImageSurface, cairo::Error> {
+    let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, size.w, size.h)?;
+    let context = cairo::Context::new(&surface)?;
+    context.set_source_rgb(0.0, 0.0, 0.0);
+    context.paint()?;
+    let scale = (f64::from(size.w) / f64::from(image.width()))
+        .min(f64::from(size.h) / f64::from(image.height()));
+    context.translate(
+        (f64::from(size.w) - f64::from(image.width()) * scale) / 2.0,
+        (f64::from(size.h) - f64::from(image.height()) * scale) / 2.0,
+    );
+    context.scale(scale, scale);
+    context.set_source_surface(image, 0.0, 0.0)?;
+    context.paint()?;
+    drop(context);
+    Ok(surface)
+}
+
+fn prime_handoff_scanout(
+    device: &drm::DrmDevice,
+    scanout: &mut ScanoutBuffer,
+    surface: &cairo::ImageSurface,
+) -> Result<(), Box<dyn std::error::Error>> {
+    surface.flush();
+    surface.with_data(|data| {
+        for (source, dest) in data
+            .chunks(surface.stride() as usize)
+            .zip(scanout.pixels.chunks_mut(scanout.buffer.pitch() as usize))
+        {
+            let len = surface.width() as usize * 4;
+            dest[..len].copy_from_slice(&source[..len]);
+        }
+    })?;
+    let mut mapping = device.map_dumb_buffer(&mut scanout.buffer)?;
+    mapping.as_mut()[..scanout.pixels.len()].copy_from_slice(&scanout.pixels);
+    Ok(())
 }
 
 fn create_session_transition_overlay(
@@ -17133,7 +17226,7 @@ fn select_crtc(
 }
 
 fn paint_startup_canvas(bytes: &mut [u8], pitch: usize, width: usize, height: usize) {
-    let outpost_tokens::Color(red, green, blue, _) = outpost_tokens::CANVAS;
+    let (red, green, blue) = (0, 0, 0);
     bytes.fill(0);
     for row in bytes.chunks_mut(pitch).take(height) {
         let visible_len = (width * 4).min(row.len());
@@ -17571,7 +17664,7 @@ mod tests {
         let mut pixels = vec![0xff; pitch * 2];
         paint_startup_canvas(&mut pixels, pitch, 2, 2);
 
-        let outpost_tokens::Color(red, green, blue, _) = outpost_tokens::CANVAS;
+        let (red, green, blue) = (0, 0, 0);
         for row in pixels.chunks_exact(pitch) {
             assert_eq!(&row[..8], &[blue, green, red, 0, blue, green, red, 0]);
             assert_eq!(&row[8..], &[0, 0, 0, 0]);
@@ -20621,6 +20714,19 @@ mod tests {
             transition.frame(started_at + REDUCED_MOTION_VIEW_DURATION),
             to
         );
+    }
+
+    #[test]
+    fn branding_frame_keeps_its_pixels_and_aspect_ratio() {
+        let image = cairo::ImageSurface::create(cairo::Format::ARgb32, 8, 4).unwrap();
+        let context = cairo::Context::new(&image).unwrap();
+        context.set_source_rgb(1.0, 0.5, 0.0);
+        context.paint().unwrap();
+        drop(context);
+        let mut result = compose_handoff_image(&image, (8, 8).into()).unwrap();
+        let data = result.data().unwrap();
+        assert_eq!(&data[0..4], &[0, 0, 0, 255]);
+        assert_eq!(&data[4 * 8 * 3..4 * 8 * 3 + 4], &[0, 128, 255, 255]);
     }
 
     #[test]

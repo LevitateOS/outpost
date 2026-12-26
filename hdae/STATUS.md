@@ -1,3 +1,20 @@
+# Continuous login branding — deployed for review
+
+Gate 6.593, improve/user-experience. Logo stays visible through successful login;
+the exact GTK branding frame primes desktop scanouts and fades directly into the
+ready desktop. Cold login starts black and crossfades from logo into the form.
+OLM uses separate reserved VTs to retain the old frame until desktop presentation,
+and activates the greeter VT on return. Worker/manager cleanup restores terminal
+mode; unavailable spare VT retains sequential-login fallback. Lock is unchanged.
+
+Evidence: 244 compositor, 31 manager and 9 Greeter tests plus native GTK lifecycle
+pass; strict all-target Clippy passes. Two live keyboard-driven VM logins reached
+frame-ready then desktop-presented; actual branding frame inspected. Local VM
+updated as a development binary deployment; rollback retained. Physical hardware
+and subjective animation acceptance remain pending. Next: owner reviews startup
+and sign-in transitions in the VM. No push/merge/gate closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # VM deployment — ready for visual review
 
 Deployed code revision 1236057 from improve/user-experience to the local Rocky

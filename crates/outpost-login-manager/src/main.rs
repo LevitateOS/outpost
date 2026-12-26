@@ -15,7 +15,7 @@ mod linux {
         fs::{self, File, OpenOptions},
         io::{self, Write},
         os::{
-            fd::{FromRawFd, OwnedFd},
+            fd::{AsRawFd, FromRawFd, OwnedFd},
             unix::{
                 fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
                 net::{UnixListener, UnixStream},
@@ -27,6 +27,7 @@ mod linux {
         time::Duration,
     };
 
+    use outpost_login_manager::handoff;
     use outpost_login_manager::{
         AuthenticationBackend, AuthenticationError, AuthenticationResponse, LoginClockFormat,
         LoginManagerRequest, LoginPresentation, ManagedLogin, SecretBytes, Session, SystemAction,
@@ -115,12 +116,40 @@ mod linux {
         default_session: &str,
         configuration: &LoginManagerConfiguration,
     ) -> io::Result<()> {
+        let reserved_console = reserve_user_console()
+            .map_err(|error| {
+                log_event(
+                    "branding-handoff",
+                    &format!("console=fallback error={error}"),
+                );
+                error
+            })
+            .ok();
+        let user_tty = reserved_console
+            .as_ref()
+            .map(|(_, name)| name.as_str())
+            .unwrap_or("tty1");
+        let handoff_token = format!(
+            "{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        );
+        let _ = fs::remove_file(handoff::IMAGE);
         let empty = SecretBytes::new(Vec::new()).map_err(io::Error::other)?;
         let mut greeter_backend = PamBackend::new(GREETER_PAM_SERVICE, "tty1", "outpost-greeter")
             .map_err(io::Error::other)?;
         let greeter_login = greeter_backend
             .authenticate(GREETER_USER, &empty)
             .map_err(io::Error::other)?;
+        let branding_source = PathBuf::from(format!(
+            "/run/user/{}/{}",
+            greeter_login.identity().uid,
+            handoff::SOURCE_NAME
+        ));
+        let _ = fs::remove_file(&branding_source);
         let socket = bind_socket(greeter_login.identity().uid, greeter_login.identity().gid)?;
         socket.set_nonblocking(true)?;
         let saved_presentation = load_user_login_presentation();
@@ -188,9 +217,20 @@ mod linux {
                 AuthenticationMode::Password => PAM_SERVICE,
                 AuthenticationMode::SmartCardOnly => SMART_CARD_PAM_SERVICE,
             };
-            let mut backend = PamBackend::new(pam_service, "tty1", &session.id)
-                .map_err(io::Error::other)?
-                .with_selinux_transition(configuration.selinux.clone());
+            let mut backend = PamBackend::new(
+                pam_service,
+                if session.id == "outpost" {
+                    user_tty
+                } else {
+                    "tty1"
+                },
+                &session.id,
+            )
+            .map_err(io::Error::other)?
+            .with_selinux_transition(configuration.selinux.clone());
+            if session.id == "outpost" && reserved_console.is_some() {
+                backend = backend.with_session_environment(handoff::TOKEN_ENV, &handoff_token);
+            }
             if let Some(banner) = &configuration.authentication.banner {
                 backend = backend.with_session_environment("OUTPOST_LOGIN_BANNER", banner);
             }
@@ -253,13 +293,47 @@ mod linux {
             &format!("uid={} session={}", login.identity().uid, session.id),
         );
         thread::sleep(GREETER_ACCEPTED_TRANSITION_DELAY);
+        // The GTK branding widget publishes its final, opaque frame atomically.
+        // Never capture the login form or a desktop framebuffer across identities.
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let branding = loop {
+            if let Ok(bytes) = handoff::read_image(&branding_source, greeter.uid) {
+                break handoff::publish(&bytes).is_ok();
+            }
+            if std::time::Instant::now() >= deadline {
+                break false;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        log_event(
+            "branding-handoff",
+            if branding {
+                "frame=ready"
+            } else {
+                "frame=unavailable"
+            },
+        );
         drop(stream);
         drop(socket);
         let _ = fs::remove_file(SOCKET_PATH);
-        stop_greeter_worker(greeter)?;
+        // Outpost can acknowledge its first presented desktop frame. Keep the old
+        // compositor alive (but seat-paused) until then, retaining its scanout.
+        let retained_greeter = if session.id == "outpost" && reserved_console.is_some() {
+            Some(greeter)
+        } else {
+            stop_greeter_worker(greeter)?;
+            None
+        };
         let unlock_socket = bind_socket(login.identity().uid, login.identity().gid)?;
         unlock_socket.set_nonblocking(true)?;
-        run_authenticated_session(session, login, unlock_socket, configuration)
+        run_authenticated_session(
+            session,
+            login,
+            unlock_socket,
+            configuration,
+            retained_greeter,
+            &handoff_token,
+        )
     }
 
     struct GreeterWorker {
@@ -321,6 +395,7 @@ mod linux {
     ) -> io::Result<()> {
         use std::io::Read;
         login.open().map_err(io::Error::other)?;
+        let _graphical_console = activate_graphical_session(login)?;
         let mut child = spawn_session(session, login.identity())?;
         let mut byte = [0_u8; 1];
         // The manager closes or writes this pipe only after accepted auth.
@@ -363,6 +438,8 @@ mod linux {
         login: impl ManagedLogin,
         unlock_socket: UnixListener,
         configuration: &LoginManagerConfiguration,
+        mut retained_greeter: Option<GreeterWorker>,
+        handoff_token: &str,
     ) -> io::Result<()> {
         let username = login.identity().username.clone();
         let login_uid = login.identity().uid;
@@ -400,8 +477,26 @@ mod linux {
         // affecting the child session lifecycle.
         drop(login);
 
+        let handoff_deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let ready_path = PathBuf::from(format!("/run/user/{login_uid}/{}", handoff::READY_NAME));
         let mut status = 0;
         loop {
+            if retained_greeter.is_some()
+                && (handoff::is_ready(&ready_path, handoff_token)
+                    || std::time::Instant::now() >= handoff_deadline)
+            {
+                log_event(
+                    "branding-handoff",
+                    if handoff::is_ready(&ready_path, handoff_token) {
+                        "desktop=presented"
+                    } else {
+                        "desktop=timeout"
+                    },
+                );
+                if let Some(greeter) = retained_greeter.take() {
+                    stop_greeter_worker(greeter)?;
+                }
+            }
             // SAFETY: worker_pid is the direct child created above.
             let waited = unsafe { libc::waitpid(worker_pid, &mut status, libc::WNOHANG) };
             if waited == worker_pid {
@@ -423,6 +518,10 @@ mod linux {
                 return Err(error);
             }
         }
+        if let Some(greeter) = retained_greeter.take() {
+            stop_greeter_worker(greeter)?;
+        }
+        let _ = fs::remove_file(handoff::IMAGE);
         drop(unlock_socket);
         remove_socket()?;
         if libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0 {
@@ -522,8 +621,85 @@ mod linux {
         }
     }
 
+    fn reserve_user_console() -> io::Result<(GraphicalConsole, String)> {
+        let console = File::open("/dev/tty0")?;
+        let mut number: libc::c_int = 0;
+        // VT_OPENQRY selects an unused VT; opening it reserves it while both
+        // greeter and authenticated logind sessions coexist.
+        if unsafe { libc::ioctl(console.as_raw_fd(), 0x5600, &mut number) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if !(2..=63).contains(&number) {
+            return Err(io::Error::other("no free login VT"));
+        }
+        let name = format!("tty{number}");
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(format!("/dev/{name}"))?;
+        Ok((GraphicalConsole(file), name))
+    }
+
+    struct GraphicalConsole(File);
+    impl Drop for GraphicalConsole {
+        fn drop(&mut self) {
+            // Restore the reserved terminal on errors and normal session exit.
+            unsafe {
+                libc::ioctl(self.0.as_raw_fd(), 0x4b3a, 0);
+            }
+        }
+    }
+
+    fn activate_graphical_session(
+        login: &impl ManagedLogin,
+    ) -> io::Result<Option<GraphicalConsole>> {
+        let environment = &login.identity().environment;
+        let id = environment
+            .get("XDG_SESSION_ID")
+            .ok_or_else(|| io::Error::other("missing login session ID"))?;
+        let number = environment
+            .get("XDG_VTNR")
+            .and_then(|s| s.parse::<u32>().ok())
+            .filter(|n| (1..=63).contains(n))
+            .ok_or_else(|| io::Error::other("invalid login VT"))?;
+        let console = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(format!("/dev/tty{number}"))?;
+        // Prevent fbcon painting a text console between the two branded scanouts.
+        // The new compositor takes normal logind/libseat ownership immediately.
+        if unsafe { libc::ioctl(console.as_raw_fd(), 0x4b3a, 1) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let console = GraphicalConsole(console);
+        let status = Command::new("loginctl").args(["activate", id]).status()?;
+        if !status.success() {
+            return Err(io::Error::other("could not activate login session"));
+        }
+        Ok(Some(console))
+    }
+
     fn session_worker(session: &Session, login: &mut impl ManagedLogin) -> io::Result<()> {
         login.open().map_err(io::Error::other)?;
+        log_event(
+            "session-seat",
+            &format!(
+                "id={:?} runtime={:?} seat={:?} vt={:?}",
+                login.identity().environment.get("XDG_SESSION_ID"),
+                login.identity().environment.get("XDG_RUNTIME_DIR"),
+                login.identity().environment.get("XDG_SEAT"),
+                login.identity().environment.get("XDG_VTNR")
+            ),
+        );
+        let _graphical_console = if login
+            .identity()
+            .environment
+            .contains_key(handoff::TOKEN_ENV)
+        {
+            activate_graphical_session(login)?
+        } else {
+            None
+        };
         let exec_context = capture_exec_context()?;
         clear_exec_context()?;
         let mut broker = spawn_network_broker(login.identity().uid)?;

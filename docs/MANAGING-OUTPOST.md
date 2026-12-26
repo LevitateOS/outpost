@@ -113,7 +113,14 @@ invalid artwork falls back to the built-in Outpost mark. RPM updates do not repl
 this optional administrator-owned file.
 
 After successful sign-in, the login form fades to the same logo, completes a pulse,
-and fades the logo to black before changing sessions. The desktop fades in over
-600 ms once its active rails have submitted their first buffers. An eight-second
+and holds that logo while the desktop starts. The final branding frame is carried
+into the desktop's first display buffers and crossfades directly into the desktop
+over 600 ms once its active rails have submitted their first buffers. The previous
+greeter remains alive until the desktop acknowledges presentation (bounded to ten
+seconds). The desktop uses a free virtual terminal while the greeter retains its
+previous display buffer; the login manager activates the appropriate terminal on
+both entry and return. If no spare terminal is available, normal sequential login
+remains available. Only the branding widget is transferred, never credentials or a desktop
+capture; missing or invalid frame data falls back to black. An eight-second
 startup fallback keeps shell recovery visible if a rail fails to start. Authentication
 failures stay on the login form; screen unlocking retains its existing short fade.

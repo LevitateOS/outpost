@@ -626,3 +626,41 @@ match installed binaries. Previous binaries retained in
 /var/tmp/outpost-before-1236057.QanPKv. This is a development binary deployment;
 RPM metadata remains unchanged. Host build log /tmp/outpost-vm-deploy-1236057.log.
 Visual login/desktop transition acceptance remains pending. No push or merge.
+
+### Approved continuous branding handoff
+Owner approved preserving the logo through both login and desktop transitions.
+Keep the GTK branding widget as the only logo renderer. Transfer only that
+widget's final opaque frame through a bounded, owner-checked PNG; no login form,
+credentials, or Workspace capture crosses identities. OLM retains the old greeter
+until the new Outpost compositor acknowledges a presented desktop frame, with a
+10-second timeout. Prime the successor scanout and existing fade overlay with
+the same image. Cold startup remains black and the GTK pulse reveals login.
+Lock behavior is unchanged. Planned signed commit: continuous branding handoff.
+Verify bounds/symlink/stale readiness rejection, native PNG lifecycle, image
+geometry, compositor/manager regressions and the live VM transition. Human visual
+acceptance remains required. This extends the current approved UX gate/branch.
+
+Continuous handoff verification: compositor 244 tests passed (13 unrelated opt-in
+cases ignored), Greeter 9 plus the native GTK lifecycle/image test passed, and
+Login Manager 31 tests passed. Strict all-target Clippy passed for all three.
+Native image /tmp/outpost-handoff-brand.png and the real UI-produced image
+/tmp/outpost-live-handoff.png inspected: branding only, correct centering.
+
+The first live test exposed logind rejecting simultaneous sessions on tty1.
+Corrected by reserving a free VT, setting graphics mode before activation, and
+explicitly activating both desktop and returning greeter sessions. Terminal mode
+is restored by worker and manager guards; no free VT falls back to sequential
+login. The earlier test's invalid loginctl verb was corrected against the installed
+command help. Two subsequent keyboard-driven logins reached desktop presentation
+before the retained greeter exited; final observed accepted/frame-ready/presented
+times were 07:37:50/07:37:52/07:37:53 UTC in the VM journal. Session termination
+recovered the login cycle; the return-VT correction was verified active on tty1.
+Temporary logind debugging restored to info.
+
+Development binaries deployed to the local VM, with rollback at
+/var/tmp/outpost-before-continuous.km6BkT. Build/test logs on host:
+/tmp/outpost-continuous-handoff-tests.log, /tmp/outpost-handoff-native-check.log,
+/tmp/outpost-handoff-final-check.log and /tmp/outpost-continuous-final.log.
+RPM metadata is unchanged. Hardware modeset/visual smoothness still needs owner
+review; no claim that journal ordering alone proves flicker-free presentation.
+No push, merge or gate closure.

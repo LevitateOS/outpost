@@ -51,8 +51,8 @@ pub fn depart(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool) 
 }
 
 fn departure_frame(seconds: f64, reduced: bool) -> (f64, f64) {
-    let (logo, remaining) = frame((seconds - 0.4).max(0.0), reduced);
-    (logo * remaining, smooth(seconds / 0.4))
+    let (logo, _) = frame((seconds - 0.4).clamp(0.0, 1.4), reduced);
+    (logo, smooth(seconds / 0.4))
 }
 
 fn animate(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool, exiting: bool) {
@@ -107,7 +107,10 @@ fn animate(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool, exi
         };
         if elapsed >= duration {
             if exiting {
-                // Keep opaque black until the manager replaces this session.
+                // Retain the exact branding frame until the successor owns the display.
+                if let Err(error) = publish_handoff_frame(cover) {
+                    eprintln!("login branding frame unavailable: {error}");
+                }
                 return glib::ControlFlow::Break;
             }
             if let Some(login) = login.upgrade() {
@@ -123,6 +126,29 @@ fn animate(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool, exi
         }
         glib::ControlFlow::Continue
     });
+}
+
+fn publish_handoff_frame(cover: &GtkBox) -> Result<(), Box<dyn std::error::Error>> {
+    // Snapshot only this branding widget. The login form and credentials are
+    // siblings and can never be included in the transferred image.
+    let snapshot = gtk::Snapshot::new();
+    gtk::WidgetPaintable::new(Some(cover)).snapshot(
+        &snapshot,
+        f64::from(cover.width()),
+        f64::from(cover.height()),
+    );
+    let native = cover
+        .native()
+        .ok_or("branding widget has no native surface")?;
+    let renderer = native.renderer().ok_or("branding widget has no renderer")?;
+    let texture = renderer.render_texture(snapshot.to_node().ok_or("empty branding frame")?, None);
+    let bytes = texture.save_to_png_bytes();
+    outpost_login_manager::handoff::dimensions(bytes.as_ref()).ok_or("branding frame too large")?;
+    let path = outpost_tokens::runtime_path(outpost_login_manager::handoff::SOURCE_NAME);
+    let temporary = path.with_extension("new");
+    std::fs::write(&temporary, bytes.as_ref())?;
+    std::fs::rename(temporary, path)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -141,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn departure_finishes_one_pulse_on_an_opaque_black_handoff() {
+    fn departure_holds_the_logo_after_one_complete_pulse() {
         assert_eq!(departure_frame(0.0, false), (0.0, 0.0));
         assert_eq!(departure_frame(0.4, false), (0.0, 1.0));
         assert!((departure_frame(1.3, false).0 - 1.0).abs() < 1e-9);
@@ -151,7 +177,7 @@ mod tests {
                 outpost_tokens::LOGIN_HANDOFF_ANIMATION_MS as f64 / 1000.0,
                 false
             ),
-            (0.0, 1.0)
+            (0.8, 1.0)
         );
     }
 
@@ -262,7 +288,13 @@ mod native_tests {
         let cover = overlay.last_child().unwrap();
         assert_ne!(overlay.first_child(), overlay.last_child());
         assert_eq!(cover.opacity(), 1.0);
-        assert_eq!(cover.first_child().unwrap().opacity(), 0.0);
+        assert!((cover.first_child().unwrap().opacity() - 0.8).abs() < 0.01);
+        let path = outpost_tokens::runtime_path(outpost_login_manager::handoff::SOURCE_NAME);
+        let texture = custom_logo(&path).expect("final branding frame must be published");
+        assert_eq!((texture.width(), texture.height()), (800, 600));
+        if let Some(capture) = env::var_os("OUTPOST_HANDOFF_CAPTURE") {
+            std::fs::copy(&path, capture).unwrap();
+        }
         window.close();
     }
 }
