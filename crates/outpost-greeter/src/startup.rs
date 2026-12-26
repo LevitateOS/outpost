@@ -12,7 +12,7 @@ fn smooth(value: f64) -> f64 {
 
 // One complete pulse is guaranteed before revealing the already-built form.
 fn frame(seconds: f64, reduced: bool) -> (f64, f64) {
-    let reveal = smooth((seconds - 1.4) / 0.4);
+    let reveal = smooth((seconds - 2.4) / 0.4);
     let logo = if reduced {
         smooth(seconds / 0.4)
     } else if seconds < 0.4 {
@@ -75,7 +75,50 @@ fn sequence_index(seconds: f64, reduced: bool, count: usize) -> usize {
     if reduced || count <= 1 {
         return 0;
     }
-    (((seconds - 0.4).max(0.0) / 0.25) as usize).min(count - 1)
+    (((seconds - 0.4).max(0.0) / 0.5) as usize) % count
+}
+
+fn logo_stack(duration: u32) -> (gtk::Stack, usize, bool) {
+    let (frames, caption) = logo_frames();
+    let count = frames.len();
+    let stack = gtk::Stack::new();
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(duration);
+    stack.set_halign(Align::Center);
+    for (index, texture) in frames.iter().enumerate() {
+        let image = Image::from_paintable(Some(texture));
+        image.set_pixel_size(240);
+        stack.add_named(&image, Some(&index.to_string()));
+    }
+    stack.set_visible_child_name("0");
+    (stack, count, caption)
+}
+
+pub fn waiting_logo(reduced: Rc<Cell<bool>>, login: &Overlay) -> gtk::Stack {
+    let (stack, count, _) = logo_stack(5000);
+    let login = login.downgrade();
+    let next = Cell::new(0_i64);
+    let selected = Cell::new(0_usize);
+    stack.add_tick_callback(move |stack, clock| {
+        let active = login.upgrade().is_some_and(|login| login.is_sensitive());
+        if reduced.get() || !active || count <= 1 {
+            stack.set_transition_duration(0);
+            // Also finish an in-flight return to frame zero immediately.
+            if stack.is_transition_running() && count > 1 {
+                stack.set_visible_child_name(&((selected.get() + 1) % count).to_string());
+            }
+            stack.set_visible_child_name("0");
+            selected.set(0);
+            next.set(0);
+        } else if clock.frame_time() >= next.get() && !stack.is_transition_running() {
+            stack.set_transition_duration(5000);
+            selected.set((selected.get() + 1) % count);
+            stack.set_visible_child_name(&selected.get().to_string());
+            next.set(clock.frame_time() + 5_000_000);
+        }
+        glib::ControlFlow::Continue
+    });
+    stack
 }
 
 pub fn install(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool) {
@@ -101,18 +144,7 @@ fn animate(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool, exi
     center.set_valign(Align::Center);
     center.set_hexpand(true);
     center.set_vexpand(true);
-    let (frames, caption) = logo_frames();
-    let count = frames.len();
-    let stack = gtk::Stack::new();
-    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-    stack.set_transition_duration(if reduced { 0 } else { 200 });
-    stack.set_halign(Align::Center);
-    for (index, texture) in frames.iter().enumerate() {
-        let image = Image::from_paintable(Some(texture));
-        image.set_pixel_size(240);
-        stack.add_named(&image, Some(&index.to_string()));
-    }
-    stack.set_visible_child_name("0");
+    let (stack, count, caption) = logo_stack(if reduced { 0 } else { 200 });
     center.append(&stack);
     if caption {
         let name = Label::new(Some("OUTPOST"));
@@ -140,7 +172,11 @@ fn animate(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool, exi
         } else {
             frame(elapsed, reduced)
         };
-        let sequence_time = if exiting { elapsed - 0.4 } else { elapsed };
+        let sequence_time = if exiting {
+            (elapsed - 0.4).min(2.4)
+        } else {
+            elapsed
+        };
         let index = sequence_index(sequence_time, reduced, count).to_string();
         if stack.visible_child_name().as_deref() != Some(index.as_str()) {
             stack.set_visible_child_name(&index);
@@ -150,7 +186,7 @@ fn animate(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool, exi
         let duration = if exiting {
             outpost_tokens::LOGIN_HANDOFF_ANIMATION_MS as f64 / 1000.0
         } else {
-            1.8
+            2.8
         };
         if elapsed >= duration {
             if exiting {
@@ -207,10 +243,12 @@ mod tests {
         for (time, expected) in [
             (0.0, 0),
             (0.4, 0),
-            (0.66, 1),
-            (0.91, 2),
-            (1.16, 3),
+            (0.91, 1),
+            (1.41, 2),
+            (1.91, 3),
             (2.2, 3),
+            (2.41, 0),
+            (2.91, 1),
         ] {
             assert_eq!(sequence_index(time, false, 4), expected);
             assert_eq!(sequence_index(time, true, 4), 0);
@@ -224,8 +262,8 @@ mod tests {
         assert_eq!(frame(0.4, false), (0.8, 1.0));
         assert_eq!(frame(0.9, false), (1.0, 1.0));
         assert_eq!(frame(1.4, false), (0.8, 1.0));
-        assert!((frame(1.6, false).1 - 0.5).abs() < 1e-9);
-        assert_eq!(frame(1.8, false).1, 0.0);
+        assert!((frame(2.6, false).1 - 0.5).abs() < 1e-9);
+        assert_eq!(frame(2.81, false).1, 0.0);
         assert_eq!(frame(10.0, false).1, 0.0);
     }
 
@@ -396,11 +434,11 @@ mod native_tests {
             .unwrap();
         let mut observed = std::collections::BTreeSet::new();
         let mut crossfaded = false;
-        while started.elapsed() < Duration::from_millis(2400) {
+        while started.elapsed() < Duration::from_millis(3400) {
             while glib::MainContext::default().iteration(false) {}
             observed.insert(stack.visible_child_name().unwrap().to_string());
             crossfaded |= stack.is_transition_running();
-            if started.elapsed() < Duration::from_millis(1400) {
+            if started.elapsed() < Duration::from_millis(2400) {
                 assert!(!login.is_sensitive());
             }
             if !captured && started.elapsed() >= Duration::from_millis(850) {
@@ -429,6 +467,24 @@ mod native_tests {
         assert!(crossfaded);
         assert!(login.is_sensitive());
         assert_eq!(overlay.first_child(), overlay.last_child());
+        let reduced = Rc::new(Cell::new(false));
+        let waiting = waiting_logo(Rc::clone(&reduced), &login);
+        login.add_overlay(&waiting);
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_millis(5300) {
+            while glib::MainContext::default().iteration(false) {}
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(waiting.transition_duration(), 5000);
+        assert_eq!(waiting.visible_child_name().as_deref(), Some("2"));
+        reduced.set(true);
+        for _ in 0..20 {
+            while glib::MainContext::default().iteration(false) {}
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(waiting.visible_child_name().as_deref(), Some("0"));
+        assert!(!waiting.is_transition_running());
+        login.remove_overlay(&waiting);
         depart(&overlay, &login, &entry, false);
         let started = std::time::Instant::now();
         while started.elapsed()

@@ -94,3 +94,10 @@ teardown. Recovery behavior is tested alongside normal startup and shutdown.
 
 For detailed settings ownership and current limitations, see
 [Settings ownership](SETTINGS-SCOPE.md).
+
+### Identifying windows from the rail
+
+Hover over a running application's icon to temporarily bring that window forward.
+Other windows dim, and the previewed window's bright border matches the icon's
+glow. Keyboard focus stays where it was. Move away to restore the previous view,
+or click to focus and keep the window raised. Each window retains its own icon.

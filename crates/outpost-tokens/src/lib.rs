@@ -644,8 +644,8 @@ pub const SPACE_2: i32 = 8;
 pub const SPACE_3: i32 = 12;
 pub const SPACE_4: i32 = 16;
 pub const SPACE_6: i32 = 24;
-// Shared greeter/manager handoff budget: fade to black, pulse, fade logo out.
-pub const LOGIN_HANDOFF_ANIMATION_MS: u64 = 2200;
+// Shared greeter/manager budget: cover fade, complete logo cycle, final-frame hold.
+pub const LOGIN_HANDOFF_ANIMATION_MS: u64 = 3200;
 pub const LOGIN_HANDOFF_GRACE_MS: u64 = 200;
 
 pub const RAIL_MIN_WIDTH: i32 = 44;
@@ -1173,7 +1173,7 @@ pub fn shell_stylesheet_for_workspace(
     // the button, so adjacent targets and small rails are not clipped.
     let focus = colors.focus.rgb_css();
     stylesheet.push_str(&format!(
-        ".outpost-rail button.outpost-running-window.window-focused {{ background: rgba({focus}, 0.20); box-shadow: inset 0 0 10px 2px rgba({focus}, 0.32); }}\n\
+        ".outpost-rail button.outpost-running-window.window-focused, .outpost-rail button.outpost-running-window:hover {{ background: rgba({focus}, 0.20); box-shadow: inset 0 0 10px 2px rgba({focus}, 0.32); }}\n\
          .outpost-rail button.outpost-running-window.window-focused:hover {{ background: rgba({focus}, 0.28); }}\n"
     ));
     stylesheet

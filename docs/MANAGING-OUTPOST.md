@@ -99,8 +99,9 @@ publication, licensing, and release policy before production deployment.
 ### Login startup logo
 
 The login screen starts black, fades in its logo, crossfades through four clockwise highlighted squares during one gentle pulse,
-then reveals the login form. This takes about 1.8 seconds, including on fast boots.
-The logo is static while the form waits for a password.
+then reveals the login form. Frames advance every half second and repeat. Startup takes about 2.8 seconds, including on fast boots.
+While waiting for a password, the logo loops with five-second crossfades and no
+pulsing. The form remains stationary. Reduced motion stops this loop immediately.
 Reduced motion uses the first frame with a fade and quiet hold instead of pulsing. Lock screens skip
 this startup sequence.
 
@@ -121,7 +122,7 @@ takes precedence over the single logo. An incomplete or invalid sequence falls
 back to the single logo, then the bundled four-frame mark. These optional files
 are administrator-owned and are not replaced by RPM updates.
 
-After successful sign-in, the login form fades to the same logo, completes a pulse,
+After successful sign-in, the login form fades to the same logo, completes a four-frame cycle over 3.2 seconds,
 and holds that logo while the desktop starts. The final branding frame is carried
 into the desktop's first display buffers and crossfades directly into the desktop
 over 600 ms once its active rails have submitted their first buffers. The previous

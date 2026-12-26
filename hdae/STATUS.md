@@ -1,3 +1,25 @@
+# Slow login loop and window hover emphasis — tested, not deployed
+
+Gate 6.593, improve/user-experience. Owner approved five-second idle login
+crossfades with no pulse, half-second transition frames, and temporary rail
+hover emphasis. Login uses the shared PNG Stack; lock remains unchanged, reduced
+motion stops the loop, insensitive login pauses it. Startup is now 2.8s and the
+shared greeter/OLM departure budget is 3.2s to complete a cycle before the exact
+branding-only frame handoff. Window preview retains keyboard focus and saved
+stack; other clients and their popups receive a 48% black shade, preview border
+uses the focus palette, and the hovered icon uses the matching tinted glow.
+
+Rocky compositor suite: 256 passed, 13 ignored (178.37s serial); greeter 10 passed,
+3 ignored, plus isolated GTK test passed (12.43s), including five-second idle
+progression and live reduced-motion stop. Two core preview contracts passed.
+Strict all-target compositor/greeter Clippy and format/diff checks passed.
+Tokens: 32 passed, one existing failure in appearance_variants_do_not_override_widget_geometry.
+Reproduced unchanged HEAD with standalone rustc test in /tmp/outpost-tokens-baseline.rs;
+no unrelated style changes made. VM logs /tmp/outpost-login-hover-{check,final,final-ui}.log.
+Next: requested deployment and owner visual review. No deployment or push this
+pass; installed VM remains 9b5bcd0. Active skill .agents/skills/hdae-development/SKILL.md;
+reload after context shifts. Gate remains open.
+
 # VM deployment of four-frame login branding
 
 Owner requested deployment. `make qemu-redeploy` installed exact 9b5bcd0a5992

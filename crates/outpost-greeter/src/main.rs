@@ -133,7 +133,11 @@ fn build_ui(application: &Application) {
     identity.set_width_request(IDENTITY_WIDTH);
     identity.set_halign(Align::Center);
     identity.set_valign(Align::Center);
-    let mark = four_square_mark();
+    let mark: gtk::Widget = if lock_mode {
+        four_square_mark().upcast()
+    } else {
+        startup::waiting_logo(Rc::clone(&reduced_motion), &root).upcast()
+    };
     mark.set_halign(Align::Center);
     identity.append(&mark);
     let name = Label::new(Some("OUTPOST"));

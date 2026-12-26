@@ -2063,6 +2063,14 @@ fn border_rects(geometry: CoreRect, thickness: i32) -> [CoreRect; 4] {
     ]
 }
 
+fn preview_dims_target(preview: Option<WindowId>, target: SceneTarget) -> bool {
+    match (preview, target) {
+        (Some(preview), SceneTarget::Client(window))
+        | (Some(preview), SceneTarget::Popup { owner: window, .. }) => preview != window,
+        _ => false,
+    }
+}
+
 fn window_border_color(focused: bool, palette: outpost_tokens::Palette) -> outpost_tokens::Color {
     if focused {
         palette.focus
@@ -12042,46 +12050,51 @@ where
 {
     let scene = workspace.scene_plan();
     let modal_present = workspace.modal().is_some();
+    let preview = workspace.previewed_window();
     let elements = scene_entries_front_to_back(&scene)
-        .filter_map(|entry| match entry.target {
-            SceneTarget::Client(window) => surfaces
-                .iter()
-                .find(|record| {
-                    record.workspace == index && record.role == SurfaceRole::Client(window)
-                })
-                .map(|record| {
-                    (
-                        &record.surface,
-                        entry.geometry,
-                        Some(focused_window == Some(window)),
-                        false,
-                        false,
-                    )
-                }),
-            SceneTarget::Rail => surfaces
-                .iter()
-                .find(|record| record.workspace == index && record.role == SurfaceRole::Rail)
-                .map(|record| (&record.surface, entry.geometry, None, false, true)),
-            SceneTarget::EmptyState => surfaces
-                .iter()
-                .find(|record| record.workspace == index && record.role == SurfaceRole::Empty)
-                .map(|record| (&record.surface, entry.geometry, None, false, false)),
-            SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => popups
-                .iter()
-                .find(|popup| popup.workspace == index && popup.id == surface)
-                .map(|popup| {
-                    (
-                        &popup.surface,
-                        entry.geometry,
-                        None,
-                        matches!(popup.role, PopupRole::Modal(_))
-                            || (popup.role == PopupRole::Overlay && !modal_present),
-                        false,
-                    )
-                }),
-            _ => None,
+        .filter_map(|entry| {
+            let dim = preview_dims_target(preview, entry.target);
+            let record = match entry.target {
+                SceneTarget::Client(window) => surfaces
+                    .iter()
+                    .find(|record| {
+                        record.workspace == index && record.role == SurfaceRole::Client(window)
+                    })
+                    .map(|record| {
+                        (
+                            &record.surface,
+                            entry.geometry,
+                            Some(preview.or(focused_window) == Some(window)),
+                            false,
+                            false,
+                        )
+                    }),
+                SceneTarget::Rail => surfaces
+                    .iter()
+                    .find(|record| record.workspace == index && record.role == SurfaceRole::Rail)
+                    .map(|record| (&record.surface, entry.geometry, None, false, true)),
+                SceneTarget::EmptyState => surfaces
+                    .iter()
+                    .find(|record| record.workspace == index && record.role == SurfaceRole::Empty)
+                    .map(|record| (&record.surface, entry.geometry, None, false, false)),
+                SceneTarget::Popup { surface, .. } | SceneTarget::Overlay(surface) => popups
+                    .iter()
+                    .find(|popup| popup.workspace == index && popup.id == surface)
+                    .map(|popup| {
+                        (
+                            &popup.surface,
+                            entry.geometry,
+                            None,
+                            matches!(popup.role, PopupRole::Modal(_))
+                                || (popup.role == PopupRole::Overlay && !modal_present),
+                            false,
+                        )
+                    }),
+                _ => None,
+            };
+            record.map(|record| (record, dim))
         })
-        .flat_map(|(surface, geometry, focused, overlay, rail)| {
+        .flat_map(|((surface, geometry, focused, overlay, rail), dim)| {
             let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
             let clip = smithay_rect(geometry).to_physical_precise_round(scale);
             let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
@@ -12104,7 +12117,18 @@ where
                 })
                 .into_iter()
                 .flatten();
-            borders.chain(surfaces)
+            let shade = dim.then(|| {
+                (
+                    WorkspaceRenderElement::from(solid_color_rect_element(
+                        geometry,
+                        scale,
+                        [0.0, 0.0, 0.0, 0.48],
+                    )),
+                    overlay,
+                    rail,
+                )
+            });
+            shade.into_iter().chain(borders).chain(surfaces)
         })
         .collect::<Vec<_>>();
     let mut base_elements = Vec::new();
@@ -15956,6 +15980,35 @@ mod tests {
         assert!(!overview_is_ready(0, 1, 1));
         assert!(!overview_is_ready(1, 0, 1));
         assert!(!overview_is_ready(0, 0, 0));
+    }
+
+    #[test]
+    fn rail_preview_dims_only_other_windows_and_their_popups() {
+        let selected = WindowId(1);
+        let other = WindowId(2);
+        assert!(!preview_dims_target(None, SceneTarget::Client(other)));
+        assert!(!preview_dims_target(
+            Some(selected),
+            SceneTarget::Client(selected)
+        ));
+        assert!(preview_dims_target(
+            Some(selected),
+            SceneTarget::Client(other)
+        ));
+        assert!(preview_dims_target(
+            Some(selected),
+            SceneTarget::Popup {
+                surface: SurfaceId(1),
+                owner: other
+            }
+        ));
+        for target in [
+            SceneTarget::Rail,
+            SceneTarget::Wallpaper,
+            SceneTarget::Overlay(SurfaceId(1)),
+        ] {
+            assert!(!preview_dims_target(Some(selected), target));
+        }
     }
 
     #[test]
