@@ -118,4 +118,3 @@ approved gate, but tests alone do not replace a required human checkpoint.
 - [Plan](../hdae/PLAN.md)
 - [Current status](../hdae/STATUS.md)
 - [Accepted gates](../hdae/gates-done/)
-

@@ -55,4 +55,3 @@ manual:
 - [Accepted gate evidence](../hdae/gates-done/)
 - [Open gate work](../hdae/gates-todo/)
 - [Deferred work](../hdae/gates-deferred/)
-

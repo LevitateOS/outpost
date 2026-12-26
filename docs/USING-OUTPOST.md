@@ -89,4 +89,3 @@ teardown. Recovery behavior is tested alongside normal startup and shutdown.
 
 For detailed settings ownership and current limitations, see
 [Settings ownership](SETTINGS-SCOPE.md).
-
