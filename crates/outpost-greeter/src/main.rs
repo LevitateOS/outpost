@@ -25,7 +25,7 @@ mod startup;
 
 const APPLICATION_ID: &str = "org.resf.Outpost.Greeter";
 const DEFAULT_SOCKET: &str = "/run/outpost/login-manager-v1.sock";
-const WALLPAPER_PATH: &str = "/usr/share/outpost/backgrounds/ember-reach.png";
+const WALLPAPER_PATH: &str = "/usr/share/outpost/backgrounds/aurora-fold.png";
 const FORM_WIDTH: i32 = 394;
 const IDENTITY_WIDTH: i32 = 330;
 const CENTER_SPACING: i32 = 209;
@@ -72,8 +72,13 @@ fn main() -> glib::ExitCode {
 
 fn build_ui(application: &Application) {
     let lock_mode = env::var_os("OUTPOST_LOGIN_LOCK").is_some();
+    let wallpaper_path = env::var_os("OUTPOST_LOGIN_BACKGROUND")
+        .filter(|path| std::path::Path::new(path).is_absolute())
+        .unwrap_or_else(|| WALLPAPER_PATH.into());
     let provider = gtk::CssProvider::new();
-    provider.load_from_data(&stylesheet());
+    provider.load_from_data(&stylesheet_for(Some(background_tint(
+        std::path::Path::new(&wallpaper_path),
+    ))));
     let display = gdk::Display::default().expect("greeter display");
     gtk::style_context_add_provider_for_display(
         &display,
@@ -103,9 +108,7 @@ fn build_ui(application: &Application) {
     if high_contrast.get() {
         root.add_css_class("high-contrast");
     }
-    let wallpaper_path = env::var_os("OUTPOST_LOGIN_BACKGROUND")
-        .filter(|path| std::path::Path::new(path).is_absolute())
-        .unwrap_or_else(|| WALLPAPER_PATH.into());
+
     let wallpaper = Picture::for_filename(&wallpaper_path);
     wallpaper.set_can_shrink(true);
     wallpaper.set_hexpand(true);
@@ -430,7 +433,7 @@ fn build_ui(application: &Application) {
     footer.set_margin_end(25);
     footer.set_margin_bottom(20);
     if !lock_mode {
-        let settings = Button::new();
+        let settings = gtk::MenuButton::new();
         let settings_icon = Image::from_icon_name("emblem-system-symbolic");
         settings_icon.set_pixel_size(20);
         settings.set_child(Some(&settings_icon));
@@ -439,7 +442,7 @@ fn build_ui(application: &Application) {
         let settings_popover = Popover::new();
         settings_popover.add_css_class("login-settings-popover");
         settings_popover.set_position(gtk::PositionType::Top);
-        settings_popover.set_parent(&settings);
+        settings.set_popover(Some(&settings_popover));
         let settings_content = GtkBox::new(Orientation::Vertical, 10);
         settings_content.set_margin_top(14);
         settings_content.set_margin_bottom(14);
@@ -453,7 +456,7 @@ fn build_ui(application: &Application) {
         settings_content.append(&login_setting_row("Session", &session));
 
         let background_names = std::iter::once("Current background")
-            .chain(std::iter::once("Outpost Horizon"))
+            .chain(std::iter::once("Default — Aurora Fold"))
             .chain(
                 outpost_tokens::BACKGROUNDS
                     .iter()
@@ -471,11 +474,13 @@ fn build_ui(application: &Application) {
             let selected_background = Rc::clone(&selected_background);
             let wallpaper = wallpaper.clone();
             let current_wallpaper = wallpaper_path.clone();
+            let provider = provider.clone();
             move |background| {
                 let selected = background.selected();
                 selected_background.set(selected);
                 let path = login_background_path(selected)
                     .unwrap_or_else(|| current_wallpaper.clone().into());
+                provider.load_from_data(&stylesheet_for(Some(background_tint(&path))));
                 wallpaper.set_filename(Some(path));
             }
         });
@@ -523,10 +528,7 @@ fn build_ui(application: &Application) {
             }
         });
         settings_popover.set_child(Some(&settings_content));
-        settings.connect_clicked({
-            let settings_popover = settings_popover.clone();
-            move |_| settings_popover.popup()
-        });
+
         footer.append(&settings);
     }
     let restart = Button::new();
@@ -688,10 +690,55 @@ fn system_action(action: SystemAction) {
     }
 }
 
+fn background_tint(path: &std::path::Path) -> outpost_tokens::WorkspaceTint {
+    let fallback = outpost_tokens::WorkspaceTint(96, 96, 96);
+    let Ok(image) = gtk::gdk_pixbuf::Pixbuf::from_file(path) else {
+        return fallback;
+    };
+    let bytes = image.read_pixel_bytes();
+    let stride = image.rowstride() as usize;
+    let channels = image.n_channels() as usize;
+    outpost_tokens::sample_background_tint(
+        image.width() as usize,
+        image.height() as usize,
+        |x, y| {
+            let offset = y
+                .checked_mul(stride)?
+                .checked_add(x.checked_mul(channels)?)?;
+            let pixel = bytes.get(offset..offset.checked_add(channels)?)?;
+            Some([
+                pixel[0],
+                pixel[1],
+                pixel[2],
+                if image.has_alpha() { pixel[3] } else { 255 },
+            ])
+        },
+        fallback,
+    )
+}
+
+#[cfg(test)]
 fn stylesheet() -> String {
+    stylesheet_for(None)
+}
+
+fn stylesheet_for(tint: Option<outpost_tokens::WorkspaceTint>) -> String {
+    let palette = outpost_tokens::workspace_palette(
+        outpost_tokens::Theme::default(),
+        outpost_tokens::Accent::default(),
+        outpost_tokens::Appearance::Dark,
+        tint,
+    );
+    let widgets = outpost_tokens::gtk_theme_stylesheet_for_workspace(
+        outpost_tokens::Appearance::Dark,
+        outpost_tokens::Theme::default(),
+        outpost_tokens::Accent::default(),
+        tint,
+    );
+
     format!(
-        "#outpost-greeter {{ background: #03191b; color: {text}; font-family: sans-serif; }}\n\
-         .greeter-horizon {{ background: #03191b; }}\n\
+        "{widgets}\n#outpost-greeter {{ background: {canvas}; color: {text}; font-family: sans-serif; }}\n\
+         .greeter-horizon {{ background: {canvas}; }}\n\
          .brand-name {{ color: {text}; font-size: 34px; font-weight: 500; letter-spacing: 20px; margin-top: 23px; }}\n\
          .brand-line {{ color: rgba(244, 239, 229, 0.76); font-size: 16px; font-weight: 400; letter-spacing: 3px; }}\n\
          .outpost-mark .mark-tile {{ background: transparent; border: 2px solid {text}; border-radius: 13px; }}\n\
@@ -703,40 +750,43 @@ fn stylesheet() -> String {
          .outpost-mark.accepted-motion .tile-3 {{ transform: translate(5px, -5px); }}\n\
          .outpost-mark.accepted-motion .tile-4 {{ transform: translate(-5px, -5px); }}\n\
          .startup-cover {{ background: #000000; }}\n\
-         .session-cover {{ background: #071315; opacity: 0; }}\n\
+         .session-cover {{ background: {canvas}; opacity: 0; }}\n\
          .session-cover.session-transition {{ opacity: 1; transition: opacity 600ms cubic-bezier(0.4, 0.0, 0.2, 1); }}\n\
          .session-cover.session-transition-reduced {{ opacity: 1; transition: opacity 140ms linear; }}\n\
          .login-form {{ background: transparent; }}\n\
          .login-title {{ color: {text}; font-size: 38px; font-weight: 700; }}\n\
          .field-label {{ color: {text}; font-size: 17px; font-weight: 700; margin-bottom: 4px; }}\n\
          .line-entry, .line-dropdown {{ min-height: 32px; padding: 0 6px; background: transparent; color: {text}; border: none; border-bottom: 1px solid rgba(244, 239, 229, 0.56); border-radius: 0; box-shadow: none; outline: none; }}\n\
-         .line-entry:focus-within {{ border: none; border-bottom: 2px solid #ffb12d; outline: none; box-shadow: none; }}\n\
+         .line-entry:focus-within {{ border: none; border-bottom: 2px solid {focus}; outline: none; box-shadow: none; }}\n\
          .line-entry text, .line-dropdown button, .line-dropdown button:hover, .line-dropdown button:active {{ background: transparent; color: {text}; border: none; border-radius: 0; box-shadow: none; }}\n\
          .line-entry image, .line-dropdown arrow {{ color: {text}; opacity: 1; }}\n\
          .line-dropdown {{ font-size: 17px; padding-left: 0; }}\n\
          .line-dropdown button {{ min-height: 32px; padding: 0 5px; }}\n\
          .login-status {{ color: {muted}; font-size: 13px; }}\n\
          button.suggested-action {{ min-height: 44px; padding: 0 24px; border: none; border-radius: 6px; background: {accent}; color: #17130e; font-size: 18px; font-weight: 750; box-shadow: 0 12px 28px rgba(0,0,0,0.28); }}\n\
-         button.suggested-action:hover {{ background: #ffb943; }}\n\
+         button.suggested-action:hover {{ background: shade({accent}, 1.08); }}\n\
          .greeter-clock {{ color: {text}; }}\n\
          .greeter-horizon.high-contrast .login-form, .greeter-horizon.high-contrast .greeter-clock, .greeter-horizon.high-contrast .authentication-label {{ background: rgba(0,0,0,0.74); }}\n\
          .greeter-horizon.high-contrast .login-form {{ padding: 18px; }}\n\
          .clock-time {{ font-size: 22px; font-weight: 800; }}\n\
          .clock-date {{ font-size: 14px; font-weight: 400; }}\n\
          .authentication-label {{ color: {text}; font-size: 13px; }}\n\
-         .administrator-banner {{ color: {text}; font-size: 14px; font-weight: 650; padding: 9px 18px; background: rgba(3,25,27,0.78); border: 1px solid rgba(244,239,229,0.34); border-radius: 6px; }}\n\
+         .administrator-banner {{ color: {text}; font-size: 14px; font-weight: 650; padding: 9px 18px; background: {surface}; border: 1px solid rgba(244,239,229,0.34); border-radius: 6px; }}\n\
          .greeter-footer {{ color: {text}; }}\n\
-         .login-settings-popover contents {{ min-width: 310px; background: #102326; color: {text}; border: 1px solid rgba(244,239,229,0.30); border-radius: 8px; }}\n\
+         .login-settings-popover contents {{ min-width: 310px; background: {surface}; color: {text}; border: 1px solid rgba(244,239,229,0.30); border-radius: 8px; }}\n\
          .login-settings-title {{ color: {text}; font-size: 18px; font-weight: 750; }}\n\
          .login-setting-row {{ min-height: 38px; color: {text}; }}\n\
          .footer-icon, .power-action {{ min-width: 34px; min-height: 34px; padding: 0; color: {text}; background: transparent; border: none; border-radius: 999px; box-shadow: none; }}\n\
          .footer-icon:hover, .power-action:hover {{ background: rgba(255,255,255,0.10); }}\n\
-         .footer-icon:checked {{ background: rgba(255,174,45,0.24); color: #ffb12d; }}\n\
+         .footer-icon:checked {{ background: {accent_soft}; color: {focus}; }}\n\
          .power-action {{ padding: 0 4px; font-size: 14px; }}",
-        text = outpost_tokens::TEXT.css(),
-        muted = outpost_tokens::TEXT_MUTED.css(),
-        accent = outpost_tokens::ACCENT.css(),
-        focus = outpost_tokens::FOCUS.css(),
+        text = palette.text.css(),
+        muted = palette.text_muted.css(),
+        accent = palette.accent.css(),
+        focus = palette.focus.css(),
+        canvas = palette.canvas.css(),
+        surface = palette.surface.css(),
+        accent_soft = palette.accent_soft.css(),
     )
 }
 
@@ -792,15 +842,90 @@ mod tests {
     }
 
     #[test]
+    fn login_palette_uses_actual_background_pixels_including_gray() {
+        let assets =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design/backgrounds");
+        let gray = background_tint(&assets.join("graphite-current.png"));
+        assert_eq!(gray.0, gray.1);
+        assert_eq!(gray.1, gray.2);
+        let aurora = background_tint(&assets.join("aurora-fold.png"));
+        assert_ne!(aurora, gray);
+        for tint in [gray, aurora] {
+            let palette = outpost_tokens::workspace_palette(
+                outpost_tokens::Theme::default(),
+                outpost_tokens::Accent::default(),
+                outpost_tokens::Appearance::Dark,
+                Some(tint),
+            );
+            let css = stylesheet_for(Some(tint));
+            assert!(css.contains(&format!(
+                ".login-settings-popover contents {{ min-width: 310px; background: {};",
+                palette.surface.css()
+            )));
+            assert!(css.contains(&format!(
+                "border-bottom: 2px solid {};",
+                palette.focus.css()
+            )));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires isolated native GTK display"]
+    fn login_settings_use_native_menu_dropdowns_and_switches() {
+        gtk::init().unwrap();
+        let app = Application::builder()
+            .application_id("org.resf.outpost.LoginSettingsTest")
+            .build();
+        app.register(None::<&gtk::gio::Cancellable>).unwrap();
+        build_ui(&app);
+        let window = app.windows().into_iter().next().unwrap();
+        fn find_menu(widget: &gtk::Widget) -> Option<gtk::MenuButton> {
+            if widget.tooltip_text().as_deref() == Some("Login settings") {
+                return widget.clone().downcast().ok();
+            }
+            let mut child = widget.first_child();
+            while let Some(current) = child {
+                if let Some(found) = find_menu(&current) {
+                    return Some(found);
+                }
+                child = current.next_sibling();
+            }
+            None
+        }
+        let menu = find_menu(window.upcast_ref()).expect("native MenuButton");
+        let popover = menu.popover().unwrap();
+        let content = popover.child().unwrap();
+        let mut row = content.first_child();
+        let (mut dropdowns, mut switches) = (0, 0);
+        while let Some(current) = row {
+            let mut control = current.first_child();
+            while let Some(widget) = control {
+                dropdowns += usize::from(widget.is::<DropDown>());
+                switches += usize::from(widget.is::<Switch>());
+                control = widget.next_sibling();
+            }
+            row = current.next_sibling();
+        }
+        assert_eq!((dropdowns, switches), (3, 2));
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_millis(3000) {
+            while glib::MainContext::default().iteration(false) {}
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        menu.popup();
+        assert!(popover.is_visible());
+        menu.popdown();
+        window.close();
+    }
+
+    #[test]
     fn horizon_uses_shared_identity_and_accessible_focus_tokens() {
         let css = stylesheet();
         assert!(css.contains(".outpost-mark"));
         assert!(css.contains(&outpost_tokens::ACCENT.css()));
         assert!(css.contains("background: transparent; border: 2px solid"));
         assert!(css.contains(".line-entry:focus-within"));
-        assert!(css.contains(
-            ".line-entry:focus-within { border: none; border-bottom: 2px solid #ffb12d; outline: none; box-shadow: none; }"
-        ));
+        assert!(css.contains(&format!(".line-entry:focus-within {{ border: none; border-bottom: 2px solid {}; outline: none; box-shadow: none; }}", outpost_tokens::FOCUS.css())));
         assert!(!css.contains("0 8px 18px rgba(255, 177, 45"));
         assert!(css.contains(
             ".session-cover.session-transition { opacity: 1; transition: opacity 600ms cubic-bezier(0.4, 0.0, 0.2, 1); }"
@@ -819,7 +944,7 @@ mod tests {
         assert_eq!(MARK_SPACING, 13);
         assert_eq!(
             WALLPAPER_PATH,
-            "/usr/share/outpost/backgrounds/ember-reach.png"
+            "/usr/share/outpost/backgrounds/aurora-fold.png"
         );
     }
 

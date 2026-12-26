@@ -57,7 +57,7 @@ mod linux {
     const GREETER_ACCEPTED_TRANSITION_DELAY: Duration = Duration::from_millis(
         outpost_tokens::LOGIN_HANDOFF_ANIMATION_MS + outpost_tokens::LOGIN_HANDOFF_GRACE_MS,
     );
-    const DEFAULT_LOGIN_BACKGROUND_PATH: &str = "/usr/share/outpost/backgrounds/ember-reach.png";
+    const DEFAULT_LOGIN_BACKGROUND_PATH: &str = "/usr/share/outpost/backgrounds/aurora-fold.png";
     const USER_LOGIN_BACKGROUND_DIRECTORY: &str = "/var/lib/outpost";
     const USER_LOGIN_BACKGROUND_PATH: &str = "/var/lib/outpost/login-background.user.png";
     const USER_LOGIN_PRESENTATION_PATH: &str = "/var/lib/outpost/login-presentation.user.conf";
@@ -1151,10 +1151,10 @@ mod linux {
         }
 
         #[test]
-        fn ember_reach_is_the_factory_login_background() {
+        fn aurora_fold_is_the_factory_login_background() {
             assert_eq!(
                 DEFAULT_LOGIN_BACKGROUND_PATH,
-                "/usr/share/outpost/backgrounds/ember-reach.png"
+                "/usr/share/outpost/backgrounds/aurora-fold.png"
             );
         }
 

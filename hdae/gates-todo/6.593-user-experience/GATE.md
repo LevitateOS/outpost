@@ -1413,3 +1413,23 @@ this is not an end-to-end physical-host click latency claim. Logs on VM:
 /tmp/outpost-settings-background-{check,native}.log. No deployment or push.
 Next: requested deployment and owner review. Active skill
 .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+## Login defaults and background-derived GTK palette
+
+Gate 6.593, improve/user-experience. Login now defaults to Aurora Fold, matching
+Global Settings, while saved choices and administrator locks remain authoritative.
+Existing native GTK dropdowns and switches retain their behavior; the Settings
+launcher now uses MenuButton with native popover ownership. Login controls derive
+their palette from actual background pixels through the same bounded sampler as
+the compositor. Selecting a login background refreshes the palette immediately.
+Gray backgrounds stay neutral. Branding PNG artwork retains its supplied colors.
+Existing authenticated preference persistence and branding-only handoff remain.
+
+Rocky verification: greeter 11 tests passed (4 display-dependent ignored), login
+manager 28 library and 3 binary tests passed, shared sampler and three compositor
+palette regressions passed. Isolated native GTK Settings and animation handoff
+tests passed. Strict all-target greeter/compositor Clippy passed. Logs:
+/tmp/outpost-login-theme.log and /tmp/outpost-login-theme-native.log.
+No deployment or push; VM remains on 9b5bcd0. Next: requested deployment and owner
+visual review. Active skill .agents/skills/hdae-development/SKILL.md; reload after
+context shifts. Gate remains open.

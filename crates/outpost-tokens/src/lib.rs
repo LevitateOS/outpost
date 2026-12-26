@@ -480,6 +480,54 @@ pub const fn palette(theme: Theme, accent: Accent, appearance: Appearance) -> Pa
     }
 }
 
+/// Shared bounded pixel sampler for desktop and login background palettes.
+/// Pixels are straight or premultiplied RGBA; translucent pixels are excluded.
+pub fn sample_background_tint(
+    width: usize,
+    height: usize,
+    mut pixel: impl FnMut(usize, usize) -> Option<[u8; 4]>,
+    fallback: WorkspaceTint,
+) -> WorkspaceTint {
+    let mut step = 1;
+    while width.div_ceil(step).saturating_mul(height.div_ceil(step)) > 4096 {
+        step += 1;
+    }
+    let (mut red, mut green, mut blue, mut count) = (0_u64, 0_u64, 0_u64, 0_u64);
+    let (mut neutral, mut neutral_count) = (0_u64, 0_u64);
+    for y in (0..height).step_by(step) {
+        for x in (0..width).step_by(step) {
+            let Some([r, g, b, alpha]) = pixel(x, y) else {
+                continue;
+            };
+            if alpha < 224 {
+                continue;
+            }
+            let luminance = (u16::from(r) * 3 + u16::from(g) * 6 + u16::from(b)) / 10;
+            if r.max(g).max(b) - r.min(g).min(b) < 12 {
+                neutral += u64::from(luminance);
+                neutral_count += 1;
+            } else if (18..=238).contains(&luminance) {
+                red += u64::from(r);
+                green += u64::from(g);
+                blue += u64::from(b);
+                count += 1;
+            }
+        }
+    }
+    if count > 0 {
+        WorkspaceTint(
+            (red / count) as u8,
+            (green / count) as u8,
+            (blue / count) as u8,
+        )
+    } else if neutral_count > 0 {
+        let gray = (neutral / neutral_count) as u8;
+        WorkspaceTint(gray, gray, gray)
+    } else {
+        fallback
+    }
+}
+
 fn tinted_neutral(tint: WorkspaceTint, base: u8, chroma: u8, alpha: u8) -> Color {
     let minimum = tint.0.min(tint.1).min(tint.2);
     let maximum = tint.0.max(tint.1).max(tint.2);
@@ -1428,6 +1476,31 @@ pub fn firefox_chrome_stylesheet_for_customization(
 mod tests {
     use super::*;
     use std::ffi::OsString;
+
+    #[test]
+    fn background_sampling_is_shared_bounded_and_neutral_safe() {
+        let fallback = WorkspaceTint(27, 91, 83);
+        let mut samples = 0;
+        let gray = sample_background_tint(
+            3840,
+            2160,
+            |_, _| {
+                samples += 1;
+                Some([100, 100, 100, 255])
+            },
+            fallback,
+        );
+        assert!(samples <= 4096);
+        assert_eq!(gray, WorkspaceTint(100, 100, 100));
+        assert_eq!(
+            sample_background_tint(4, 4, |_, _| Some([80, 140, 160, 255]), fallback),
+            WorkspaceTint(80, 140, 160)
+        );
+        assert_eq!(
+            sample_background_tint(4, 4, |_, _| Some([80, 140, 160, 0]), fallback),
+            fallback
+        );
+    }
 
     #[test]
     fn running_window_glow_matches_workspace_focus_border() {

@@ -96,6 +96,21 @@ desktop session.
 Development RPMs are currently unsigned. Resolve package signing, repository
 publication, licensing, and release policy before production deployment.
 
+### Login background and controls
+
+The factory login background is Aurora Fold, matching the Overview default.
+Existing user-selected and administrator-configured backgrounds remain in effect.
+Global Settings → Background → Use this background for login copies the selected
+artwork through the login manager. Login settings also offer the installed
+background catalog; choices persist after successful authentication. Administrator
+background and presentation locks continue to apply.
+
+Login settings use native GTK4 menu, dropdown and switch controls. Login surfaces,
+buttons and focus accents are sampled from the selected image using the same
+bounded sampler and palette as the desktop. Selecting a different login background
+updates those colors immediately; grayscale artwork produces neutral accents.
+Replacement logo PNGs retain their own artwork colors.
+
 ### Login startup logo
 
 The login screen starts black, fades in its logo, crossfades through four clockwise highlighted squares during one gentle pulse,

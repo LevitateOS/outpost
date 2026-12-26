@@ -12398,66 +12398,26 @@ fn sample_surface_tint(
     let width = surface.width().max(1) as usize;
     let height = surface.height().max(1) as usize;
     let stride = surface.stride().max(0) as usize;
-    let mut step = 1_usize;
-    while width.div_ceil(step).saturating_mul(height.div_ceil(step)) > 4096 {
-        step += 1;
-    }
     let opaque = surface.format() == cairo::Format::Rgb24;
     let Ok(data) = surface.data() else {
         return fallback;
     };
-    let mut red = 0_u64;
-    let mut green = 0_u64;
-    let mut blue = 0_u64;
-    let mut count = 0_u64;
-    let mut neutral_luminance = 0_u64;
-    let mut neutral_count = 0_u64;
-    for y in (0..height).step_by(step) {
-        for x in (0..width).step_by(step) {
-            let offset = y.saturating_mul(stride).saturating_add(x.saturating_mul(4));
-            let Some(pixel) = data.get(offset..offset.saturating_add(4)) else {
-                continue;
-            };
-            let pixel = u32::from_ne_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]);
-            let alpha = if opaque { 255 } else { (pixel >> 24) as u8 };
-            let r = (pixel >> 16) as u8;
-            let g = (pixel >> 8) as u8;
-            let b = pixel as u8;
-            let maximum = r.max(g).max(b);
-            let minimum = r.min(g).min(b);
-            let luminance = (u16::from(r) * 3 + u16::from(g) * 6 + u16::from(b)) / 10;
-            if alpha < 224 {
-                continue;
-            }
-            if maximum.saturating_sub(minimum) < 12 {
-                // Neutral artwork is a valid palette source, not a decode failure.
-                // Include black and white so monochrome backgrounds remain neutral.
-                neutral_luminance += u64::from(luminance);
-                neutral_count += 1;
-                continue;
-            }
-            if !(18..=238).contains(&luminance) {
-                continue;
-            }
-            red += u64::from(r);
-            green += u64::from(g);
-            blue += u64::from(b);
-            count += 1;
-        }
-    }
-    let (Some(red), Some(green), Some(blue)) = (
-        red.checked_div(count),
-        green.checked_div(count),
-        blue.checked_div(count),
-    ) else {
-        return neutral_luminance
-            .checked_div(neutral_count)
-            .map_or(fallback, |gray| {
-                let gray = gray as u8;
-                outpost_tokens::WorkspaceTint(gray, gray, gray)
-            });
-    };
-    outpost_tokens::WorkspaceTint(red as u8, green as u8, blue as u8)
+    outpost_tokens::sample_background_tint(
+        width,
+        height,
+        |x, y| {
+            let offset = y.checked_mul(stride)?.checked_add(x.checked_mul(4)?)?;
+            let pixel =
+                u32::from_ne_bytes(data.get(offset..offset.checked_add(4)?)?.try_into().ok()?);
+            Some([
+                (pixel >> 16) as u8,
+                (pixel >> 8) as u8,
+                pixel as u8,
+                if opaque { 255 } else { (pixel >> 24) as u8 },
+            ])
+        },
+        fallback,
+    )
 }
 
 fn workspace_tint(selection: &str) -> outpost_tokens::WorkspaceTint {
