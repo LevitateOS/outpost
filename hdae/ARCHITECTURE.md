@@ -368,3 +368,18 @@ rails also make non-overlapping five-second reads for external mixer changes.
 The standard freedesktop volume tick plays through pw-play with at most one
 bounded playback process; mute and zero volume never trigger playback or unmute.
 The RPM declares the player and sound-theme dependencies.
+
+## Trackpad Overview gestures
+
+Libinput's native three-finger swipe stream drives Overview up / current
+Workspace down on release. A device-bound accumulator requires at least 80
+normalized movement units and vertical travel 1.5 times horizontal travel;
+physical direction is independent of natural-scroll preference and output zoom.
+Only recognized trackpad swipe events participate; touchscreen contacts and
+pointer-axis scrolling keep their existing routes. The existing set_view_mode
+transition owns rendering, focus, timing and reduced-motion behavior. Last-used
+Workspace selection is checked against the live active list before returning.
+Cancellation, consumed wake input, locks, greeter, native Overview modals, scene
+transitions and competing interactions discard the pending sequence. Existing
+touch cancellation lifecycle hooks also cancel trackpad navigation on seat pause,
+device removal and geometry/view changes. No new renderer or gesture dependency.

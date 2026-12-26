@@ -102,6 +102,7 @@ fn cancel_stream<D: SeatHandler + 'static>(
 
 impl State {
     pub(super) fn cancel_touch(&mut self) {
+        self.gestures.cancel();
         if self.touch.entries.is_empty() {
             return;
         }

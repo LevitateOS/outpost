@@ -1,17 +1,16 @@
-# RTX dd9adb6 deployed and verified
+# Trackpad Overview gestures — tested, not deployed
 
-Owner-requested improve/user-experience deployment completed at dd9adb6, including
-peripheral-battery exclusion, live rail battery/volume indicators and hover feedback.
-Clean Rocky+EPEL AArch64 mock build passed in 4m32s, including %check and artifact
-verification. RPM/SRPM plus logs saved locally with matching remote checksums.
-Live sysfs confirmed peripheral 0%/Unknown precedes BAT0 63%/Discharging; a probe
-compiled from the exact new reader selected BAT0 correctly. Only Outpost upgraded.
-Owner notified before OLM restart; active/running, zero restarts, running manager,
-compositor and greeter digests match RPM; rpm -V clean. CIQ 7.3/SELinux unchanged.
-Temporary build sleep inhibitor ended automatically and is absent after deployment.
-Next: owner login and visible battery/rail review. Gesture scope remains pending;
-no new desktop gestures implemented in this deployment. Gate 6.593 open; no push,
-merge or closure. Prior d976bfa RPM retained for rollback.
+Gate 6.593, improve/user-experience. Owner approved trackpad-only three-finger
+up to Overview and down to current Workspace. Native libinput gesture stream
+feeds a device-bound release-time recognizer; existing set_view_mode handles
+animation/focus/reduced motion. Touchscreen and two-finger scrolling unchanged.
+Four focused tests passed. Final Rocky compositor suite: 255 passed, 13 ignored
+in 94.97s with --test-threads=1; strict all-target Clippy and formatting passed.
+Initial parallel full suite was killed by the kernel OOM killer (5.17 GiB RSS);
+serial run reduced memory contention and completed. Logs on VM:
+/tmp/outpost-trackpad-{check,final,serial}.log.
+No deployment, push or closure. Next: requested deployment and physical trackpad
+review of up/down, short/cancelled swipes, regular scrolling and lock/wake.
 Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 
 # System battery selection and gesture request
@@ -24,8 +23,7 @@ compatible with older system drivers. The idle power-source reader already had
 this exclusion. Six direct system-status tests pass; Rocky Shell 59 tests and strict all-target
 Clippy pass.
 Laptop SSH timed out, so no live sysfs confirmation or deployment.
-Gesture device scope (touchscreen/touchpad/both) and initial mapping were asked;
-await owner answer before implementing. Existing touch routes native contacts to
+Owner subsequently approved trackpad-only up/down gestures; see current checkpoint. Existing touch routes native contacts to
 apps but has no desktop gesture recognizer; no touchpad gesture handlers found.
 Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 Next: resolve gesture scope and requested deployment/live battery validation.

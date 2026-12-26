@@ -2,6 +2,7 @@ use outpost_core::RailEdge;
 mod clipboard;
 mod cosmic;
 mod desktop_gpu;
+mod gestures;
 mod hardware_cursor;
 mod hardware_keys;
 mod touch;
@@ -3861,6 +3862,7 @@ struct State {
     seat_state: SeatState<Self>,
     seat: Seat<Self>,
     touch: touch::Contacts,
+    gestures: gestures::Gestures,
     pointer_location: Point<f64, Logical>,
     cursor_image: CursorImageStatus,
     dnd_icon: Option<WlSurface>,
@@ -7977,6 +7979,8 @@ impl State {
     }
 
     fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
+        self.gestures.remember(self.view_mode);
+        self.gestures.remember(view_mode);
         if self.view_mode != view_mode {
             self.clear_window_previews();
             self.cancel_touch();
@@ -9005,6 +9009,7 @@ impl State {
 
     fn process_input(&mut self, event: InputEvent<LibinputInputBackend>) {
         let deliver = self.input_deliverable(&event);
+        self.process_trackpad_gesture(&event, deliver);
         if self.process_touch_input(&event, deliver) {
             return;
         }
@@ -11491,6 +11496,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
             .into(),
         touch: touch::Contacts::default(),
+        gestures: gestures::Gestures::default(),
         cursor_image: CursorImageStatus::default_named(),
         dnd_icon: None,
         cursor_buffer: default_cursor_buffer(),

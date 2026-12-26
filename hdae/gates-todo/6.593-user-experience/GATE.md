@@ -1316,3 +1316,23 @@ SHA256 digests; rpm -V clean. CIQ 7.3.9-1.2.spark1 and SELinux Enforcing retaine
 Prior d976bfa mock RPM retained for rollback. Physical UI acceptance pending;
 gesture follow-up unchanged. No kernel/sleep configuration edits, push, merge
 or gate closure.
+
+## Trackpad Overview gestures
+
+Owner approved trackpad only: three-finger up opens Overview; down returns to
+current Workspace. No touchscreen gestures or configurable gesture editor in
+this pass. Native libinput swipe events feed a bounded device-specific recognizer;
+release commits the existing transition after a vertical threshold. Horizontal,
+short, wrong-finger-count, cancelled and stale sequences do nothing. Return uses
+the last active Workspace (first active if it was removed or none was visited).
+Lock/wake/modal and input lifecycle guards discard pending navigation. Tests cover
+recognition, release/one-shot semantics, rejection, device isolation, interruption
+and removed Workspace fallback. Rocky verification recorded below. Physical
+trackpad acceptance remains required; no deployment or gate closure authorized.
+
+Trackpad verification: four focused tests pass. The first parallel full suite
+was SIGKILLed by kernel OOM (confirmed in journal; 5,171,096 KiB anonymous RSS).
+The final serial full compositor suite passes: 255 passed, 13 ignored, 94.97s;
+strict all-target Clippy, formatting and diff checks pass. No hardware touchpad
+acceptance is claimed. VM logs /tmp/outpost-trackpad-{check,final,serial}.log.
+Signed implementation commit on improve/user-experience; no deployment or push.

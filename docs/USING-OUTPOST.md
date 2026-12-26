@@ -12,7 +12,12 @@ continue running and the view remains current while Overview is open.
 
 Enter a Workspace by selecting its live card. Return to Overview from the rail
 or with the configured Overview shortcut. Global Settings includes a shortcut
-recorder, and reserved system bindings remain protected from conflicts.
+recorder, and reserved system bindings remain protected from conflicts. On a
+trackpad supporting native three-finger swipes, swipe up to open Overview and
+down to return to the most recently used active Workspace. Navigation occurs
+when the fingers lift after a deliberate vertical swipe. Short, horizontal or
+cancelled swipes do nothing. These gestures do not apply to touchscreens or
+bypass login, locking, or open Overview dialogs.
 
 Each Workspace independently owns:
 
