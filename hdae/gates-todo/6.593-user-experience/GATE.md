@@ -873,3 +873,33 @@ policy permits it. Managed read-only policy still initializes the switch off and
 insensitive; users may turn writing off for individual shares. This supersedes the
 previous read-only default. Native wizard test now asserts the initial enabled
 state and submits it without toggling. Installed VM remains the prior build.
+
+Rail configuration follow-up approved: per-Workspace Left/Right/Top/Bottom and
+thickness, with icons/click targets scaling proportionally. Preserve current left
+62px default. Horizontal rail has main actions left and date at right. Update
+model work area, scene/input geometry, native shell orientation, inward popups and
+persistent settings together. Bounded logical thickness 48–96px. Verification:
+four-edge geometry, preference persistence/validation, native orientation and
+scaled controls, compositor/Shell tests and VM screenshots. Continue this branch;
+stop for review before deployment. No separate rendering or input path.
+
+
+Rail implementation evidence: shared domain rail geometry now drives work area,
+scene, pointer offsets and software/GPU composition, with corrected trailing edges
+and lock restoration. Preferences migrate to Left/62 and persist independently;
+invalid edges/sizes reject. Native Settings offers edge selection and a debounced
+48–96 logical-pixel slider. GTK rotates main/running/status containers, scales icons
+and click targets, and places date at the far end. Owner clarified main popup
+anchors: left/top → top-left, right → top-right, bottom → bottom-left above rail.
+Inward placement and clamping reuse the existing popup path.
+
+Verification: Core 21 tests pass including four-edge work area, scene/hit testing,
+size range and lock restoration. Compositor full suite 242 pass / 13 ignored;
+7 final rail tests pass after popup extraction. Shell 55 pass / 13 ignored.
+Real GTK rail test passes all four edges at 48/62/96, asserting allocated thickness,
+orientation, main/date ordering and rail-owned popup direction. Default top/right
+screenshots inspected. Strict compositor and Shell Clippy pass. A first native
+assertion accidentally included nested non-rail popovers; restricted it to the
+actual rail panel classes, without product workaround. Formatting/diff checks pass.
+Not deployed; installed-session pointer/popup and visual review remain pending.
+No gate closure, push or merge.

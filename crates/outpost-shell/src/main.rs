@@ -31,6 +31,7 @@ mod file_client;
 mod idle_settings;
 mod overview;
 mod panel_state;
+mod rail_settings;
 mod shortcuts;
 mod system_settings;
 mod system_status;
@@ -599,7 +600,8 @@ fn build_ui(application: &Application, workspace: usize) {
     rail.append(files_button.widget());
     rail.append(search_button.widget());
     rail.append(settings_button.widget());
-    rail.append(&Separator::new(Orientation::Horizontal));
+    let rail_separator = Separator::new(Orientation::Horizontal);
+    rail.append(&rail_separator);
     let running_windows = GtkBox::new(Orientation::Vertical, 4);
     running_windows.add_css_class("outpost-running-windows");
     rail.append(&running_windows);
@@ -652,6 +654,29 @@ fn build_ui(application: &Application, workspace: usize) {
     status_cluster.append(date_button.widget());
     rail.append(&status_cluster);
 
+    rail_settings::watch(
+        workspace,
+        &window,
+        rail_settings::Layout {
+            rail: rail.clone(),
+            running: running_windows.clone(),
+            spacer: spacer.clone(),
+            status: status_cluster.clone(),
+            tray: status_tray.clone(),
+            separator: rail_separator,
+            panels: vec![
+                applications_button.clone(),
+                files_button.clone(),
+                search_button.clone(),
+                settings_button.clone(),
+                clipboard_button.clone(),
+                audio_button.clone(),
+                wifi_button.clone(),
+                battery_button.clone(),
+                date_button.clone(),
+            ],
+        },
+    );
     ui::coordinate_panel_buttons(&[
         applications_button,
         files_button,
@@ -848,6 +873,7 @@ fn refresh_running_windows(workspace: usize, container: &GtkBox, path: &Path) {
     for entry in entries {
         let button = ui::icon_button(&entry.icon, &entry.title);
         button.add_css_class("outpost-running-window");
+        rail_settings::scale_running_icon(workspace, &button);
         if entry.minimized {
             button.add_css_class("minimized");
         }
@@ -3462,6 +3488,7 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
     }
 
     let workspace_page = settings_page("Workspace", "These choices apply only to this Workspace.");
+    workspace_page.append(&rail_settings::controls(workspace));
     workspace_page.append(&setting_choice_row(
         "Window layout",
         "Tile every window across the full Workspace or allow floating windows.",

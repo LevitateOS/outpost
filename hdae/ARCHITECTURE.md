@@ -224,6 +224,14 @@ starts a thumbnail renderer. Explicit Preview retains the live renderer path.
 Preference acknowledgements and background imports run off GTK's event loop;
 rejected controls restore their accepted value with visible feedback. Hardware
 commands retain bounded asynchronous subprocesses and refresh after changes.
+Rail placement and logical thickness are per-Workspace preferences. The domain
+model owns rail/work-area rectangles for all four edges; scene drawing and input
+routing consume those same rectangles. GTK observes persisted settings to rotate
+its containers and proportionally scale icons/targets, without restarting the
+Workspace. Main workflow panels anchor inward at top-left for left/top rails,
+top-right for right rails, and bottom-left for bottom rails. Status panels remain
+near the status/date end. The compositor clamps every popup within the work area.
+
 A Workspace rail may expose only behavior
 scoped to that Workspace; it must not present a second session-lock settings
 path.

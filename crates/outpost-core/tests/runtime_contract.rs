@@ -547,3 +547,40 @@ fn modal_popups_receive_input_above_their_owner_and_disappear_with_it() {
         );
     }
 }
+
+#[test]
+fn rails_reserve_the_selected_edge_and_scene_uses_that_geometry() {
+    use outpost_core::RailEdge;
+    let mut workspace = Workspace::new(WorkspaceId(1), "Work", OUTPUT, 62);
+    for size in [48, 62, 96] {
+        for (edge, expected) in [
+            (RailEdge::Left, Rect::new(size, 0, 1600 - size, 900)),
+            (RailEdge::Right, Rect::new(0, 0, 1600 - size, 900)),
+            (RailEdge::Top, Rect::new(0, size, 1600, 900 - size)),
+            (RailEdge::Bottom, Rect::new(0, 0, 1600, 900 - size)),
+        ] {
+            workspace.set_rail(edge, size);
+            assert_eq!(workspace.work_area(), expected);
+            let scene = workspace.scene_plan();
+            let rail = scene
+                .entries()
+                .iter()
+                .find(|e| e.target == SceneTarget::Rail)
+                .unwrap();
+            assert_eq!(rail.geometry, workspace.rail_geometry());
+            assert!(rail.accepts_pointer);
+            assert_eq!(
+                scene.hit_test(Point::new(
+                    (rail.geometry.x + rail.geometry.width / 2) as f64,
+                    (rail.geometry.y + rail.geometry.height / 2) as f64,
+                )),
+                Some(SceneTarget::Rail)
+            );
+            assert_eq!(RailEdge::parse(edge.label()), Some(edge));
+            workspace.set_rail_width(0);
+            assert_eq!(workspace.work_area(), OUTPUT);
+            workspace.set_rail_width(size);
+            assert_eq!(workspace.work_area(), expected);
+        }
+    }
+}

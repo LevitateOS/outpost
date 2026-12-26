@@ -1,3 +1,15 @@
+# Configurable Workspace rail — ready for review
+
+Gate 6.593, improve/user-experience. Per-Workspace edge (all four sides) and size
+48–96 logical pixels, with proportional icons/targets and current Left/62 default.
+Main panels follow rail: top-left for left/top, top-right for right, bottom-left
+above bottom. Shared domain geometry controls windows, input and rendering.
+21 Core, 242 compositor and 55 Shell tests pass; final 7 rail tests, native GTK
+four-edge/three-size test and strict Clippy pass. Top/right captures inspected.
+Not deployed. Next: owner review and requested installed-VM validation.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+No push, merge or gate closure.
+
 # Capability/share polish — deployed to local VM
 
 Owner requested redeployment. dd49ef9 compositor and Shell installed with matching

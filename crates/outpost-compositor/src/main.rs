@@ -1,3 +1,4 @@
+use outpost_core::RailEdge;
 mod clipboard;
 mod cosmic;
 mod desktop_gpu;
@@ -460,6 +461,8 @@ fn shell_command_capability(words: &[&str]) -> Option<WorkspaceCapability> {
             "appearance"
             | "theme"
             | "accent"
+            | "rail-edge"
+            | "rail-size"
             | "workspace-background"
             | "overview-background"
             | "application-scale"
@@ -705,6 +708,7 @@ struct Preferences {
     accent: outpost_tokens::Accent,
     workspace_backgrounds: Vec<String>,
     workspace_appearances: Vec<Option<AppearanceMode>>,
+    workspace_rails: Vec<(RailEdge, i32)>,
     overview_background: String,
     application_scale_percent: u16,
     reduced_motion: bool,
@@ -744,6 +748,7 @@ impl Default for Preferences {
             accent: outpost_tokens::Accent::Amber,
             workspace_backgrounds: vec!["default".to_owned()],
             workspace_appearances: vec![None],
+            workspace_rails: vec![(RailEdge::Left, outpost_tokens::RAIL_WIDTH)],
             overview_background: "ember-reach".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
@@ -1104,6 +1109,18 @@ impl Preferences {
                 .join(",")
         ));
         for index in 0..self.layouts.len() {
+            let (edge, size) = self
+                .workspace_rails
+                .get(index)
+                .copied()
+                .unwrap_or((RailEdge::Left, outpost_tokens::RAIL_WIDTH));
+            contents.push_str(&format!(
+                "workspace.{}.rail-edge={}\nworkspace.{}.rail-size={}\n",
+                index + 1,
+                edge.label(),
+                index + 1,
+                size
+            ));
             if let Some(mode) = self.workspace_appearances.get(index).copied().flatten() {
                 contents.push_str(&format!(
                     "workspace.{}.appearance={}\n",
@@ -1172,6 +1189,8 @@ impl Preferences {
             .unwrap_or_else(|| "default".to_owned());
         self.workspace_backgrounds.resize(count, fallback);
         self.workspace_appearances.resize(count, None);
+        self.workspace_rails
+            .resize(count, (RailEdge::Left, outpost_tokens::RAIL_WIDTH));
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         while self.workspace_names.len() < count {
@@ -1200,6 +1219,8 @@ impl Preferences {
             .unwrap_or_else(|| "default".to_owned());
         self.workspace_backgrounds.resize(count, fallback);
         self.workspace_appearances.resize(count, None);
+        self.workspace_rails
+            .resize(count, (RailEdge::Left, outpost_tokens::RAIL_WIDTH));
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         self.workspace_names.truncate(count);
@@ -1238,6 +1259,18 @@ impl Preferences {
         };
         self.ensure_workspace_count(index + 1);
         match field {
+            "rail-edge" => {
+                if let Some(edge) = RailEdge::parse(value) {
+                    self.workspace_rails[index].0 = edge;
+                }
+            }
+            "rail-size" => {
+                if let Ok(size) = value.parse::<i32>()
+                    && (48..=96).contains(&size)
+                {
+                    self.workspace_rails[index].1 = size;
+                }
+            }
             "appearance" => self.workspace_appearances[index] = AppearanceMode::parse(value),
             "active" => match value {
                 "enabled" => self.active_workspaces[index] = true,
@@ -4041,7 +4074,10 @@ impl State {
             self.session_lock = None;
             self.lock_client = None;
             self.workspace_models[0].set_modal(None);
-            self.workspace_models[0].set_rail_width(outpost_tokens::RAIL_WIDTH);
+            self.workspace_models[0].set_rail(
+                self.preferences.workspace_rails[0].0,
+                self.preferences.workspace_rails[0].1,
+            );
             self.view_mode = previous_view;
             self.screensaver.unlock(Instant::now());
             self.output_dirty = true;
@@ -5151,7 +5187,7 @@ impl State {
             });
         }
         for index in 0..self.workspace_models.len() {
-            let rail_height = self.output.size.h;
+            let rail_geometry = self.workspace_models[index].rail_geometry();
             let work_area = self.workspace_models[index].work_area();
             for record in self
                 .surfaces
@@ -5159,7 +5195,7 @@ impl State {
                 .filter(|record| record.workspace == index)
             {
                 let size = match record.role {
-                    SurfaceRole::Rail => Some((outpost_tokens::RAIL_WIDTH, rail_height)),
+                    SurfaceRole::Rail => Some((rail_geometry.width, rail_geometry.height)),
                     SurfaceRole::Empty => Some((work_area.width, work_area.height)),
                     _ => None,
                 };
@@ -5537,14 +5573,17 @@ impl State {
             SurfaceRole::Rail => Some((
                 record.workspace,
                 PopupRole::Overlay,
-                CorePoint::new(0.0, 0.0),
+                CorePoint::new(
+                    self.workspace_models[record.workspace].rail_geometry().x as f64,
+                    self.workspace_models[record.workspace].rail_geometry().y as f64,
+                ),
             )),
             SurfaceRole::Empty => Some((
                 record.workspace,
                 PopupRole::Overlay,
                 CorePoint::new(
                     f64::from(self.workspace_models[record.workspace].work_area().x),
-                    0.0,
+                    f64::from(self.workspace_models[record.workspace].work_area().y),
                 ),
             )),
             SurfaceRole::Modal(owner) => {
@@ -5799,16 +5838,7 @@ impl State {
                 model.window_geometry(window)?,
                 Some(window),
             ),
-            SceneTarget::Rail => (
-                SurfaceRole::Rail,
-                CoreRect::new(
-                    model.output().x,
-                    model.output().y,
-                    model.work_area().x - model.output().x,
-                    model.output().height,
-                ),
-                None,
-            ),
+            SceneTarget::Rail => (SurfaceRole::Rail, model.rail_geometry(), None),
             SceneTarget::EmptyState => (SurfaceRole::Empty, model.work_area(), None),
             SceneTarget::Popup { surface, owner } => {
                 let popup = self.popups.iter().find(|popup| popup.id == surface)?;
@@ -5958,7 +5988,8 @@ impl State {
                 let work_area = self.workspace_models[workspace].work_area();
                 (work_area.width, work_area.height)
             } else {
-                (outpost_tokens::RAIL_WIDTH, self.output.size.h)
+                let rail = self.workspace_models[workspace].rail_geometry();
+                (rail.width, rail.height)
             };
             surface.with_pending_state(|state| {
                 state.states.set(xdg_toplevel::State::Activated);
@@ -6092,7 +6123,7 @@ impl State {
             is_workflow_panel(role, parent_is_rail, requested.size.w, requested.size.h);
         let status_popup =
             is_status_popup(role, parent_is_rail, requested.size.w, requested.size.h);
-        let (geometry, configured_local) = if workflow_panel {
+        let (mut geometry, mut configured_local) = if workflow_panel {
             rail_panel_geometry(
                 parent_origin,
                 requested,
@@ -6111,6 +6142,20 @@ impl State {
                 self.workspace_models[workspace].output(),
             )
         };
+        if workflow_panel || status_popup {
+            let work = self.workspace_models[workspace].work_area();
+            geometry = anchor_rail_popup(
+                self.workspace_models[workspace].rail_edge(),
+                status_popup,
+                work,
+                geometry,
+            );
+            configured_local.loc = (
+                geometry.x - parent_origin.x as i32,
+                geometry.y - parent_origin.y as i32,
+            )
+                .into();
+        }
         Some(PopupPlacement {
             workspace,
             role,
@@ -6541,6 +6586,42 @@ impl State {
                     return Ok(());
                 }
                 Err("The requested new-window placement is not available.".to_owned())
+            }
+            ["v1", "rail-edge", value] | ["v1", "rail-size", value] => {
+                let index = requesting_workspace.ok_or("Rail settings require a Workspace.")?;
+                let mut rail = self.preferences.workspace_rails[index];
+                if words[1] == "rail-edge" {
+                    rail.0 = RailEdge::parse(value).ok_or("Unknown rail edge.")?;
+                } else {
+                    rail.1 = value
+                        .parse::<i32>()
+                        .ok()
+                        .filter(|n| (48..=96).contains(n))
+                        .ok_or("Rail size must be 48–96 pixels.")?;
+                }
+                self.preferences.workspace_rails[index] = rail;
+                self.workspace_models[index].set_rail(rail.0, rail.1);
+                self.persist_preferences();
+                let r = self.workspace_models[index].rail_geometry();
+                let work = self.workspace_models[index].work_area();
+                for record in self.surfaces.iter().filter(|r| r.workspace == index) {
+                    let size = match record.role {
+                        SurfaceRole::Rail => Some((r.width, r.height)),
+                        SurfaceRole::Empty => Some((work.width, work.height)),
+                        _ => None,
+                    };
+                    if let Some(size) = size {
+                        record
+                            .toplevel
+                            .with_pending_state(|state| state.size = Some(size.into()));
+                        record.toplevel.send_configure();
+                    }
+                }
+                self.configure_workspace(index);
+                self.damage_workspace(index, true);
+                self.output_dirty = true;
+                self.full_output_damage = true;
+                Ok(())
             }
             ["v1", "appearance", mode] => {
                 let workspace =
@@ -8119,6 +8200,10 @@ impl State {
             title,
             core_rect(self.output.size),
             outpost_tokens::RAIL_WIDTH,
+        );
+        workspace.set_rail(
+            self.preferences.workspace_rails[index].0,
+            self.preferences.workspace_rails[index].1,
         );
         workspace.set_layout_mode(self.preferences.layouts[index]);
         workspace.set_focus_policy(self.preferences.focus[index]);
@@ -11180,6 +11265,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .collect::<Vec<_>>();
     for (index, workspace) in workspace_models.iter_mut().enumerate() {
+        if !greeter_mode {
+            workspace.set_rail(
+                preferences.workspace_rails[index].0,
+                preferences.workspace_rails[index].1,
+            );
+        }
         workspace.set_layout_mode(preferences.layouts[index]);
         workspace.set_focus_policy(preferences.focus[index]);
         workspace.set_new_window_placement(preferences.placements[index]);
@@ -11932,14 +12023,7 @@ where
         &[damage],
     )?;
     draw_render_elements(&mut frame, scale, &[wallpaper], &[damage])?;
-    let rail = Rectangle::<i32, Logical>::new(
-        (workspace.output().x, workspace.output().y).into(),
-        (
-            workspace.work_area().x - workspace.output().x,
-            workspace.output().height,
-        )
-            .into(),
-    );
+    let rail = smithay_rect(workspace.rail_geometry());
     let rail_color = palette.rail.as_srgba_f32();
     let rail = rail.to_physical_precise_round(scale);
     if let Some(rail_damage) = rail.intersection(damage) {
@@ -11983,7 +12067,17 @@ where
 }
 
 fn rail_edge_rect(output: CoreRect, work_area: CoreRect) -> CoreRect {
-    CoreRect::new(work_area.x - 1, output.y, 1, output.height)
+    if work_area.x > output.x {
+        CoreRect::new(work_area.x - 1, output.y, 1, output.height)
+    } else if work_area.y > output.y {
+        CoreRect::new(output.x, work_area.y - 1, output.width, 1)
+    } else if work_area.width < output.width {
+        CoreRect::new(work_area.x + work_area.width, output.y, 1, output.height)
+    } else if work_area.height < output.height {
+        CoreRect::new(output.x, work_area.y + work_area.height, output.width, 1)
+    } else {
+        CoreRect::new(output.x, output.y, 0, 0)
+    }
 }
 
 fn create_workspace_wallpaper(
@@ -15126,6 +15220,32 @@ fn constrain_popup_geometry(
     (rendered, configured_local)
 }
 
+fn anchor_rail_popup(
+    edge: RailEdge,
+    status: bool,
+    work: CoreRect,
+    mut geometry: CoreRect,
+) -> CoreRect {
+    let gap = outpost_tokens::PANEL_RAIL_GAP;
+    match edge {
+        RailEdge::Right => geometry.x = work.x + work.width - gap - geometry.width,
+        RailEdge::Top => {
+            geometry.y = work.y + gap;
+            if status {
+                geometry.x = work.x + work.width - gap - geometry.width;
+            }
+        }
+        RailEdge::Bottom => {
+            geometry.y = work.y + work.height - gap - geometry.height;
+            if status {
+                geometry.x = work.x + work.width - gap - geometry.width;
+            }
+        }
+        RailEdge::Left => {}
+    }
+    geometry.clamp_within(work)
+}
+
 fn rail_panel_geometry(
     parent_origin: CorePoint,
     requested_local: Rectangle<i32, Logical>,
@@ -16511,6 +16631,7 @@ mod tests {
             theme: outpost_tokens::Theme::Aurora,
             accent: outpost_tokens::Accent::Teal,
             workspace_appearances: vec![None; 3],
+            workspace_rails: vec![(RailEdge::Left, 62); 3],
             workspace_backgrounds: vec![
                 "aurora-fold".to_owned(),
                 "ember-reach".to_owned(),
@@ -17408,6 +17529,69 @@ mod tests {
         );
         assert_eq!(restored.overview_background, "moonstone-drift");
         assert_eq!(restored.workspace_backgrounds[0], "solar-veil");
+    }
+
+    #[test]
+    fn rail_panels_anchor_inward_at_each_edge() {
+        let output = CoreRect::new(0, 0, 1280, 800);
+        let mut model = Workspace::new(WorkspaceId(1), "Test", output, 62);
+        for edge in [
+            RailEdge::Left,
+            RailEdge::Right,
+            RailEdge::Top,
+            RailEdge::Bottom,
+        ] {
+            model.set_rail(edge, 62);
+            let work = model.work_area();
+            let origin = model.rail_geometry();
+            let (base, _) = rail_panel_geometry(
+                CorePoint::new(origin.x as f64, origin.y as f64),
+                Rectangle::new((0, 0).into(), (600, 380).into()),
+                work,
+            );
+            let panel = anchor_rail_popup(edge, false, work, base);
+            let gap = outpost_tokens::PANEL_RAIL_GAP;
+            assert_eq!(
+                panel.x,
+                if edge == RailEdge::Right {
+                    work.x + work.width - gap - panel.width
+                } else {
+                    work.x + gap
+                }
+            );
+            assert_eq!(
+                panel.y,
+                if edge == RailEdge::Bottom {
+                    work.y + work.height - gap - panel.height
+                } else {
+                    work.y + gap
+                }
+            );
+            assert_eq!(panel.clamp_within(work), panel);
+        }
+    }
+
+    #[test]
+    fn workspace_rail_preferences_roundtrip_and_reject_invalid_values() {
+        let saved = Preferences::parse(
+            "workspace-count=4\nworkspace.1.rail-edge=left\nworkspace.2.rail-edge=right\nworkspace.3.rail-edge=top\nworkspace.4.rail-edge=bottom\nworkspace.2.rail-size=96\nworkspace.3.rail-size=48\n",
+        );
+        assert_eq!(
+            saved.workspace_rails,
+            vec![
+                (RailEdge::Left, 62),
+                (RailEdge::Right, 96),
+                (RailEdge::Top, 48),
+                (RailEdge::Bottom, 62)
+            ]
+        );
+        assert_eq!(
+            Preferences::parse(&saved.serialize()).workspace_rails,
+            saved.workspace_rails
+        );
+        let invalid =
+            Preferences::parse("workspace.1.rail-edge=diagonal\nworkspace.1.rail-size=999\n");
+        assert_eq!(invalid.workspace_rails, vec![(RailEdge::Left, 62)]);
     }
 
     #[test]

@@ -58,12 +58,41 @@ struct Window {
     minimized: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RailEdge {
+    #[default]
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+impl RailEdge {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "left" => Some(Self::Left),
+            "right" => Some(Self::Right),
+            "top" => Some(Self::Top),
+            "bottom" => Some(Self::Bottom),
+            _ => None,
+        }
+    }
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Workspace {
     id: WorkspaceId,
     name: String,
     output: Rect,
     rail_width: i32,
+    rail_edge: RailEdge,
     layout_mode: LayoutMode,
     focus_policy: FocusPolicy,
     new_window_placement: NewWindowPlacement,
@@ -87,6 +116,7 @@ impl Workspace {
             name: name.into(),
             output,
             rail_width,
+            rail_edge: RailEdge::Left,
             layout_mode: LayoutMode::Floating,
             focus_policy: FocusPolicy::Pointer,
             new_window_placement: NewWindowPlacement::Efficient,
@@ -123,27 +153,53 @@ impl Workspace {
         self.output
     }
 
-    pub const fn work_area(&self) -> Rect {
-        Rect::new(
-            self.output.x + self.rail_width,
-            self.output.y,
-            self.output.width - self.rail_width,
-            self.output.height,
-        )
+    pub const fn rail_edge(&self) -> RailEdge {
+        self.rail_edge
     }
-
-    pub fn set_rail_width(&mut self, rail_width: i32) {
-        assert!(rail_width >= 0 && rail_width < self.output.width);
-        if self.rail_width == rail_width {
+    pub fn rail_geometry(&self) -> Rect {
+        let o = self.output;
+        let n = self.rail_width.min(o.width.min(o.height).saturating_sub(1));
+        match self.rail_edge {
+            RailEdge::Left => Rect::new(o.x, o.y, n, o.height),
+            RailEdge::Right => Rect::new(o.x + o.width - n, o.y, n, o.height),
+            RailEdge::Top => Rect::new(o.x, o.y, o.width, n),
+            RailEdge::Bottom => Rect::new(o.x, o.y + o.height - n, o.width, n),
+        }
+    }
+    pub fn work_area(&self) -> Rect {
+        let o = self.output;
+        let r = self.rail_geometry();
+        match self.rail_edge {
+            RailEdge::Left => Rect::new(o.x + r.width, o.y, o.width - r.width, o.height),
+            RailEdge::Right => Rect::new(o.x, o.y, o.width - r.width, o.height),
+            RailEdge::Top => Rect::new(o.x, o.y + r.height, o.width, o.height - r.height),
+            RailEdge::Bottom => Rect::new(o.x, o.y, o.width, o.height - r.height),
+        }
+    }
+    pub fn set_rail_width(&mut self, width: i32) {
+        self.set_rail(self.rail_edge, width);
+    }
+    pub fn set_rail(&mut self, edge: RailEdge, width: i32) {
+        assert!(width >= 0);
+        if self.rail_width == width && self.rail_edge == edge {
             return;
         }
-        self.rail_width = rail_width;
+        self.rail_width = width;
+        self.rail_edge = edge;
+        let work = self.work_area();
+        for window in self.windows.values_mut() {
+            window.floating = match window.placement {
+                FloatingPlacement::Normal => window.floating.clamp_within(work),
+                placement => floating_placement_geometry(work, placement),
+            };
+            window.restore = window.restore.map(|r| r.clamp_within(work));
+        }
         self.bump();
     }
 
     pub fn resize_output(&mut self, output: Rect) {
         assert!(!output.is_empty(), "Workspace output must be nonempty");
-        assert!(self.rail_width >= 0 && self.rail_width < output.width);
+
         if self.output == output {
             return;
         }

@@ -46,12 +46,7 @@ impl Workspace {
             },
             SceneEntry {
                 target: SceneTarget::Rail,
-                geometry: Rect::new(
-                    self.output().x,
-                    self.output().y,
-                    self.work_area().x - self.output().x,
-                    self.output().height,
-                ),
+                geometry: self.rail_geometry(),
                 accepts_pointer: true,
             },
         ];

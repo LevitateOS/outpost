@@ -15,8 +15,8 @@ mod view;
 pub use geometry::{Point, Rect};
 pub use layout::{LayoutError, TileTree};
 pub use model::{
-    FloatingPlacement, FocusPolicy, LayoutMode, NewWindowPlacement, SurfaceId, WindowId, Workspace,
-    WorkspaceError, WorkspaceId,
+    FloatingPlacement, FocusPolicy, LayoutMode, NewWindowPlacement, RailEdge, SurfaceId, WindowId,
+    Workspace, WorkspaceError, WorkspaceId,
 };
 pub use scene::{SceneEntry, ScenePlan, SceneTarget};
 pub use scheduler::{FrameResult, FrameScheduler};
