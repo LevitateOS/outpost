@@ -1059,6 +1059,7 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
         .outpost-overview-footer {{ padding: 6px; border-radius: 13px; }}
         .outpost-overview-power {{ padding: 20px; }}
         .outpost-overview-footer button {{ font-size: 18px; }}
+        .outpost-dialog-actions button {{ min-width: 72px; min-height: 34px; padding: 4px 16px; }}
         button.outpost-profile-tile {{ background: alpha({text}, 0.035); color: {text}; border: 2px solid alpha({muted}, 0.22); border-radius: 12px; padding: 16px; box-shadow: none; }}
         button.outpost-profile-tile:hover {{ background: alpha({text}, 0.07); }}
         button.outpost-profile-tile:checked {{ background: alpha({accent}, 0.12); border-color: {accent}; }}

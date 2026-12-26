@@ -822,3 +822,10 @@ suite 33 passed / 2 ignored, and six private-namespace OS probe cases pass. The
 separate persistent-storage reproduction remains a documented failure, not a pass.
 Source is ready for this slice's review; not installed in the running desktop.
 Rename/context/close and notifications remain pending. No gate closure or push.
+
+
+Footer follow-up: global button padding:0 made native Cancel/Create labels hug
+their edges. Scoped dialog-action padding restores 16px horizontal label breathing
+room, 12px button spacing and existing 20px window insets. Native wizard test
+passes (12.68s), with explicit footer bounds at 800x560 and 620x430 and GTK minimum
+size assertions for label padding. Updated screenshot inspected. No deployment.

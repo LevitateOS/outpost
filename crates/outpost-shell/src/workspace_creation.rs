@@ -326,7 +326,8 @@ pub fn present_requested(app: &Application) {
     inset.append(&stack);
     let status = workflow_status();
     inset.append(&status);
-    let footer = GtkBox::new(Orientation::Horizontal, 8);
+    let footer = GtkBox::new(Orientation::Horizontal, 12);
+    footer.add_css_class("outpost-dialog-actions");
     let back = Button::with_label("Back");
     back.set_visible(false);
     footer.append(&back);
@@ -573,6 +574,23 @@ mod tests {
             })
             .unwrap()
     }
+    fn assert_footer_insets(w: &gtk::Window) {
+        let cancel = button(w, "Cancel");
+        let create = button(w, "Create Workspace");
+        let left = cancel.compute_bounds(w).unwrap();
+        let right = create.compute_bounds(w).unwrap();
+        assert!(left.x() >= 20.0);
+        assert!(right.x() + right.width() <= w.width() as f32 - 20.0);
+        assert!(right.y() + right.height() <= w.height() as f32 - 20.0);
+        assert!(right.x() - left.x() - left.width() >= 12.0);
+        let label = create.child().unwrap();
+        let (_, button_width, _, _) = create.measure(Orientation::Horizontal, -1);
+        let (_, label_width, _, _) = label.measure(Orientation::Horizontal, -1);
+        assert!(
+            button_width - label_width >= 32,
+            "action text needs horizontal padding"
+        );
+    }
     #[test]
     #[ignore = "requires private tools/test-overview-ui.sh with OUTPOST_UI_TEST_FILTER"]
     fn native_workspace_wizard() {
@@ -631,6 +649,7 @@ mod tests {
         settle();
         let w = window(&app, "New Workspace");
         assert!(w.is_modal());
+        assert_footer_insets(&w);
         capture(&w, "workspace-main");
         w.fullscreen();
         settle();
@@ -704,6 +723,7 @@ mod tests {
         let w = window(&app, "New Workspace");
         w.set_default_size(620, 430);
         settle();
+        assert_footer_insets(&w);
         capture(&w, "workspace-compact");
         key(0xff1b, true);
         key(0xff1b, false);
