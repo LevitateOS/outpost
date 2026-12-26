@@ -2,6 +2,8 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 fail() { printf 'outpost-rpm: %s\n' "$*" >&2; exit 1; }
+mode=${1:---binary}
+case "$mode" in --binary|--srpm) ;; *) fail 'usage: build.sh [--binary|--srpm]' ;; esac
 [ "$(uname -s)" = Linux ] || fail 'make rpm requires Linux; use make qemu-rpm on macOS'
 for cmd in cargo rustc rpmbuild rpm rpm2cpio cpio tar gzip; do
     command -v "$cmd" >/dev/null || fail "missing $cmd (see packaging/README.md)"
@@ -33,10 +35,19 @@ while IFS= read -r manifest; do
 done < tools/rpm/manifests
 mkdir -p .cargo
 cargo vendor --locked --versioned-dirs --manifest-path crates/outpost-compositor/Cargo.toml "$@" vendor > .cargo/config.toml
+# Preserve provenance when mock rebuilds the SRPM without our command-line macros.
+sed "s/^Release:.*/Release:        $release%{?dist}/" packaging/outpost.spec > packaging/outpost.spec.tmp
+mv packaging/outpost.spec.tmp packaging/outpost.spec
 cp packaging/outpost.spec "$work/SPECS/"
 tar -C "$work/stage" -czf "$work/SOURCES/outpost-$version.tar.gz" "outpost-$version"
 cd "$root"
-rpmbuild -ba --define "_topdir $work" --define "outpost_release $release" "$work/SPECS/outpost.spec"
+if [ "$mode" = --srpm ]; then
+    rpmbuild -bs --define "_topdir $work" "$work/SPECS/outpost.spec"
+    find "$work/SRPMS" -type f -name '*.src.rpm' -exec cp -f {} "$root/" \;
+    printf 'outpost-rpm: vendored source RPM copied to %s\n' "$root"
+    exit 0
+fi
+rpmbuild -ba --define "_topdir $work" "$work/SPECS/outpost.spec"
 source_rpm=$(find "$work/SRPMS" -type f -name '*.src.rpm')
 binary_rpm=$(find "$work/RPMS" -type f -name 'outpost-*.rpm')
 test -f "$source_rpm" && test -f "$binary_rpm" || fail 'expected one source and one binary RPM'

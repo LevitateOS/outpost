@@ -4,6 +4,7 @@ Run from a clean committed checkout:
 
 ```
 make rpm       # native Linux build (Rocky Linux 10)
+make srpm      # prepare a vendored source RPM only; no desktop compilation
 make qemu-rpm  # isolated Rocky Linux 10 AArch64 guest, including on Apple Silicon
 make qemu-rpm-test # rebuild, then install in a separate clean Rocky VM
 ```
@@ -23,6 +24,8 @@ make rpm
 ```
 
 Enable Rocky CRB and EPEL as needed for the existing desktop dependencies.
+`libinput-devel` is in CRB; a missing package from `dnf builddep` can mean the
+repository is unavailable, rather than a missing `BuildRequires` declaration.
 Cargo and Rust must be at least 1.92 to support the locked GTK dependencies.
 The RPM guest uses Rocky’s packaged Rust tools. Successful builds inspect source
 contents, payload inventory, architecture and the privileged helper mode before
@@ -31,6 +34,31 @@ Source preparation downloads and vendors
 all locked Cargo dependencies. The SRPM includes those sources and can be rebuilt
 without Cargo network access using `rpmbuild --rebuild outpost-*.src.rpm` after
 installing its build dependencies. Native builds do not run sudo themselves.
+
+## Clean mock rebuild
+
+Prepare the SRPM on Linux with packaged `cargo`, `rust`, `rpm-build`, `git`,
+`tar`, `gzip`, and `cpio` available, then run:
+
+```
+make srpm
+sudo mock -r rocky-10-aarch64 --rebuild /absolute/path/to/outpost-VERSION-RELEASE.src.rpm
+```
+
+Use `rocky-10-x86_64` on an x86_64 builder. The stock Rocky 10 mock configuration
+enables BaseOS, AppStream and CRB. Mock resolves the spec's `BuildRequires`
+inside its clean buildroot; no desktop development packages, Rustup installation,
+or Cargo cache from the host are inputs. Keep build networking disabled (mock's
+default). Cargo uses a fresh local home, the bundled vendor tree, and `--frozen`.
+Network access is needed for source vendoring and mock's repository setup,
+not during compilation. The generated spec retains its commit-based Release
+without additional command-line macro definitions.
+
+Keep mock's `build.log`, `root.log`, `installed_pkgs.log`, binary RPM and SRPM
+as build evidence. Verify the two artifacts with
+`sh tools/rpm/verify.sh /path/to/source.src.rpm /path/to/binary.aarch64.rpm`.
+Runtime dependencies are declared separately in `Requires`; building an RPM
+does not prove installation on a repository set lacking those packages.
 
 `make qemu-rpm` uses the existing verified Rocky image/prepared-base cache and
 an ephemeral headless overlay. It installs RPM build prerequisites only in the

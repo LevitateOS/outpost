@@ -6,6 +6,7 @@ binary_rpm=$2
 [ "$(rpm -qp --qf '%{SOURCEPACKAGE}' "$source_rpm")" = 1 ]
 [ "$(rpm -qp --qf '%{NAME}' "$binary_rpm")" = outpost ]
 [ "$(rpm -qp --qf '%{ARCH}' "$binary_rpm")" = "$(uname -m)" ]
+[ "$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$source_rpm")" = "$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$binary_rpm")" ]
 work=$(mktemp -d)
 trap 'rm -rf "$work"' 0 HUP INT TERM
 rpm -qpl "$binary_rpm" > "$work/files"

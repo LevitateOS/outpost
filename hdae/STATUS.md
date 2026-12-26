@@ -1,3 +1,15 @@
+# Self-contained RPM rebuild and RTX deployment — in progress
+
+Owner requires mock-buildable SRPMs with declared repository dependencies.
+Bounded packaging maintenance on improve/user-experience: declare direct GLib,
+Cairo and SELinux build inputs, isolate Cargo home/offline builds, preserve
+commit Release in generated specs, and add make srpm. RPM staging/scriptlet
+checks pass. Next: clean Rocky 10 AArch64 mock rebuild and artifact verification,
+then owner-requested RTX deployment with login-manager restart notice. No kernel
+or sleep changes. Existing bd45706 development-VM build is still packaging.
+Gate 6.593 remains open; no push/merge/closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Three rail size presets — tested, not deployed
 
 Owner approved Small/Medium/Large after observing fuzzy icons at odd widths.

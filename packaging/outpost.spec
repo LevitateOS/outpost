@@ -12,6 +12,9 @@ BuildRequires:  gcc make cargo >= 1.92 rust >= 1.92
 BuildRequires:  pkgconf-pkg-config gtk4-devel libdrm-devel pam-devel
 BuildRequires:  libinput-devel libseat-devel libxkbcommon-devel pixman-devel
 BuildRequires:  systemd-devel wayland-devel mesa-libgbm-devel
+# Direct resource compiler and linker inputs; do not rely on transitive devel RPMs.
+BuildRequires:  glib2-devel cairo-devel libselinux-devel
+BuildRequires:  coreutils findutils gawk grep tar gzip
 Requires:       systemd shadow-utils pam selinux-policy-devel policycoreutils-python-utils
 Requires:       NetworkManager nftables wireplumber xdg-desktop-portal xdg-desktop-portal-gtk
 Requires:       ptyxis firefox nautilus gnome-software hicolor-icon-theme
@@ -37,6 +40,8 @@ sessions are not interrupted; the selection takes effect on the next boot.
 %setup -q
 
 %build
+export CARGO_HOME="$PWD/.cargo-home"
+export CARGO_NET_OFFLINE=true
 export CARGO_TARGET_DIR="$PWD/target"
 export CARGO_BUILD_JOBS="%{_smp_build_ncpus}"
 while IFS= read -r manifest; do
