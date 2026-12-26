@@ -1,11 +1,13 @@
-# Rapid rail shrink fix — verified, VM update pending
+# Rapid rail shrink fix — deployed
 
-Owner reported clipping on rapid shrink. Reproduced GTK retaining 68px after a
-44px request. Update preferred toplevel size after native layout changes; remove
-size-repair code from tests. New open-Settings shrink regression fails before and
-passes after; all edges/sizes/popup checks and Shell 56/strict Clippy pass. Next:
-install Shell only and restart active rail, preserving the desktop session.
-Gate 6.593 on improve/user-experience remains open. No push/merge/closure.
+201e9d0 Shell installed and active rail restarted; compositor/session retained.
+Source and installed/running artifact hashes match. Rollback:
+/var/tmp/outpost-before-rail-resize.YYmWDD. Native regression reproduced 68px GTK
+allocation after a 44px preference before the fix, and passes afterward with
+Settings open. Four-edge/three-size matrix now passes without test-only preferred
+size updates; Shell 56 and strict Clippy pass. Live 44px capture inspected; actual
+fast-drag acceptance remains with owner. Gate 6.593 on improve/user-experience
+remains open. No push/merge/closure.
 Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 
 # Rail size polish — deployed to local VM

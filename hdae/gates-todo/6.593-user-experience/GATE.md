@@ -999,4 +999,10 @@ after changing widgets/styles. Removed the test-only size repair. A new regressi
 keeps Settings open while jumping 68→44→68→44→56→44 and asserts the current window
 size and contained controls. It failed before the fix (68 versus 44), passes after
 (2.71s); four-edge/three-size layout and popups also pass (23.41s). Shell56 and strict
-Clippy pass. No changes to chosen range or readable icon minima. VM update pending.
+Clippy pass. No changes to chosen range or readable icon minima.
+
+201e9d0 Shell deployed with source/artifact hash verification; active rail restarted
+without restarting compositor or logging out. Rollback:
+/var/tmp/outpost-before-rail-resize.YYmWDD. Running executable matches installed
+hash; live 44px capture inspected. Owner fast-drag acceptance remains pending.
+No push/merge or gate closure.
