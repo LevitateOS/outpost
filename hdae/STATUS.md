@@ -1,3 +1,19 @@
+# GTK4 control consolidation — checkpoint 1 verification
+
+Owner approved the checkpoint plan. Overview footer and Power now use GTK4
+Button and native windows through the existing authenticated shell surface host.
+Custom Cairo footer/Power drawing and widget input state were removed. Shared
+matte styling depresses only on :active. Workspace policy remains compositor-owned.
+Working branch: improve/user-experience. No deployment or installed-binary changes;
+owner login-transition review remains uninterrupted.
+
+Evidence: 241 compositor and 54 Shell tests pass; real pointer/key tests pass on a
+private Weston display. All 13 existing native Settings regression runs and strict all-target
+Clippy checks pass. Evidence is recorded in Gate 6.593. Native full-session routing, zoom and process recovery still
+need installed-VM review; do not treat private Weston tests as that evidence.
+Stop for checkpoint review before groups 2–3 (Workspace controls, notifications).
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # GTK4 control consolidation — audit ready for alignment
 
 Owner requested standard GTK4 primitives throughout desktop controls. Audit and

@@ -466,7 +466,10 @@ fn shell_command_capability(words: &[&str]) -> Option<WorkspaceCapability> {
             | "zoom",
             ..,
         ] => Some(WorkspaceCapability::Theming),
-        ["v1", "session-action", "restart" | "poweroff"] => Some(WorkspaceCapability::PowerActions),
+        ["v1", "session-action", "restart" | "poweroff"]
+        | ["v1", "overview-action", "restart" | "power-off"] => {
+            Some(WorkspaceCapability::PowerActions)
+        }
         [
             "v1",
             "idle-setting",
@@ -1567,7 +1570,10 @@ fn workspace_tint_path(workspace: usize) -> PathBuf {
 }
 
 fn publish_workspace_tint(workspace: usize, tint: outpost_tokens::WorkspaceTint) -> io::Result<()> {
-    let path = workspace_tint_path(workspace);
+    publish_shell_tint(workspace_tint_path(workspace), tint)
+}
+
+fn publish_shell_tint(path: PathBuf, tint: outpost_tokens::WorkspaceTint) -> io::Result<()> {
     let temporary = path.with_extension("tmp");
     fs::write(&temporary, format!("{}\n", tint.label()))?;
     fs::rename(temporary, path)
@@ -1686,7 +1692,7 @@ fn workspace_shell_command(
         .join(",");
     shell_command
         .arg(if workspace == 0 {
-            "--system-settings".to_owned()
+            "--overview".to_owned()
         } else {
             workspace.to_string()
         })
@@ -2584,7 +2590,6 @@ struct DirectOutput {
     overview_wallpaper: cairo::ImageSurface,
     overview_chrome: MemoryRenderBuffer,
     overview_chrome_state: OverviewChromeState,
-    footer_interaction: FooterInteraction,
     overview_captions: Vec<(String, String, u32)>,
     overview_hover_overlay: Option<MemoryRenderBuffer>,
     overview_hover_state: (Vec<bool>, Option<OverviewHoverFrame>),
@@ -2592,8 +2597,6 @@ struct DirectOutput {
     overview_menu_state: Option<OverviewContextMenu>,
     workspace_close_confirmation_buffer: Option<MemoryRenderBuffer>,
     workspace_close_confirmation_state: Option<WorkspaceCloseConfirmation>,
-    overview_power_buffer: Option<MemoryRenderBuffer>,
-    overview_power_state: Option<OverviewInteraction>,
     workspace_creation_buffer: Option<MemoryRenderBuffer>,
     workspace_creation_state: Option<WorkspaceCreationState>,
     zoom_notice: Option<MemoryRenderBuffer>,
@@ -2623,59 +2626,11 @@ enum OverviewMenuAction {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum OverviewFooterAction {
-    NewWorkspace,
-    Settings,
-    Power,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum OverviewPowerAction {
     Lock,
     Logout,
     Restart,
     PowerOff,
-    Close,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum OverviewControl {
-    Power(OverviewPowerAction),
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-struct OverviewInteraction {
-    hovered: Option<OverviewControl>,
-    pressed: Option<OverviewControl>,
-    focused: Option<OverviewControl>,
-}
-impl OverviewInteraction {
-    fn focus_next(&mut self, controls: &[OverviewControl], reverse: bool) {
-        if controls.is_empty() {
-            return;
-        }
-        let current = self
-            .focused
-            .and_then(|a| controls.iter().position(|c| *c == a));
-        let next = match (current, reverse) {
-            (Some(i), true) => (i + controls.len() - 1) % controls.len(),
-            (Some(i), false) => (i + 1) % controls.len(),
-            (None, true) => controls.len() - 1,
-            (None, false) => 0,
-        };
-        self.focused = Some(controls[next]);
-        self.hovered = None;
-        self.pressed = None;
-    }
-
-    fn release(&mut self) -> Option<OverviewControl> {
-        self.pressed
-            .take()
-            .filter(|action| Some(*action) == self.hovered)
-    }
-    fn active(self, action: OverviewControl) -> bool {
-        self.pressed == Some(action) && self.hovered == Some(action)
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2701,28 +2656,12 @@ enum WorkspaceCreationAction {
     Create,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-struct FooterInteraction {
-    pressed: Option<OverviewFooterAction>,
-}
-impl FooterInteraction {
-    fn depressed(self, hovered: Option<OverviewFooterAction>) -> Option<OverviewFooterAction> {
-        self.pressed.filter(|action| Some(*action) == hovered)
-    }
-    fn release(&mut self, hovered: Option<OverviewFooterAction>) -> Option<OverviewFooterAction> {
-        self.pressed
-            .take()
-            .filter(|action| Some(*action) == hovered)
-    }
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct OverviewChromeState {
     tint: outpost_tokens::WorkspaceTint,
     captions: Vec<(String, String, u32)>,
     active: Vec<bool>,
     hovered: Option<usize>,
-    pressed_action: Option<OverviewFooterAction>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3466,8 +3405,6 @@ impl DirectOutput {
         self.overview_menu_state = None;
         self.workspace_close_confirmation_buffer = None;
         self.workspace_close_confirmation_state = None;
-        self.overview_power_buffer = None;
-        self.overview_power_state = None;
         self.workspace_creation_buffer = None;
         self.workspace_creation_state = None;
         self.notification_toasts = None;
@@ -3542,9 +3479,8 @@ impl DirectOutput {
         overview_hover: Option<OverviewHoverFrame>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
-        overview_power_open: Option<OverviewInteraction>,
         workspace_creation: Option<WorkspaceCreationState>,
-        native_settings: &[(WlSurface, CoreRect)],
+        native_shell: &[(WlSurface, CoreRect)],
         screensaver: Option<&MemoryRenderBuffer>,
         session_fade_alpha: f32,
         sleep_fade_alpha: f32,
@@ -3572,9 +3508,8 @@ impl DirectOutput {
                     overview_hover,
                     overview_context_menu,
                     workspace_close_confirmation,
-                    overview_power_open,
                     workspace_creation,
-                    native_settings,
+                    native_shell,
                     screensaver,
                     session_fade_alpha,
                     sleep_fade_alpha,
@@ -3616,9 +3551,8 @@ impl DirectOutput {
                     overview_hover,
                     overview_context_menu,
                     workspace_close_confirmation,
-                    overview_power_open,
                     workspace_creation,
-                    native_settings,
+                    native_shell,
                     screensaver,
                     session_fade_alpha,
                     sleep_fade_alpha,
@@ -3664,9 +3598,8 @@ impl DirectOutput {
         overview_hover: Option<OverviewHoverFrame>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
-        overview_power_open: Option<OverviewInteraction>,
         workspace_creation: Option<WorkspaceCreationState>,
-        native_settings: &[(WlSurface, CoreRect)],
+        native_shell: &[(WlSurface, CoreRect)],
         screensaver: Option<&MemoryRenderBuffer>,
         session_fade_alpha: f32,
         sleep_fade_alpha: f32,
@@ -3681,17 +3614,6 @@ impl DirectOutput {
             captions: self.overview_captions.clone(),
             active: workspace_active.to_vec(),
             hovered: overview_hover.as_ref().map(|frame| frame.summary.workspace),
-            pressed_action: (view_mode == ViewMode::Overview
-                && overview_context_menu.is_none()
-                && workspace_close_confirmation.is_none()
-                && overview_power_open.is_none()
-                && workspace_creation.is_none()
-                && native_settings.is_empty())
-            .then(|| {
-                self.footer_interaction
-                    .depressed(overview_footer_action_at(self.size, pointer_location))
-            })
-            .flatten(),
         };
         let chrome_changed = self.overview_chrome_state != chrome_state;
         for pending in &mut self.pending_damage {
@@ -3805,34 +3727,6 @@ impl DirectOutput {
         }
         let confirmation = self
             .workspace_close_confirmation_buffer
-            .as_ref()
-            .map(|buffer| {
-                MemoryRenderBufferRenderElement::from_buffer(
-                    renderer,
-                    (0.0, 0.0),
-                    buffer,
-                    None,
-                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
-                    Some(self.size.to_logical(1)),
-                    Kind::Unspecified,
-                )
-            })
-            .transpose()?;
-        if self.overview_power_state != overview_power_open {
-            self.overview_power_buffer = overview_power_open
-                .map(|interaction| {
-                    create_overview_power_panel(
-                        self.physical_size,
-                        self.size,
-                        self.scale,
-                        interaction,
-                    )
-                })
-                .transpose()?;
-            self.overview_power_state = overview_power_open;
-        }
-        let overview_power = self
-            .overview_power_buffer
             .as_ref()
             .map(|buffer| {
                 MemoryRenderBufferRenderElement::from_buffer(
@@ -4002,7 +3896,7 @@ impl DirectOutput {
                     )
                 })
                 .unwrap_or_default();
-            let native_elements: Vec<WaylandSurfaceRenderElement<R>> = native_settings
+            let native_elements: Vec<WaylandSurfaceRenderElement<R>> = native_shell
                 .iter()
                 .flat_map(|(surface, geometry)| {
                     let origin = surface_tree_origin(*geometry, xdg_window_geometry(surface));
@@ -4034,9 +3928,6 @@ impl DirectOutput {
                 }
                 if let Some(confirmation) = confirmation {
                     draw_render_elements(&mut frame, self.scale, &[confirmation], &damage)?;
-                }
-                if let Some(power) = overview_power {
-                    draw_render_elements(&mut frame, self.scale, &[power], &damage)?;
                 }
                 if let Some(creation) = workspace_creation {
                     draw_render_elements(&mut frame, self.scale, &[creation], &damage)?;
@@ -4087,8 +3978,8 @@ impl Drop for DirectOutput {
 
 mod idle;
 mod idle_integration;
-mod native_settings;
-use native_settings::NativeSettings;
+mod native_shell;
+use native_shell::NativeShell;
 
 struct State {
     idle_runtime: idle::Runtime,
@@ -4096,7 +3987,7 @@ struct State {
     held_hardware_keys: hardware_keys::HeldKeys,
     hardware_notice_id: Option<u64>,
     shortcut_recording_until: Option<Instant>,
-    native_settings: NativeSettings,
+    native_shell: NativeShell,
     greeter_mode: bool,
     session_lock: Option<SessionLock>,
     screensaver: screensaver::Controller,
@@ -4175,9 +4066,6 @@ struct State {
     workspace_resource_samples: Vec<Option<WorkspaceResourceSample>>,
     overview_context_menu: Option<OverviewContextMenu>,
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
-    overview_power_open: bool,
-    overview_interaction: OverviewInteraction,
-    overview_footer_hovered: Option<OverviewFooterAction>,
     workspace_creation: Option<WorkspaceCreationState>,
     workspace_title_edit: Option<WorkspaceTitleEdit>,
     interactive_action: Option<InteractiveAction>,
@@ -4423,7 +4311,7 @@ impl State {
 
     fn shell_workspace_for_pid(&mut self, pid: u32) -> Option<usize> {
         if self
-            .native_settings
+            .native_shell
             .child
             .as_mut()
             .is_some_and(|child| child.id() == pid && matches!(child.try_wait(), Ok(None)))
@@ -5398,6 +5286,11 @@ impl State {
         self.output
             .set_overview_background(background)
             .map_err(|error| format!("Overview background could not be applied: {error}"))?;
+        publish_shell_tint(
+            outpost_tokens::runtime_path("outpost-workspace-0.tint"),
+            workspace_tint(background),
+        )
+        .map_err(|error| format!("Overview controls could not update their palette: {error}"))?;
         self.preferences.overview_background = background.to_owned();
         self.persist_preferences();
         self.full_output_damage = true;
@@ -5427,7 +5320,7 @@ impl State {
             Some(OutputScale::Fractional(self.output.scale)),
             Some((0, 0).into()),
         );
-        self.reconfigure_native_settings();
+        self.reconfigure_native_shell();
         let output = core_rect(self.output.size);
         for workspace in &mut self.workspace_models {
             workspace.resize_output(output);
@@ -6153,7 +6046,7 @@ impl State {
     }
 
     fn classify_toplevel(&mut self, surface: &ToplevelSurface) {
-        if self.classify_native_settings(surface) {
+        if self.classify_native_shell(surface) {
             return;
         }
         let Some(record_index) = self
@@ -6581,7 +6474,7 @@ impl State {
         }
         match words.as_slice() {
             ["v1", "shortcut-record", mode @ ("begin" | "end")] => {
-                if requesting_workspace.is_some() || !self.native_settings_visible() {
+                if requesting_workspace.is_some() || !self.global_settings_visible() {
                     return Err("Open Global Settings to record a shortcut.".into());
                 }
                 self.shortcut_recording_until =
@@ -6590,7 +6483,7 @@ impl State {
                 Ok(())
             }
             ["v1", "shortcut", action, value] => {
-                if requesting_workspace.is_some() || !self.native_settings_visible() {
+                if requesting_workspace.is_some() || !self.global_settings_visible() {
                     return Err("Shortcuts belong to Global Settings.".into());
                 }
                 let action = ShortcutAction::parse(action).ok_or("Unknown shortcut action")?;
@@ -6607,6 +6500,36 @@ impl State {
                 self.preferences = updated;
                 self.shortcut_recording_until = None;
                 Ok(())
+            }
+            ["v1", "overview-action", action] => {
+                if requesting_workspace.is_some() || !self.native_shell_visible() {
+                    return Err("Overview controls are not available.".into());
+                }
+                match *action {
+                    "new-workspace" => {
+                        let target = self
+                            .workspace_active
+                            .iter()
+                            .position(|active| !active)
+                            .unwrap_or(self.workspace_models.len());
+                        self.workspace_creation = Some(WorkspaceCreationState::for_workspace(
+                            &self.machine_policy,
+                            target,
+                        ));
+                        self.set_overview_hovered(None);
+                        if let Some(keyboard) = self.seat.get_keyboard() {
+                            keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
+                        }
+                        self.output_dirty = true;
+                        self.full_output_damage = true;
+                        Ok(())
+                    }
+                    "lock" => self.apply_overview_power_action(OverviewPowerAction::Lock),
+                    "logout" => self.apply_overview_power_action(OverviewPowerAction::Logout),
+                    "restart" => self.apply_overview_power_action(OverviewPowerAction::Restart),
+                    "power-off" => self.apply_overview_power_action(OverviewPowerAction::PowerOff),
+                    _ => Err("Unknown Overview action.".into()),
+                }
             }
             ["v1", "system-settings"] => self.open_native_settings(),
             ["v1", "system-settings", page] => self.open_native_settings_page(page),
@@ -6910,7 +6833,7 @@ impl State {
                 Ok(())
             }
             ["v1", "idle-setting", key, value] => {
-                if requesting_workspace.is_some() || !self.native_settings_visible() {
+                if requesting_workspace.is_some() || !self.global_settings_visible() {
                     return Err("Idle controls belong to Global Settings.".into());
                 }
                 let mut settings = self.preferences.idle.clone();
@@ -7759,8 +7682,8 @@ impl State {
             .transpose()?;
         if !output_damage.is_empty() || self.output.has_pending_damage() {
             let output_render_started = Instant::now();
-            let native_surfaces = if self.native_settings_visible() {
-                self.native_settings.surfaces()
+            let native_surfaces = if self.native_shell_visible() {
+                self.native_shell.surfaces()
             } else {
                 Vec::new()
             };
@@ -7792,8 +7715,6 @@ impl State {
                 overview_hover,
                 self.overview_context_menu,
                 self.workspace_close_confirmation,
-                self.overview_power_open
-                    .then_some(self.overview_interaction),
                 self.workspace_creation.clone(),
                 &native_surfaces,
                 screensaver_buffer.as_ref(),
@@ -7925,8 +7846,8 @@ impl State {
                 self.metrics.frame_callbacks += send_frames(&popup.surface, elapsed) as u64;
             }
         }
-        if self.native_settings_visible() {
-            for (surface, _) in self.native_settings.surfaces() {
+        if self.native_shell_visible() {
+            for (surface, _) in self.native_shell.surfaces() {
                 self.metrics.frame_callbacks += send_frames(&surface, elapsed) as u64;
             }
         }
@@ -7997,7 +7918,7 @@ impl State {
 
     fn mark_surface_dirty(&mut self, surface: &WlSurface) {
         let root = Self::root_surface(surface);
-        if self.native_settings.owns(&root) {
+        if self.native_shell.owns(&root) {
             self.output_dirty = true;
             self.full_output_damage = true;
             return;
@@ -8152,10 +8073,26 @@ impl State {
             });
             self.overview_context_menu = None;
             self.workspace_close_confirmation = None;
-            self.overview_power_open = false;
             self.workspace_creation = None;
             self.workspace_title_edit = None;
             self.view_mode = view_mode;
+            if let ViewMode::Workspace(workspace) = view_mode {
+                let focus = self.workspace_models[workspace]
+                    .focused()
+                    .and_then(|window| {
+                        self.surfaces
+                            .iter()
+                            .find(|record| {
+                                record.workspace == workspace
+                                    && record.role == SurfaceRole::Client(window)
+                            })
+                            .map(|record| record.surface.clone())
+                    });
+                if let Some(keyboard) = self.seat.get_keyboard() {
+                    keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+                }
+            }
+
             // Overview hover overlays use final card geometry. Activating one
             // while the card is still zooming can composite a stationary edge
             // over moving Workspace content, so resolve hover on completion.
@@ -8173,142 +8110,7 @@ impl State {
         }
     }
 
-    fn overview_modal_open(&self) -> bool {
-        self.view_mode == ViewMode::Overview && self.overview_power_open
-    }
-
-    fn overview_control_at_pointer(&self) -> Option<OverviewControl> {
-        if self.overview_power_open {
-            overview_power_action(self.output.size, self.pointer_location, 0x110)
-                .map(OverviewControl::Power)
-        } else {
-            None
-        }
-    }
-
-    fn activate_overview_control(&mut self, control: OverviewControl) {
-        let result = match control {
-            OverviewControl::Power(action) => self.apply_overview_power_action(action),
-        };
-        self.overview_interaction.pressed = None;
-        if let Err(error) = result {
-            let _ = self.add_notification("Action unavailable", error, Instant::now());
-        }
-        self.output_dirty = true;
-        self.full_output_damage = true;
-    }
-
-    fn overview_keyboard(&mut self, key: u32, pressed: bool, reverse: bool) {
-        if key == keysyms::KEY_Escape && pressed {
-            self.overview_power_open = false;
-            self.overview_interaction = OverviewInteraction::default();
-        } else if (key == keysyms::KEY_Tab || key == keysyms::KEY_ISO_Left_Tab) && pressed {
-            let controls: Vec<OverviewControl> = if self.overview_power_open {
-                [
-                    OverviewPowerAction::Lock,
-                    OverviewPowerAction::Logout,
-                    OverviewPowerAction::Restart,
-                    OverviewPowerAction::PowerOff,
-                    OverviewPowerAction::Close,
-                ]
-                .into_iter()
-                .map(OverviewControl::Power)
-                .collect()
-            } else {
-                Vec::new()
-            };
-            self.overview_interaction
-                .focus_next(&controls, reverse || key == keysyms::KEY_ISO_Left_Tab);
-        } else if [
-            keysyms::KEY_Return,
-            keysyms::KEY_KP_Enter,
-            keysyms::KEY_space,
-        ]
-        .contains(&key)
-        {
-            if pressed {
-                self.overview_interaction.hovered = self.overview_interaction.focused;
-                self.overview_interaction.pressed = self.overview_interaction.focused;
-            } else if let Some(action) = self.overview_interaction.release() {
-                self.activate_overview_control(action);
-            }
-        }
-        self.output_dirty = true;
-        self.full_output_damage = true;
-    }
-
-    fn footer_controls_available(&self) -> bool {
-        self.view_mode == ViewMode::Overview
-            && self.view_transition.is_none()
-            && !self.native_settings_visible()
-            && !self.overview_power_open
-            && self.workspace_creation.is_none()
-            && self.workspace_close_confirmation.is_none()
-            && self.overview_context_menu.is_none()
-            && self.workspace_title_edit.is_none()
-    }
-
-    fn activate_footer_action(&mut self, action: OverviewFooterAction) {
-        match action {
-            OverviewFooterAction::NewWorkspace => {
-                self.overview_click_intercepted = false;
-                let target_index = self
-                    .workspace_active
-                    .iter()
-                    .position(|active| !active)
-                    .unwrap_or(self.workspace_models.len());
-                self.workspace_creation = Some(WorkspaceCreationState::for_workspace(
-                    &self.machine_policy,
-                    target_index,
-                ));
-                self.overview_context_menu = None;
-                self.workspace_close_confirmation = None;
-                self.set_overview_hovered(None);
-                self.output_dirty = true;
-                self.full_output_damage = true;
-            }
-            OverviewFooterAction::Settings => {
-                self.overview_click_intercepted = false;
-                if let Err(error) = self.open_native_settings() {
-                    let _ = self.add_notification("Settings unavailable", error, Instant::now());
-                }
-                self.overview_interaction = OverviewInteraction::default();
-                self.overview_context_menu = None;
-                self.workspace_close_confirmation = None;
-                self.workspace_creation = None;
-                self.set_overview_hovered(None);
-                self.output_dirty = true;
-                self.full_output_damage = true;
-            }
-            OverviewFooterAction::Power => {
-                self.overview_click_intercepted = false;
-                self.overview_power_open = true;
-                self.overview_interaction = OverviewInteraction::default();
-                self.overview_context_menu = None;
-                self.workspace_close_confirmation = None;
-                self.workspace_creation = None;
-                self.set_overview_hovered(None);
-                self.output_dirty = true;
-                self.full_output_damage = true;
-            }
-        }
-    }
-
     fn update_overview_hover(&mut self) {
-        let footer_hovered = (self.view_mode == ViewMode::Overview
-            && !self.native_settings_visible()
-            && !self.overview_power_open
-            && self.workspace_creation.is_none()
-            && self.workspace_close_confirmation.is_none()
-            && self.overview_context_menu.is_none()
-            && self.workspace_title_edit.is_none())
-        .then(|| overview_footer_action_at(self.output.size, self.pointer_location))
-        .flatten();
-        if self.overview_footer_hovered != footer_hovered {
-            self.overview_footer_hovered = footer_hovered;
-            self.output_dirty = true;
-            self.full_output_damage = true;
-        }
         if let Some(edit) = self.workspace_title_edit.as_mut() {
             if edit.dragging
                 && let Some((viewport, _)) =
@@ -8328,23 +8130,12 @@ impl State {
             }
             return;
         }
-        if self.native_settings_visible() {
+        if self.native_modal_visible() {
             self.set_overview_hovered(None);
             return;
         }
-        if self.overview_modal_open() {
-            let hovered = self.overview_control_at_pointer();
-            if self.overview_interaction.hovered != hovered {
-                self.overview_interaction.hovered = hovered;
-                self.overview_interaction.focused = None;
-                self.output_dirty = true;
-                self.full_output_damage = true;
-            }
-        }
-
         let hovered = (self.view_mode == ViewMode::Overview
             && self.workspace_close_confirmation.is_none()
-            && !self.overview_power_open
             && self.workspace_creation.is_none()
             && self.overview_context_menu.is_none())
         .then(|| {
@@ -8761,11 +8552,9 @@ impl State {
     }
 
     fn apply_overview_power_action(&mut self, action: OverviewPowerAction) -> Result<(), String> {
-        self.overview_power_open = false;
         self.output_dirty = true;
         self.full_output_damage = true;
         match action {
-            OverviewPowerAction::Close => Ok(()),
             OverviewPowerAction::Lock => self.lock_session(),
             OverviewPowerAction::Logout => start_session_action(SessionAction::Logout)
                 .map_err(|error| format!("Log out could not be started: {error}")),
@@ -9413,7 +9202,7 @@ impl State {
                         serial,
                         time,
                         move |state, modifiers, key| {
-                            if state.native_settings_visible()
+                            if state.global_settings_visible()
                                 && state
                                     .shortcut_recording_until
                                     .is_some_and(|until| Instant::now() < until)
@@ -9446,16 +9235,8 @@ impl State {
                             if state.session_lock.is_some() {
                                 return smithay::input::keyboard::FilterResult::Forward;
                             }
-                            if state.native_settings_visible() {
+                            if state.native_modal_visible() {
                                 return smithay::input::keyboard::FilterResult::Forward;
-                            }
-                            if state.overview_modal_open() {
-                                state.overview_keyboard(
-                                    key.modified_sym().raw(),
-                                    key_state == smithay::backend::input::KeyState::Pressed,
-                                    modifiers.shift,
-                                );
-                                return smithay::input::keyboard::FilterResult::Intercept(());
                             }
                             let keysym = key
                                 .raw_latin_sym_or_raw_current_sym()
@@ -9605,7 +9386,7 @@ impl State {
                 if self.view_transition.is_some() {
                     return;
                 }
-                if (self.view_mode == ViewMode::Overview && !self.native_settings_visible())
+                if (self.view_mode == ViewMode::Overview && self.native_pointer_target().is_none())
                     || self.overview_context_menu.is_some()
                 {
                     return;
@@ -9663,25 +9444,6 @@ impl State {
                 }
             }
             InputEvent::PointerButton { event } => {
-                // Complete our own grab before forwarding any release to GTK or
-                // another Overview control. Dragging out cancels activation.
-                if event.button_code() == 0x110
-                    && event.state() == ButtonState::Released
-                    && self.output.footer_interaction.pressed.is_some()
-                {
-                    let hovered = self
-                        .footer_controls_available()
-                        .then(|| overview_footer_action_at(self.output.size, self.pointer_location))
-                        .flatten();
-                    let action = self.output.footer_interaction.release(hovered);
-                    self.output_dirty = true;
-                    self.full_output_damage = true;
-                    if let Some(action) = action {
-                        self.activate_footer_action(action);
-                    }
-                    return;
-                }
-
                 if transition_blocks_pointer_button(
                     self.view_transition.is_some(),
                     self.view_mode,
@@ -9700,7 +9462,20 @@ impl State {
                     }
                     return;
                 }
-                if self.native_settings_visible() {
+                if self.native_modal_visible()
+                    || self.native_pointer_target().is_some()
+                    || !self.native_shell.pointer_buttons.is_empty()
+                {
+                    if event.state() == ButtonState::Pressed {
+                        self.native_shell
+                            .pointer_buttons
+                            .insert(event.button_code());
+                        self.focus_native_shell();
+                    } else {
+                        self.native_shell
+                            .pointer_buttons
+                            .remove(&event.button_code());
+                    }
                     if self.overview_click_intercepted {
                         if event.state() == ButtonState::Released {
                             self.overview_click_intercepted = false;
@@ -9719,28 +9494,6 @@ impl State {
                             },
                         );
                         pointer.frame(self);
-                    }
-                    return;
-                }
-                if self.overview_modal_open() {
-                    if event.button_code() == 0x110 {
-                        self.overview_interaction.hovered = self.overview_control_at_pointer();
-                        match event.state() {
-                            ButtonState::Pressed => {
-                                self.overview_interaction.pressed =
-                                    self.overview_interaction.hovered;
-                                self.overview_interaction.focused =
-                                    self.overview_interaction.hovered;
-                            }
-                            ButtonState::Released => {
-                                if let Some(action) = self.overview_interaction.release() {
-                                    self.activate_overview_control(action);
-                                }
-                                self.overview_click_intercepted = false;
-                            }
-                        }
-                        self.output_dirty = true;
-                        self.full_output_damage = true;
                     }
                     return;
                 }
@@ -9831,18 +9584,6 @@ impl State {
                                 }
                                 tracing::warn!(?error, "could not create Workspace");
                             }
-                            return;
-                        }
-                        if self.footer_controls_available()
-                            && let Some(action) = overview_footer_action(
-                                self.output.size,
-                                self.pointer_location,
-                                event.button_code(),
-                            )
-                        {
-                            self.output.footer_interaction.pressed = Some(action);
-                            self.output_dirty = true;
-                            self.full_output_damage = true;
                             return;
                         }
                         let target = self.view_target().map(|target| target.0);
@@ -10097,7 +9838,7 @@ impl State {
     }
 
     fn send_pointer_motion(&mut self, time: u32) {
-        if self.native_settings_visible() {
+        if self.native_shell_visible() {
             let under = self.native_pointer_target();
             if let Some(pointer) = self.seat.get_pointer() {
                 pointer.motion(
@@ -10907,46 +10648,6 @@ fn overview_close_hit(
         })
 }
 
-fn overview_footer_action(
-    size: Size<i32, Physical>,
-    point: Point<f64, Logical>,
-    button: u32,
-) -> Option<OverviewFooterAction> {
-    if button != 0x110 {
-        return None;
-    }
-    overview_footer_action_at(size, point)
-}
-
-fn overview_footer_action_at(
-    size: Size<i32, Physical>,
-    point: Point<f64, Logical>,
-) -> Option<OverviewFooterAction> {
-    let point = CorePoint::new(point.x, point.y);
-    overview_footer_actions(size)
-        .into_iter()
-        .find_map(|(action, rect)| rect.contains(point).then_some(action))
-}
-
-fn overview_footer_actions(size: Size<i32, Physical>) -> [(OverviewFooterAction, CoreRect); 3] {
-    let left = size.w / 2 - 249;
-    let top = size.h - 76;
-    [
-        (
-            OverviewFooterAction::NewWorkspace,
-            CoreRect::new(left, top, 210, 48),
-        ),
-        (
-            OverviewFooterAction::Settings,
-            CoreRect::new(left + 222, top, 150, 48),
-        ),
-        (
-            OverviewFooterAction::Power,
-            CoreRect::new(left + 384, top, 114, 48),
-        ),
-    ]
-}
-
 fn workspace_view_source(view: &WorkspaceView, scale: f64) -> Rectangle<f64, Logical> {
     let source = smithay_rect(view.view.source).to_f64();
     Rectangle::new(
@@ -11120,37 +10821,6 @@ fn overview_menu_action(
 
 fn workspace_close_confirmation_frame(size: Size<i32, Physical>) -> CoreRect {
     CoreRect::new((size.w - 480) / 2, (size.h - 220) / 2, 480, 220)
-}
-
-fn overview_power_frame(size: Size<i32, Physical>) -> CoreRect {
-    CoreRect::new((size.w - 420) / 2, (size.h - 360) / 2, 420, 360)
-}
-
-fn overview_power_action(
-    size: Size<i32, Physical>,
-    point: Point<f64, Logical>,
-    button: u32,
-) -> Option<OverviewPowerAction> {
-    if button != 0x110 {
-        return None;
-    }
-    let frame = overview_power_frame(size);
-    let point = CorePoint::new(point.x, point.y);
-    let actions = [
-        OverviewPowerAction::Lock,
-        OverviewPowerAction::Logout,
-        OverviewPowerAction::Restart,
-        OverviewPowerAction::PowerOff,
-    ];
-    for (index, action) in actions.into_iter().enumerate() {
-        let row = CoreRect::new(frame.x + 28, frame.y + 82 + index as i32 * 52, 364, 42);
-        if row.contains(point) {
-            return Some(action);
-        }
-    }
-    CoreRect::new(frame.x + 124, frame.y + 302, 172, 38)
-        .contains(point)
-        .then_some(OverviewPowerAction::Close)
 }
 
 fn workspace_close_confirmation_action(
@@ -11780,8 +11450,8 @@ impl XdgShellHandler for State {
     }
 
     fn popup_destroyed(&mut self, surface: PopupSurface) {
-        if self.native_settings.owns(surface.wl_surface()) {
-            self.native_settings
+        if self.native_shell.owns(surface.wl_surface()) {
+            self.native_shell
                 .popups
                 .retain(|(popup, _)| popup.wl_surface() != surface.wl_surface());
             self.output_dirty = true;
@@ -11792,16 +11462,16 @@ impl XdgShellHandler for State {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
-        if self.native_settings.owns(surface.wl_surface()) {
-            self.native_settings
+        if self.native_shell.owns(surface.wl_surface()) {
+            self.native_shell
                 .windows
                 .retain(|(window, _)| window.wl_surface() != surface.wl_surface());
             let focus = self
-                .native_settings
+                .native_shell
                 .windows
                 .last()
                 .map(|(window, _)| window.wl_surface().clone());
-            if self.native_settings_visible()
+            if self.native_shell_visible()
                 && let Some(keyboard) = self.seat.get_keyboard()
             {
                 keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
@@ -12100,7 +11770,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handle()
         .insert_source(session_notifier, move |event, _, state| match event {
             SessionEvent::PauseSession => {
-                state.output.footer_interaction = FooterInteraction::default();
+                state.native_shell.pointer_buttons.clear();
                 state.idle_runtime.held.clear();
                 state.held_hardware_keys = hardware_keys::HeldKeys::default();
                 state.shortcut_recording_until = None;
@@ -12211,7 +11881,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Ok((mut stream, _)) => {
                         let peer = peer_process_id(&stream).ok();
                         let system_settings = peer.is_some_and(|pid| {
-                            state.native_settings.child.as_mut().is_some_and(|child| {
+                            state.native_shell.child.as_mut().is_some_and(|child| {
                                 child.id() == pid && matches!(child.try_wait(), Ok(None))
                             })
                         });
@@ -12342,7 +12012,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         held_hardware_keys: hardware_keys::HeldKeys::default(),
         hardware_notice_id: None,
         shortcut_recording_until: None,
-        native_settings: NativeSettings::default(),
+        native_shell: NativeShell::default(),
         greeter_mode,
         session_lock: None,
         screensaver: screensaver::Controller::new(Instant::now()),
@@ -12433,9 +12103,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         workspace_resource_samples: vec![None; workspace_count],
         overview_context_menu: None,
         workspace_close_confirmation: None,
-        overview_power_open: false,
-        overview_interaction: OverviewInteraction::default(),
-        overview_footer_hovered: None,
         workspace_creation: None,
         workspace_title_edit: None,
         interactive_action: None,
@@ -12519,7 +12186,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.advance_idle(Instant::now());
         state.advance_screensaver(Instant::now());
         state.advance_session_lock();
-        state.advance_native_settings();
+        state.advance_native_shell();
         state.recover_workspace_shells(Instant::now());
         state.reload_machine_policy_if_needed(Instant::now());
         state.advance_hardware_keys();
@@ -13419,7 +13086,6 @@ fn create_direct_output(
         captions: Vec::new(),
         active: vec![true, true],
         hovered: None,
-        pressed_action: None,
     };
     let overview_wallpaper = create_overview_wallpaper(output_size, overview_background)?;
     let overview_chrome = create_overview_chrome(
@@ -13454,7 +13120,6 @@ fn create_direct_output(
             overview_wallpaper,
             overview_chrome,
             overview_chrome_state,
-            footer_interaction: FooterInteraction::default(),
             overview_captions: Vec::new(),
             overview_hover_overlay: None,
             overview_hover_state: (vec![true, true], None),
@@ -13462,8 +13127,6 @@ fn create_direct_output(
             overview_menu_state: None,
             workspace_close_confirmation_buffer: None,
             workspace_close_confirmation_state: None,
-            overview_power_buffer: None,
-            overview_power_state: None,
             workspace_creation_buffer: None,
             workspace_creation_state: None,
             zoom_notice: None,
@@ -13545,8 +13208,6 @@ fn create_overview_chrome(
                 draw_overview_caption(&context, *view, title, profile, *count)?;
             }
         }
-
-        draw_overview_actions(&context, size, state.pressed_action, state.tint)?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -15741,121 +15402,6 @@ fn format_memory_kib(memory_kib: u64) -> String {
     }
 }
 
-fn draw_overview_feedback(
-    c: &cairo::Context,
-    rect: CoreRect,
-    action: OverviewControl,
-    state: OverviewInteraction,
-) -> Result<(), cairo::Error> {
-    if state.hovered == Some(action) || state.active(action) {
-        rounded_rectangle(c, rect, 7.0);
-        if state.active(action) {
-            c.set_source_rgba(0.0, 0.0, 0.0, 0.30);
-        } else {
-            c.set_source_rgba(1.0, 0.78, 0.45, 0.13);
-        }
-        c.fill()?;
-    }
-    if state.focused == Some(action) || state.active(action) {
-        rounded_rectangle(c, rect, 7.0);
-        c.set_source_rgba(1.0, 0.70, 0.28, 0.9);
-        c.set_line_width(1.5);
-        c.stroke()?;
-    }
-    Ok(())
-}
-
-fn create_overview_power_panel(
-    physical_size: Size<i32, Physical>,
-    size: Size<i32, Physical>,
-    scale: f64,
-    interaction: OverviewInteraction,
-) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
-    let mut surface =
-        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
-    {
-        let context = cairo::Context::new(&surface)?;
-        context.scale(scale, scale);
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.58);
-        context.paint()?;
-
-        let frame = overview_power_frame(size);
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.025, 0.055, 0.058, 0.995);
-        context.fill_preserve()?;
-        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
-        context.set_line_width(1.0);
-        context.stroke()?;
-
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(25.0);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 47));
-        context.show_text("Power and session")?;
-
-        let actions = [
-            ("Lock", "Secure this session"),
-            ("Log Out", "End this Outpost session"),
-            ("Restart", "Restart this computer"),
-            ("Power Off", "Shut down this computer"),
-        ];
-        for (index, (title, detail)) in actions.into_iter().enumerate() {
-            let row = CoreRect::new(frame.x + 28, frame.y + 82 + index as i32 * 52, 364, 42);
-            rounded_rectangle(&context, row, 7.0);
-            context.set_source_rgba(
-                if index == 3 { 0.31 } else { 0.12 },
-                if index == 3 { 0.13 } else { 0.16 },
-                if index == 3 { 0.09 } else { 0.16 },
-                0.98,
-            );
-            context.fill()?;
-            let action = [
-                OverviewPowerAction::Lock,
-                OverviewPowerAction::Logout,
-                OverviewPowerAction::Restart,
-                OverviewPowerAction::PowerOff,
-            ][index];
-            draw_overview_feedback(&context, row, OverviewControl::Power(action), interaction)?;
-            context.set_source_rgb(0.95, 0.93, 0.89);
-            context.set_font_size(13.0);
-            context.move_to(f64::from(row.x + 14), f64::from(row.y + 18));
-            context.show_text(title)?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_source_rgb(0.66, 0.66, 0.62);
-            context.set_font_size(10.5);
-            context.move_to(f64::from(row.x + 14), f64::from(row.y + 34));
-            context.show_text(detail)?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        }
-
-        let close = CoreRect::new(frame.x + 124, frame.y + 302, 172, 38);
-        rounded_rectangle(&context, close, 7.0);
-        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
-        context.fill()?;
-        draw_overview_feedback(
-            &context,
-            close,
-            OverviewControl::Power(OverviewPowerAction::Close),
-            interaction,
-        )?;
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.set_font_size(13.0);
-        draw_centered_text(&context, close, "Cancel")?;
-    }
-    surface.flush();
-    let data = surface.data()?;
-    Ok(MemoryRenderBuffer::from_slice(
-        &data,
-        Fourcc::Argb8888,
-        (physical_size.w, physical_size.h),
-        1,
-        Transform::Normal,
-        Some(vec![Rectangle::from_size(
-            (physical_size.w, physical_size.h).into(),
-        )]),
-    ))
-}
-
 fn create_workspace_close_confirmation(
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
@@ -16938,122 +16484,6 @@ fn create_notification_toasts(
     ))
 }
 
-fn draw_overview_actions(
-    context: &cairo::Context,
-    size: Size<i32, Physical>,
-    hovered: Option<OverviewFooterAction>,
-    tint: outpost_tokens::WorkspaceTint,
-) -> Result<(), cairo::Error> {
-    let baseline = f64::from(size.h) - 43.0;
-    let actions = overview_footer_actions(size);
-    let left = (actions[0].1.x - 10).max(4);
-    let right = (actions[2].1.right() + 10).min(size.w - 4);
-    let surface = CoreRect::new(left, actions[0].1.y - 7, right - left, 62);
-    // One quiet matte surface behind the same shared action hit targets.
-    for spread in (1..=6).rev() {
-        rounded_rectangle(
-            context,
-            CoreRect::new(
-                surface.x - spread,
-                surface.y - spread + 3,
-                surface.width + spread * 2,
-                surface.height + spread * 2,
-            ),
-            13.0 + f64::from(spread),
-        );
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.025);
-        context.fill()?;
-    }
-    rounded_rectangle(context, surface, 13.0);
-    let palette = outpost_tokens::workspace_palette(
-        outpost_tokens::Theme::default(),
-        outpost_tokens::Accent::default(),
-        outpost_tokens::Appearance::Dark,
-        Some(tint),
-    );
-    let color = palette.surface;
-    context.set_source_rgba(
-        f64::from(color.0) / 255.0,
-        f64::from(color.1) / 255.0,
-        f64::from(color.2) / 255.0,
-        0.96,
-    );
-    context.fill_preserve()?;
-    context.set_source_rgba(0.94, 0.86, 0.73, 0.20);
-    context.set_line_width(1.0);
-    context.stroke()?;
-    if let Some((_, frame)) = actions.iter().find(|(action, _)| Some(*action) == hovered) {
-        rounded_rectangle(context, *frame, 8.0);
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.32);
-        context.fill_preserve()?;
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.55);
-        context.set_line_width(1.0);
-        context.stroke()?;
-        // Dark upper edge and light lower lip make the pressed control inset.
-        context.move_to(f64::from(frame.x + 8), f64::from(frame.y + 1));
-        context.line_to(f64::from(frame.right() - 8), f64::from(frame.y + 1));
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.35);
-        context.stroke()?;
-        context.move_to(f64::from(frame.x + 8), f64::from(frame.bottom() - 1));
-        context.line_to(f64::from(frame.right() - 8), f64::from(frame.bottom() - 1));
-        context.set_source_rgba(0.94, 0.86, 0.73, 0.24);
-        context.stroke()?;
-    }
-    context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-    context.set_font_size(18.0);
-    context.set_source_rgb(0.882, 0.847, 0.808);
-    let new_workspace = actions[0].1;
-    let settings = actions[1].1;
-    let power = actions[2].1;
-    context.move_to(f64::from(new_workspace.x + 60), baseline);
-    context.show_text("New Workspace")?;
-    context.move_to(f64::from(settings.x + 65), baseline);
-    context.show_text("Settings")?;
-    context.move_to(f64::from(power.x + 48), baseline);
-    context.show_text("Power")?;
-    context.set_line_width(1.0);
-    context.set_source_rgba(0.88, 0.85, 0.81, 0.35);
-    for x in [new_workspace.right() + 9, settings.right() + 9] {
-        let x = f64::from(x);
-        context.move_to(x, baseline - 23.0);
-        context.line_to(x, baseline + 7.0);
-    }
-    context.stroke()?;
-    context.set_source_rgb(0.882, 0.847, 0.808);
-    context.set_line_width(2.0);
-    let new_workspace_icon_x = f64::from(new_workspace.x + 33);
-    context.move_to(new_workspace_icon_x, baseline - 13.0);
-    context.line_to(new_workspace_icon_x, baseline + 5.0);
-    context.move_to(new_workspace_icon_x - 9.0, baseline - 4.0);
-    context.line_to(new_workspace_icon_x + 9.0, baseline - 4.0);
-    context.stroke()?;
-    let gear_x = f64::from(settings.x + 39);
-    let gear_y = baseline - 5.0;
-    context.arc(gear_x, gear_y, 7.0, 0.0, std::f64::consts::TAU);
-    context.stroke()?;
-    context.arc(gear_x, gear_y, 2.5, 0.0, std::f64::consts::TAU);
-    context.stroke()?;
-    for step in 0..8 {
-        let angle = f64::from(step) * std::f64::consts::FRAC_PI_4;
-        context.move_to(gear_x + angle.cos() * 8.0, gear_y + angle.sin() * 8.0);
-        context.line_to(gear_x + angle.cos() * 11.0, gear_y + angle.sin() * 11.0);
-    }
-    context.stroke()?;
-    let power_x = f64::from(power.x + 27);
-    let power_y = baseline - 5.0;
-    context.arc(
-        power_x,
-        power_y,
-        10.0,
-        -std::f64::consts::FRAC_PI_3,
-        std::f64::consts::PI + std::f64::consts::FRAC_PI_3,
-    );
-    context.stroke()?;
-    context.move_to(power_x, power_y - 14.0);
-    context.line_to(power_x, power_y - 2.0);
-    context.stroke()
-}
-
 // GPU renderers draw each damage rectangle independently. Overlapping regions
 // would alpha-blend the same scene repeatedly, unlike Pixman's region clipping.
 // In particular, consecutive full Settings redraws accumulate in both scanouts.
@@ -17811,7 +17241,6 @@ mod tests {
                     ],
                     active: vec![true, true],
                     hovered,
-                    pressed_action: None,
                 },
             )
             .unwrap();
@@ -18256,198 +17685,6 @@ mod tests {
     }
 
     #[test]
-    fn matte_overview_footer_preserves_targets_and_caption_counts() {
-        assert_eq!(
-            overview_caption_text("Work", "Host Access", 1),
-            "Work  ·  Host Access  ·  1 app"
-        );
-        assert!(overview_caption_text("Work", "Sandboxed", 3).ends_with("3 apps"));
-        for (width, height) in [(640, 480), (1280, 800), (2560, 1440)] {
-            let size = (width, height).into();
-            let mut image = create_overview_wallpaper(size, "ember-reach").unwrap();
-            let before = image.data().unwrap().to_vec();
-            let context = cairo::Context::new(&image).unwrap();
-            draw_overview_actions(
-                &context,
-                size,
-                Some(OverviewFooterAction::Settings),
-                workspace_tint("ember-reach"),
-            )
-            .unwrap();
-            drop(context);
-            image.flush();
-            let data = image.data().unwrap();
-            // The matte strip must not paint a screen-wide scrim over the live views.
-            assert_eq!(
-                &data[..(width * (height - 110) * 4) as usize],
-                &before[..(width * (height - 110) * 4) as usize]
-            );
-            assert_ne!(&*data, before.as_slice());
-            drop(data);
-            for (action, rect) in overview_footer_actions(size) {
-                assert_eq!(
-                    overview_footer_action_at(
-                        size,
-                        (
-                            f64::from(rect.x + rect.width / 2),
-                            f64::from(rect.y + rect.height / 2)
-                        )
-                            .into()
-                    ),
-                    Some(action)
-                );
-            }
-            if let Ok(dir) = std::env::var("OUTPOST_UI_REVIEW_DIR") {
-                std::fs::create_dir_all(&dir).unwrap();
-                image
-                    .write_to_png(
-                        &mut std::fs::File::create(format!("{dir}/overview-footer-{width}.png"))
-                            .unwrap(),
-                    )
-                    .unwrap();
-            }
-        }
-    }
-
-    #[test]
-    fn footer_click_requires_matching_press_and_release() {
-        for (action, _) in overview_footer_actions((1280, 800).into()) {
-            let mut interaction = FooterInteraction::default();
-            assert_eq!(
-                interaction.depressed(Some(action)),
-                None,
-                "hover is not a press"
-            );
-            assert_eq!(
-                interaction.release(Some(action)),
-                None,
-                "release without press"
-            );
-            interaction.pressed = Some(action);
-            assert_eq!(interaction.depressed(Some(action)), Some(action));
-            assert_eq!(
-                interaction.depressed(None),
-                None,
-                "dragging out lifts the button"
-            );
-            assert_eq!(interaction.release(None), None, "release outside cancels");
-            interaction.pressed = Some(action);
-            let different = overview_footer_actions((1280, 800).into())
-                .into_iter()
-                .find(|(other, _)| *other != action)
-                .unwrap()
-                .0;
-            assert_eq!(interaction.release(Some(different)), None);
-            interaction.pressed = Some(action);
-            assert_eq!(interaction.depressed(None), None);
-            assert_eq!(
-                interaction.depressed(Some(action)),
-                Some(action),
-                "drag back in rearms"
-            );
-            assert_eq!(interaction.release(Some(action)), Some(action));
-            assert_eq!(
-                interaction.release(Some(action)),
-                None,
-                "activate only once"
-            );
-        }
-    }
-
-    #[test]
-    fn overview_footer_press_is_inset_and_limited_to_the_target() {
-        let size = Size::<i32, Physical>::from((1280, 800));
-        let render = |hovered| {
-            let mut image = cairo::ImageSurface::create(cairo::Format::ARgb32, 1280, 800).unwrap();
-            let context = cairo::Context::new(&image).unwrap();
-            draw_overview_actions(&context, size, hovered, workspace_tint("ember-reach")).unwrap();
-            drop(context);
-            image.flush();
-            image.data().unwrap().to_vec()
-        };
-        let idle = render(None);
-        for (action, rect) in overview_footer_actions(size) {
-            let hovered = render(Some(action));
-            let offset = ((rect.y + 5) * 1280 + rect.x + rect.width / 2) as usize * 4;
-            let brightness = |pixels: &[u8]| {
-                pixels[offset..offset + 3]
-                    .iter()
-                    .map(|v| u32::from(*v))
-                    .sum::<u32>()
-            };
-            assert!(
-                brightness(&hovered) < brightness(&idle),
-                "press should look recessed"
-            );
-            for y in 0..800 {
-                for x in 0..1280 {
-                    if !CoreRect::new(rect.x - 1, rect.y - 1, rect.width + 2, rect.height + 2)
-                        .contains(CorePoint::new(f64::from(x), f64::from(y)))
-                    {
-                        let offset = (y * 1280 + x) as usize * 4;
-                        assert_eq!(&hovered[offset..offset + 4], &idle[offset..offset + 4]);
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn overview_footer_owns_workspace_creation_settings_and_power() {
-        let size = Size::<i32, Physical>::from((1280, 800));
-        assert_eq!(
-            overview_footer_actions(size),
-            [
-                (
-                    OverviewFooterAction::NewWorkspace,
-                    CoreRect::new(391, 724, 210, 48),
-                ),
-                (
-                    OverviewFooterAction::Settings,
-                    CoreRect::new(613, 724, 150, 48),
-                ),
-                (
-                    OverviewFooterAction::Power,
-                    CoreRect::new(775, 724, 114, 48),
-                ),
-            ]
-        );
-        assert_eq!(overview_footer_action_at(size, (330.0, 750.0).into()), None);
-        assert_eq!(
-            overview_footer_action(size, (560.0, 750.0).into(), 0x110),
-            Some(OverviewFooterAction::NewWorkspace)
-        );
-        assert_eq!(
-            overview_footer_action(size, (750.0, 750.0).into(), 0x110),
-            Some(OverviewFooterAction::Settings)
-        );
-        assert_eq!(
-            overview_footer_action(size, (880.0, 750.0).into(), 0x110),
-            Some(OverviewFooterAction::Power)
-        );
-        assert_eq!(
-            overview_footer_action(size, (560.0, 750.0).into(), 0x111),
-            None
-        );
-        assert_eq!(overview_footer_action_at(size, (560.0, 700.0).into()), None);
-
-        let power = overview_power_frame(size);
-        assert_eq!(power, CoreRect::new(430, 220, 420, 360));
-        assert_eq!(
-            overview_power_action(size, (640.0, 323.0).into(), 0x110),
-            Some(OverviewPowerAction::Lock)
-        );
-        assert_eq!(
-            overview_power_action(size, (640.0, 479.0).into(), 0x110),
-            Some(OverviewPowerAction::PowerOff)
-        );
-        assert_eq!(
-            overview_power_action(size, (640.0, 541.0).into(), 0x110),
-            Some(OverviewPowerAction::Close)
-        );
-    }
-
-    #[test]
     fn bundled_workspace_tint_comes_from_actual_artwork() {
         for selection in ["frostline-station", "ember-reach", "default"] {
             let mut image = load_background_surface(
@@ -18836,54 +18073,6 @@ mod tests {
             Some(WorkspaceCapability::PersistentStorage)
         );
         assert_eq!(portal_workspace_capability(Capability::OpenFile), None);
-    }
-
-    #[test]
-    fn overview_buttons_require_matching_press_and_release() {
-        let lock = OverviewControl::Power(OverviewPowerAction::Lock);
-        let off = OverviewControl::Power(OverviewPowerAction::PowerOff);
-        let mut interaction = OverviewInteraction {
-            hovered: Some(lock),
-            ..Default::default()
-        };
-        assert_eq!(
-            interaction.release(),
-            None,
-            "opening release must not activate"
-        );
-        interaction.pressed = Some(lock);
-        assert!(interaction.active(lock));
-        interaction.hovered = None;
-        assert!(!interaction.active(lock));
-        assert_eq!(interaction.release(), None, "drag-away cancels");
-        interaction.pressed = Some(lock);
-        interaction.hovered = Some(off);
-        assert_eq!(
-            interaction.release(),
-            None,
-            "another button must not activate"
-        );
-        interaction.pressed = Some(lock);
-        interaction.hovered = Some(lock);
-        assert_eq!(interaction.release(), Some(lock));
-        assert_eq!(interaction.release(), None, "no duplicate activation");
-    }
-
-    #[test]
-    fn overview_keyboard_focus_wraps_and_cancels_a_held_button() {
-        let actions = [
-            OverviewControl::Power(OverviewPowerAction::Lock),
-            OverviewControl::Power(OverviewPowerAction::Close),
-        ];
-        let mut state = OverviewInteraction::default();
-        state.focus_next(&actions, false);
-        assert_eq!(state.focused, Some(actions[0]));
-        state.pressed = state.focused;
-        state.focus_next(&actions, true);
-        assert_eq!(state.focused, Some(actions[1]));
-        assert_eq!(state.release(), None);
-        state.focus_next(&actions, false);
-        assert_eq!(state.focused, Some(actions[0]));
     }
 
     #[test]

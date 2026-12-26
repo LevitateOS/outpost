@@ -731,3 +731,42 @@ rather than :hover. No legacy custom-widget fallback alongside migrated controls
 Use signed commits per coherent group. Proposed owner review after group 1 and
 final review after groups 2–3; gate remains open. Existing a73d375 release-behavior
 fix is tested but not deployed. No push, merge or deployment implied by this plan.
+
+Owner approved the GTK4 migration and checkpoint plan. Group 1 (footer and Power)
+is in progress; stop for review before groups 2–3. Continue the existing branch.
+
+
+### GTK4 checkpoint 1 implementation
+Footer and Power use standard GtkButton callbacks with shared matte CSS;
+hover stays flat, pressed styling uses :active. Asynchronous actions retain visible
+errors and compositor policy enforcement. The former native Settings surface host
+is generalized as native_shell; one authenticated child owns footer, Power and
+Settings. Geometry is bounded by logical output, modal input excludes footer,
+Workspace transitions restore client focus, and failed children retry after two
+seconds. Overview palette updates reuse the existing tint watcher. Closed Settings
+monitors are cancelled for the persistent process. Removed obsolete custom footer
+and Power drawing, hit testing and widget state; no parallel fallback.
+
+Verification: compositor release suite 241 passed / 13 opt-in ignored; Shell 54
+passed / 11 opt-in ignored. tools/test-overview-ui.sh uses private loopback Weston
+and established GVnc with a disposable account, never the running session. Its real
+pointer/keyboard test passes: flat hover, press without activation, release on a
+different button/outside cancels, release inside emits once, native Space release,
+Tab navigation, Escape close, and failed action feedback. Native footer minimum
+fits 64px at 320/540 widths; footer and Power captures inspected. A private Weston
+panel initially intercepted clicks after the footer became shorter; disabling
+that test-only panel corrected the fixture. No product workaround was added.
+
+Remaining review: installed Outpost end-to-end input/focus, zoom/resize and child
+failure/restart require deployment after owner's login-transition review. Enter
+activation has not received a dedicated real-input assertion. Private Weston
+verification does not establish full compositor integration or visual acceptance.
+Groups 2–3 remain untouched. No deployment, push, merge or gate closure.
+
+Final verification: strict all-target release Clippy passes for compositor and
+Shell. Existing tools/test-settings-ui.sh completes all 13 native tests/runs,
+including compact/standard/HiDPI, managed settings, panel resizing and persistence.
+Formatting, diff checks, shell syntax and Python compile pass (Python cache placed
+in /tmp after macOS denied its default cache path). Private Weston instances were
+stopped. Group 1 source is ready for review; integration/visual acceptance remains
+pending as listed above. Signed commit: Migrate Overview footer and Power to GTK4.

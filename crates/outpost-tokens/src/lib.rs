@@ -1055,6 +1055,15 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
     // Every color goes through the existing background palette replacement path.
     stylesheet.push_str(&format!(
         "\n.outpost-panel-surface, .outpost-status-surface {{ background-color: {surface}; background-image: linear-gradient(145deg, alpha({text}, 0.025), alpha({canvas}, 0.08)); border-color: alpha({muted}, 0.24); box-shadow: 0 8px 20px rgba(0,0,0,0.18); }}
+        window.outpost-overview-window {{ background: transparent; }}
+        .outpost-overview-footer {{ padding: 6px; border-radius: 13px; }}
+        .outpost-overview-power {{ padding: 20px; }}
+        .outpost-overview-footer button {{ font-size: 18px; }}
+        button.outpost-overview-action {{ min-width: 0; min-height: 0; background: transparent; background-image: none; color: {text}; border: 1px solid transparent; border-radius: 8px; padding: 8px 12px; box-shadow: none; }}
+        button.outpost-overview-action:hover {{ background: alpha({text}, 0.04); box-shadow: none; }}
+        button.outpost-overview-action:active {{ background: alpha({canvas}, 0.70); border-color: alpha({canvas}, 0.8); box-shadow: inset 0 2px 3px rgba(0,0,0,0.32), inset 0 -1px alpha({text}, 0.18); }}
+        button.outpost-overview-action:focus-visible {{ outline: 2px solid {text}; outline-offset: -3px; }}
+        button.outpost-overview-action.destructive-action {{ background: rgba(170,50,25,0.25); }}
         .outpost-rail {{ background-color: {rail}; background-image: linear-gradient(100deg, alpha({text}, 0.018), transparent); box-shadow: inset -1px 0 alpha({text}, 0.13), inset -5px 0 8px alpha({canvas}, 0.18); }}
         .outpost-rail button.outpost-panel-control.active {{ background: {selected}; color: {text}; box-shadow: inset 0 1px alpha({text}, 0.10), 0 2px 3px rgba(0,0,0,0.16); }}
         menubutton.outpost-setting-dropdown > button {{ color: {text}; }}

@@ -208,7 +208,13 @@ in [`../docs/SETTINGS-SCOPE.md`](../docs/SETTINGS-SCOPE.md). Its centered dialog
 client using the same settings widgets and stylesheet as Workspace Settings.
 The compositor identifies its spawned process, composes its Wayland surfaces
 above Overview and routes modal input; it retains preference, policy and lock
-authority. Closing or losing the shell client removes the overlay. Background
+authority. The authenticated native Overview host also owns the GTK footer and Power dialog.
+GTK Button supplies press/release, cancellation, keyboard focus and accessibility;
+the compositor validates typed actions and administrator policy. The persistent
+host reuses Settings surfaces and restores Workspace focus on exit. Client failure
+removes stale surfaces and triggers a bounded restart; no custom widget fallback
+is retained. Workspace creation/editing and notifications remain compositor-owned
+until their separate migration checkpoints. Background
 catalogs load lazily. Screensaver gallery stills are generated offline using the
 existing bounded scene renderer and embedded as GResources; opening Settings never
 starts a thumbnail renderer. Explicit Preview retains the live renderer path.

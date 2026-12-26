@@ -78,10 +78,10 @@ pub fn present(app: &Application) {
     if let Ok(monitor) =
         request.monitor_file(gio::FileMonitorFlags::NONE, None::<&gio::Cancellable>)
     {
-        let keep = monitor.clone();
-        monitor.connect_changed(move |_, _, _, _| {
-            let _ = &keep;
-            select_requested();
+        monitor.connect_changed(move |_, _, _, _| select_requested());
+        window.connect_close_request(move |_| {
+            monitor.cancel();
+            glib::Propagation::Proceed
         });
     }
     panel.set_size_request(0, 0);

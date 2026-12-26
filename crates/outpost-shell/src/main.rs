@@ -29,6 +29,7 @@ use system_status::{BatteryState, parse_audio_state, parse_network_state, read_b
 
 mod file_client;
 mod idle_settings;
+mod overview;
 mod panel_state;
 mod shortcuts;
 mod system_settings;
@@ -256,7 +257,10 @@ fn main() -> glib::ExitCode {
     if argument.as_deref() == Some("--background-import=overview") {
         return run_overview_background_importer();
     }
-    if argument.as_deref() == Some("--system-settings") {
+    if matches!(
+        argument.as_deref(),
+        Some("--system-settings" | "--overview")
+    ) {
         let app = Application::builder()
             .application_id("org.resf.outpost.SystemSettings")
             .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
@@ -512,11 +516,15 @@ fn build_ui(application: &Application, workspace: usize) {
         gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
     watch_shell_appearance(workspace, &settings, &provider, Rc::clone(&workspace_tint));
+    watch_workspace_tint(workspace, &settings, &provider, workspace_tint);
     if workspace == 0 {
-        system_settings::present(application);
+        if env::args().nth(1).as_deref() == Some("--overview") {
+            overview::present(application);
+        } else {
+            system_settings::present(application);
+        }
         return;
     }
-    watch_workspace_tint(workspace, &settings, &provider, workspace_tint);
 
     let window = ApplicationWindow::builder()
         .application(application)
