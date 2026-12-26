@@ -7420,8 +7420,9 @@ impl State {
         if self.screensaver_preview.is_none() && !self.screensaver.is_covering() {
             screensaver_worker::reset();
         } else if screensaver_worker::poll() {
+            // A completed animation frame is not urgent input. Present it on the
+            // animation cadence; the screensaver cover already damages the output.
             self.output_dirty = true;
-            self.full_output_damage = true;
         }
         self.prune_dead_surfaces();
         let now = Instant::now();
@@ -7587,14 +7588,13 @@ impl State {
                 ),
                 &output_damage,
             )?;
-            self.next_content_frame_at = animation_now
-                + if self.screensaver.active_started_at().is_some()
-                    || self.screensaver_preview.is_some()
-                {
-                    SCREENSAVER_FRAME_INTERVAL
-                } else {
-                    CONTENT_FRAME_INTERVAL
-                };
+            self.next_content_frame_at = self
+                .screensaver_preview
+                .map(|preview| preview.started_at)
+                .or_else(|| self.screensaver.active_started_at())
+                .map_or(animation_now + CONTENT_FRAME_INTERVAL, |started| {
+                    next_screensaver_frame(started, Instant::now())
+                });
             self.cursor_damage.clear();
             if let CursorImageStatus::Surface(surface) = &self.cursor_image {
                 let elapsed = self.start_time.elapsed().as_millis() as u32;
@@ -12336,6 +12336,14 @@ fn frame_pacing_wait(now: Instant, next_content_frame_at: Instant, urgent: bool)
     }
 }
 
+// Keep one clock for the whole animation. Late rendering skips elapsed slots
+// instead of moving the clock or issuing a burst of catch-up frames.
+fn next_screensaver_frame(started: Instant, now: Instant) -> Instant {
+    let remainder =
+        now.saturating_duration_since(started).as_nanos() % SCREENSAVER_FRAME_INTERVAL.as_nanos();
+    now + SCREENSAVER_FRAME_INTERVAL - Duration::from_nanos(remainder as u64)
+}
+
 fn defer_screensaver_frame(
     now: Instant,
     next_content_frame_at: Instant,
@@ -16936,6 +16944,28 @@ mod tests {
         assert_eq!(
             frame_pacing_wait(next + Duration::from_millis(1), next, false),
             Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn screensaver_cadence_does_not_drift_with_render_completion() {
+        let start = Instant::now();
+        let interval = SCREENSAVER_FRAME_INTERVAL;
+        for frame in 0..120u32 {
+            let slot = start + interval * frame;
+            for jitter in [0, 1, 4, 10, 15] {
+                assert_eq!(
+                    next_screensaver_frame(start, slot + Duration::from_millis(jitter)),
+                    slot + interval,
+                );
+            }
+        }
+        // Slow frames skip missed slots; no zero-delay catch-up or accumulated drift.
+        let late = start + interval * 8 + Duration::from_millis(3);
+        assert_eq!(next_screensaver_frame(start, late), start + interval * 9);
+        assert_eq!(
+            next_screensaver_frame(start, start + interval),
+            start + interval * 2
         );
     }
 

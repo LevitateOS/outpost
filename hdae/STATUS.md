@@ -1,29 +1,26 @@
-# User experience optimization
+# User experience optimization — Solar pacing follow-up
 
-Active gate: [6.593](gates-todo/6.593-user-experience/GATE.md), on
-improve/user-experience. Owner approved optional desktop GPU composition and
-hardware cursor after the Solar/shortcut work, retaining this branch. RTX host
-192.168.0.151 deployment belongs to another agent; do not install/restart it.
-Active skill .agents/skills/hdae-development/SKILL.md; reload completely after
-context shift, then reference, project documents and active gate.
+Active gate: [6.593](gates-todo/6.593-user-experience/GATE.md), branch
+improve/user-experience. Owner approved investigating/fixing subtle RTX Solar
+judder; no deployment/restart. Active skill:
+.agents/skills/hdae-development/SKILL.md; full reload after context shift,
+then required reference, project documents and gate.
 
-Current implementation: one generic Workspace/output scene runs on GLES with
-GBM scanout/live textures or retained Pixman fallback. Optional KMS cursor plane;
-client cursor and unsupported hardware use the scene. GPU errors invalidate
-Workspace buffers and restore CPU scanout. Screenshot readback retains the cursor.
-Screensaver process isolation/pixel IPC unchanged. Fractional scale no longer
-gets incorrectly applied as solid-overlay opacity.
+Read-only RTX inspection confirmed running 3fcd8c9 with NVIDIA Solar GPU shading,
+but before desktop composition 56c75ba. Native output 2880x1800. Five-second
+sample: 163 submitted frames (~32.59 fps), mean compositor draw 21.50 ms.
+This is not unique Solar-frame cadence or presentation timing. Host unchanged.
 
-Verification: Rocky offscreen EGL shared-scene parity passed at
-100/150/200 percent, Workspace exact; Overview mean RGB error <0.181/255.
-Release regression suite: 222 passed, 9 ignored. Added fractional-alpha test
-passed separately; strict all-target Clippy, formatting and diff checks passed.
-VM is software Mesa, so this is correctness evidence only, not GPU
-hardware performance/scanout/cursor validation. No running session changed.
-Signed opacity fix: 120c9b1. Desktop/cursor implementation committed with this
-checkpoint. Next: owner hardware agent validates scanout, cursor, capture,
-seat recovery and frame pacing using the gate handoff. No push/merge, deployment
-or gate closure; hardware and visual acceptance remain pending.
+Bounded scheduler fix implemented: renderer completion no longer bypasses frame
+cadence as urgent full damage; animation deadlines stay anchored to scene start,
+skipping late slots without drift or catch-up. No scene/flight/speed/quality or
+process-boundary change. Rocky verification: 24 targeted cadence/pacing, wake/lock, worker-failure and
+seat-recovery tests passed, one existing production-worker test ignored. Strict
+all-target Clippy, formatting and diff checks passed. RPM verification on the
+RTX host was clean. Signed commit accompanies this checkpoint. Next: hardware
+agent must deploy both
+56c75ba desktop acceleration and this correction before visual/performance
+acceptance. No push/merge or gate closure.
 
 # Combined hardware fixes PR submitted
 

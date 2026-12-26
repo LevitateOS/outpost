@@ -129,7 +129,10 @@ the compositor exclusively owns lock state, input and the opaque failure cover.
 A monotonic state machine derives inactive, active, lock-pending, and
 locked state from the last accepted user activity, persisted user preferences,
 and a root-owned restrict-only ceiling. While active, a bounded animation
-deadline damages only the output layer; when inactive, no screensaver timer or
+deadline stays anchored to the scene start and damages only the output layer;
+renderer completion is ordinary animation damage rather than urgent input. Late
+frames skip elapsed slots without resetting the clock or catch-up bursts. When
+inactive, no screensaver timer or
 frame loop runs. The first wake event is consumed before ordinary hit testing.
 If locking is due, the existing same-user OLM PAM path remains the sole unlock
 authority and failure keeps Workspace content covered.

@@ -177,3 +177,31 @@ cursor integration, packaging and validation are one coherent following commit;
 the cursor changes participate in the same output draw/capture/recovery refactor.
 No push or installed-session mutation. Hardware validation remains required before
 this continuation can pass; the code/test result is not a full gate pass.
+
+### Solar motion pacing follow-up
+Owner reports subtle Sun/starfield judder on RTX and approves investigation/fix
+on this branch, with no deployment/restart (managed by another agent).
+Read-only live check: installed/running RPM is 3fcd8c9179e0, not desktop GPU
+commit 56c75ba. Solar child logs NVIDIA RTX Spark N1X GPU shading enabled.
+Native scanout 2880x1800; five-second compositor sample: 163 submitted frames
+(32.59/s), 3,504,125 us total draw time (21.50 ms/frame), 161/163 over 16 ms,
+6/163 over 33 ms. Counters measure submitted frames, not unique Solar frames or
+exact display intervals. Running executable matches installed path SHA256
+5c5af37ee2e313a9750616a12ac6f072e5a0429b6d7c86981c2bd94a1a5d75b4.
+
+Code inspection also found worker completion marked full-output urgency,
+bypassing the animation cadence, and each draw restarted the timer. Fix within
+the existing scheduler: completion is ordinary animation damage; deadlines stay
+anchored to the scene start, skipping late slots rather than drifting/catching up.
+Wake/lock/input urgency remains unchanged. No scene speed, camera, quality or
+process-boundary changes. Verify deterministic jitter/late-frame cadence tests,
+existing wake/reduced-motion/pacing tests and strict Clippy; hardware acceptance
+requires the hardware agent deploying both desktop acceleration and this fix.
+
+Follow-up validation: `rpm -V outpost` clean on RTX. Rocky targeted release tests:
+12 screensaver/worker tests, 1 content pacing test, 5 lock/wake tests and 6
+seat-recovery tests passed; one existing explicit production-worker test ignored.
+Strict all-target Clippy, cargo fmt and git diff checks passed. No host files,
+services or playback changed. This confirms the scheduler correction, not live
+smoothness: deployment plus repeated Sun/starfield presentation measurements
+and owner review remain required. The measured 32.59 fps is the old build only.
