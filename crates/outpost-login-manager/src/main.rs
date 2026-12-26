@@ -13,7 +13,7 @@ fn main() {
 mod linux {
     use std::{
         fs::{self, File, OpenOptions},
-        io::{self, Write},
+        io::{self, Read, Write},
         os::{
             fd::{AsRawFd, FromRawFd, OwnedFd},
             unix::{
@@ -80,6 +80,7 @@ mod linux {
             ),
         }
         let configuration = load_trusted_configuration(Path::new(CONFIG_PATH))?;
+        initialize_login_background(&configuration)?;
         if let Some(maximum) = configuration.authentication.maximum_failed_attempts {
             validate_faillock_policy(Path::new(FAILLOCK_CONFIG_PATH), maximum)?;
         }
@@ -834,6 +835,40 @@ mod linux {
         }
     }
 
+    // Only abstract generated designs belong in the first-run login pool.
+    const INITIAL_LOGIN_BACKGROUNDS: [&str; 8] = [
+        "aurora-fold",
+        "ember-reach",
+        "moonstone-drift",
+        "graphite-current",
+        "solar-veil",
+        "violet-strata",
+        "tidal-glass",
+        "moss-circuit",
+    ];
+
+    fn needs_initial_login_background(
+        configuration: &LoginManagerConfiguration,
+        saved_available: bool,
+    ) -> bool {
+        !saved_available && configuration.background.is_none() && !configuration.background_locked
+    }
+
+    fn initialize_login_background(configuration: &LoginManagerConfiguration) -> io::Result<()> {
+        if !needs_initial_login_background(configuration, trusted_user_background_available()) {
+            return Ok(());
+        }
+        let mut random = [0_u8; 1];
+        File::open("/dev/urandom")?.read_exact(&mut random)?;
+        // Eight choices divide the byte range evenly, without modulo bias.
+        let id =
+            INITIAL_LOGIN_BACKGROUNDS[usize::from(random[0]) % INITIAL_LOGIN_BACKGROUNDS.len()];
+        let png = fs::read(format!("/usr/share/outpost/backgrounds/{id}.png"))?;
+        install_user_login_background(&png)?;
+        log_event("login-background-initialized", &format!("background={id}"));
+        Ok(())
+    }
+
     fn effective_login_background(configuration: &LoginManagerConfiguration) -> Option<PathBuf> {
         if !configuration.background_locked && trusted_user_background_available() {
             return Some(PathBuf::from(USER_LOGIN_BACKGROUND_PATH));
@@ -1131,6 +1166,24 @@ mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn first_run_background_is_abstract_and_preserves_configuration() {
+            let mut configuration = LoginManagerConfiguration::default();
+            assert!(needs_initial_login_background(&configuration, false));
+            assert!(!needs_initial_login_background(&configuration, true));
+            configuration.background = Some(PathBuf::from("/custom.png"));
+            assert!(!needs_initial_login_background(&configuration, false));
+            configuration.background = None;
+            configuration.background_locked = true;
+            assert!(!needs_initial_login_background(&configuration, false));
+            assert_eq!(INITIAL_LOGIN_BACKGROUNDS.len(), 8);
+            for id in INITIAL_LOGIN_BACKGROUNDS {
+                let background = outpost_tokens::background(id).unwrap();
+                assert!(!background.default_eligible);
+                assert_ne!(id, "summary-wallpaper");
+            }
+        }
 
         #[test]
         fn saved_login_presentation_is_exact_and_bounded() {

@@ -98,7 +98,9 @@ publication, licensing, and release policy before production deployment.
 
 ### Login background and controls
 
-The factory login background is Aurora Fold, matching the Overview default.
+On first run, login randomly selects one of the eight generated abstract designs
+and saves it as the login background. It does not choose again on restart.
+Photographic/scenic artwork is excluded from this initial selection.
 Existing user-selected and administrator-configured backgrounds remain in effect.
 Global Settings → Background → Use this background for login copies the selected
 artwork through the login manager. Login settings also offer the installed

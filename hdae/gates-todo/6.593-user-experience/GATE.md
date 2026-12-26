@@ -1433,3 +1433,18 @@ tests passed. Strict all-target greeter/compositor Clippy passed. Logs:
 No deployment or push; VM remains on 9b5bcd0. Next: requested deployment and owner
 visual review. Active skill .agents/skills/hdae-development/SKILL.md; reload after
 context shifts. Gate remains open.
+
+## First-run random login background
+
+Gate 6.593. Owner requests a random abstract login background on first boot,
+persisted until changed, followed by a clean-configuration VM test. Login manager
+chooses uniformly from the eight generated abstract designs using OS randomness
+and installs it through the existing validated atomic background persistence path
+before starting the greeter. Existing saved backgrounds, explicit administrator
+backgrounds and locks suppress initialization. Native login and Global Settings
+background controls continue to change the saved selection.
+Rocky login-manager tests: 28 library and 4 binary passed; strict all-target Clippy
+passed. Log /tmp/outpost-login-first-run.log. Deployment requested; configuration
+reset scope awaiting owner answer (all Outpost configuration or login only), with
+backup planned before reset. Gate remains open. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
