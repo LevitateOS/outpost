@@ -616,3 +616,13 @@ open. A Unix socket-pair regression tests this without closing the writer.
 Nine Greeter tests, the native incoming/outgoing lifecycle and transparent-PNG test,
 243 compositor tests and 28 login-manager tests pass. Strict all-target Greeter, Compositor and Login Manager Clippy passes.
 Not deployed; physical boot/login handoff review remains pending. No push/merge.
+
+### Local VM deployment of 1236057
+Owner requested deployment. Built release compositor, shell, greeter and login
+manager from the current committed sources in the isolated VM build directory.
+Installed all four with matching artifact checksums and restarted OLM. Active
+Wayland greeter session 556 owns VT1; running manager/compositor/greeter checksums
+match installed binaries. Previous binaries retained in
+/var/tmp/outpost-before-1236057.QanPKv. This is a development binary deployment;
+RPM metadata remains unchanged. Host build log /tmp/outpost-vm-deploy-1236057.log.
+Visual login/desktop transition acceptance remains pending. No push or merge.

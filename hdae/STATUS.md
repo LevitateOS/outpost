@@ -1,3 +1,18 @@
+# VM deployment — ready for visual review
+
+Deployed code revision 1236057 from improve/user-experience to the local Rocky
+VM. Release builds of compositor, shell, greeter and login manager succeeded;
+installed binaries match build artifacts. Login manager is active, and session
+556 is the active Wayland greeter on VT1. Running manager/compositor/greeter
+checksums match installed binaries. This is an incremental development deployment,
+not a new RPM; the previous package identity is unchanged. Previous binaries are
+retained at /var/tmp/outpost-before-1236057.QanPKv on the VM. Build log:
+/tmp/outpost-vm-deploy-1236057.log on the host. VM disk has 1.4 GiB free.
+Next: owner signs in to review the logo pulse and desktop fade, plus pending UI
+changes. Visual acceptance and physical-host review remain pending. Gate 6.593
+stays open. Active skill .agents/skills/hdae-development/SKILL.md; reload after
+context shifts. No push or merge.
+
 # Login-to-desktop fade — ready for review
 
 Gate 6.593, improve/user-experience. Login acceptance triggers the shared logo
