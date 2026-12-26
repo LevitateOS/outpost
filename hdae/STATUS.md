@@ -1,3 +1,21 @@
+# Application display scaling — tested, not deployed
+
+Gate 6.593, improve/user-experience. Owner requested correcting application scale
+conflicts. Firefox now inherits display density in host and private Workspaces;
+shared user.js defaults reset old forced scale and compact density on next launch.
+Application text size is labeled separately from Desktop zoom. No GTK/Qt display
+scale overrides were found in launch code; compositor output scaling is retained.
+
+Rocky checks: compositor Firefox regression passes; workspace suite 51 passed,
+2 ignored; strict compositor and workspace all-target Clippy pass. Real Firefox
+headless startup with an old disposable profile reset devPixelsPerPx=1.0 and
+uidensity=1 to their built-in defaults, exit 0. Formatting/diff checks pass.
+No running browser preferences changed, no deployment or push. Next: requested
+deployment, restart Firefox, and compare physical sizing at 100/150/200%.
+That visual multi-toolkit comparison remains unverified. Signed commit on the
+current branch; gate remains open.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Native touchscreen routing — tested, physical validation pending
 
 Owner approved native touch on improve/user-experience within gate 6.593.

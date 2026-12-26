@@ -346,3 +346,10 @@ Smithay 0.7 cancellation path skips already-framed slots; Outpost resubmits each
 live slot's unchanged position immediately before cancellation, without an up
 or activation and without patching upstream code. Advanced compositor gestures,
 on-screen keyboard and multi-output device mapping are outside this first pass.
+
+Display scale is advertised by the compositor through Wayland output and
+fractional-scale protocols. Toolkit clients render at that density. Firefox
+profiles must retain automatic device-pixel scaling (-1.0), not substitute the
+separate application text-size preference for output scale. Host and private
+Workspace profile generators share these defaults. Explicit normal density and
+automatic scale in user.js reset older Outpost values on the next browser start.

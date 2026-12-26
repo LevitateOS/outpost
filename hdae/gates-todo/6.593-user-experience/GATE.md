@@ -1140,3 +1140,25 @@ lock/wake journeys remain unverified on touchscreen hardware. Neither running
 VM nor host was updated. Signed implementation commit on improve/user-experience;
 no push, merge, deployment or gate closure. Next: requested deployment and owner
 physical validation.
+
+### Application display scaling correction
+Owner requested removing the conflict between compositor zoom and application
+scaling after live laptop inspection found zoom=150%, Firefox devPixelsPerPx=1.0
+and compact density. Both compositor and private-workspace launcher wrote that
+override. They now share explicit automatic display scale (-1.0) and normal
+density (0) preferences; Firefox reads user.js on startup, replacing old saved
+values without editing a running browser's prefs.js. Existing browser processes
+need a restart after deployment. No GTK/Qt display-scale environment overrides
+were found in application launch code. GTK text-scaling remains separate; its
+Settings control is relabeled Application text size. No new toolkit or renderer.
+Planned signed commit: inherit compositor scaling in both Firefox launch paths,
+with regressions and clear Settings copy. Test in isolated Rocky tree; physical
+100/150/200% comparison remains for subsequent deployment and visual review.
+
+Evidence: Rocky compositor Firefox regression passed; workspace tests 51 passed,
+2 ignored; strict all-target compositor/workspace Clippy passed. Formatting and
+diff checks passed. A real Firefox headless startup in a disposable profile
+seeded with devPixelsPerPx=1.0 and uidensity=1, using the actual shared defaults
+extracted from source, exited 0 and rewrote both as built-in defaults. Existing
+browser sessions were not touched. Physical display-scale comparison remains
+pending; no deployment, push or gate closure.

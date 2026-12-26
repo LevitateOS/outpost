@@ -1371,6 +1371,11 @@ pub fn gtk_user_stylesheet() -> &'static str {
 /// Firefox owns its integrated tab/title bar instead of using GTK's
 /// `WindowControls`. Keep those native controls aligned with the same Outpost
 /// dimensions and states without adding compositor-side decorations.
+/// Keep display density owned by Wayland. Explicit defaults also replace old
+/// Outpost values saved in prefs.js when Firefox reads user.js on its next start.
+pub const FIREFOX_DISPLAY_PREFERENCES: &str = "user_pref(\"layout.css.devPixelsPerPx\", \"-1.0\");\n\
+     user_pref(\"browser.uidensity\", 0);\n";
+
 pub fn firefox_chrome_stylesheet(appearance: Appearance) -> String {
     let (surface, raised, text, border, accent, accent_soft) = match appearance {
         Appearance::Dark => (

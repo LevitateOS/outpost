@@ -3475,8 +3475,8 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
         "Display and interface scaling apply across the session.",
     );
     display_page.append(&setting_dropdown_row(
-        "Application scale",
-        "Choose the density of supported application interfaces and content.",
+        "Application text size",
+        "Adjust text in supported applications. Use Desktop zoom to scale the entire interface.",
         [
             (
                 APPLICATION_SCALE_LABELS[0],

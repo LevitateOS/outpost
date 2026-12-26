@@ -241,16 +241,14 @@ fn application_scale_value(percent: u16) -> String {
     }
 }
 
-fn firefox_user_js(application_scale_percent: u16) -> String {
+fn firefox_user_js() -> String {
     format!(
-        "user_pref(\"browser.uidensity\", 1);\n\
-         user_pref(\"browser.compactmode.show\", true);\n\
+        "{}\
          user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n\
          user_pref(\"widget.gtk.titlebar-button-layout\", \":minimize,maximize,close\");\n\
          user_pref(\"mousewheel.default.delta_multiplier_x\", 25);\n\
-         user_pref(\"mousewheel.default.delta_multiplier_y\", 25);\n\
-         user_pref(\"layout.css.devPixelsPerPx\", \"{}\");\n",
-        application_scale_value(application_scale_percent)
+         user_pref(\"mousewheel.default.delta_multiplier_y\", 25);\n",
+        outpost_tokens::FIREFOX_DISPLAY_PREFERENCES
     )
 }
 
@@ -324,16 +322,12 @@ fn state_field(value: &str) -> String {
 
 fn prepare_firefox_profile(
     profile: &Path,
-    application_scale_percent: u16,
     appearance: AppearanceMode,
     theme: outpost_tokens::Theme,
     accent: outpost_tokens::Accent,
 ) -> io::Result<()> {
     std::fs::create_dir_all(profile)?;
-    std::fs::write(
-        profile.join("user.js"),
-        firefox_user_js(application_scale_percent),
-    )?;
+    std::fs::write(profile.join("user.js"), firefox_user_js())?;
     let chrome = profile.join("chrome");
     std::fs::create_dir_all(&chrome)?;
     std::fs::write(
@@ -5098,7 +5092,6 @@ impl State {
                 outpost_tokens::runtime_path(&format!("outpost-firefox-workspace-{workspace}"));
             prepare_firefox_profile(
                 &profile,
-                percent,
                 self.preferences.appearance_for(workspace - 1),
                 self.preferences.theme_for(workspace - 1),
                 self.preferences.accent_for(workspace - 1),
@@ -7156,7 +7149,6 @@ impl State {
             ));
             prepare_firefox_profile(
                 &profile,
-                self.preferences.application_scale_percent,
                 self.preferences.appearance_for(workspace),
                 self.preferences.theme_for(workspace),
                 self.preferences.accent_for(workspace),
@@ -16626,10 +16618,10 @@ mod tests {
     }
 
     #[test]
-    fn launched_firefox_uses_supported_compact_chrome_preferences() {
-        let preferences = firefox_user_js(100);
-        assert!(preferences.contains("browser.uidensity\", 1"));
-        assert!(preferences.contains("browser.compactmode.show\", true"));
+    fn launched_firefox_inherits_display_scale_and_normal_density() {
+        let preferences = firefox_user_js();
+        assert!(preferences.contains("browser.uidensity\", 0"));
+        assert!(!preferences.contains("browser.compactmode.show"));
         assert!(
             preferences.contains("toolkit.legacyUserProfileCustomizations.stylesheets\", true")
         );
@@ -16639,10 +16631,7 @@ mod tests {
         );
         assert!(preferences.contains("mousewheel.default.delta_multiplier_x\", 25"));
         assert!(preferences.contains("mousewheel.default.delta_multiplier_y\", 25"));
-        assert!(preferences.contains("layout.css.devPixelsPerPx\", \"1.0\""));
-        assert!(firefox_user_js(85).contains("layout.css.devPixelsPerPx\", \"0.85\""));
-        assert!(firefox_user_js(100).contains("layout.css.devPixelsPerPx\", \"1.0\""));
-        assert!(firefox_user_js(115).contains("layout.css.devPixelsPerPx\", \"1.15\""));
+        assert!(preferences.contains("layout.css.devPixelsPerPx\", \"-1.0\""));
     }
 
     #[test]
