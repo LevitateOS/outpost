@@ -978,3 +978,12 @@ capture inspected. Native tests run separately because GTK requires one owning
 main thread per process. Early checks caught minimum-size padding overflow and
 keyboard focus loss; both are corrected and covered. No deployment, push, merge
 or gate closure. Continue on improve/user-experience.
+
+
+Owner-requested local VM deployment of 02499b1: all tracked crate sources matched
+SHA256 manifest, then release compositor/Shell rebuilt and installed atomically.
+Installed hashes match build artifacts. Rollback retained at
+/var/tmp/outpost-before-rail-polish.dt07w5. Login manager active/running with zero
+restarts; fresh greeter started at 10:33:51 VM time. Includes weekday addition.
+Development binaries only, RPM metadata unchanged. Await owner installed-session
+review; no push, merge or gate closure.

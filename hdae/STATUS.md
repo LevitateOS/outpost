@@ -1,3 +1,15 @@
+# Rail size polish — deployed to local VM
+
+Owner requested deployment of 02499b1. Tracked crate inputs match the build tree
+by SHA256; release compositor and Shell installed with matching artifact hashes.
+Includes weekday above date/time. Login manager restarted active/running with
+zero restarts and a fresh greeter. Rollback:
+/var/tmp/outpost-before-rail-polish.dt07w5. Development binary deployment; RPM
+metadata unchanged. Next: owner signs in and tests Workspace → Rail location/size,
+44–68 range, centered 56 default, uninterrupted dragging and readable icons.
+Gate 6.593 stays open on improve/user-experience; no push/merge/closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Rail size polish — tested, not deployed
 
 Gate 6.593, improve/user-experience. Owner selected 44–68px with centered 56px
