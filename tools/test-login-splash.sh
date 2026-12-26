@@ -1,7 +1,7 @@
 #!/bin/sh
-# Exercise the real GTK splash on an isolated display, never the active login.
+# Exercise greeter GTK tests on an isolated display, never the active login.
 set -eu
-exe=${1:?usage: test-login-splash.sh GREETER_TEST_EXECUTABLE}
+exe=${1:?usage: test-login-splash.sh GREETER_TEST_EXECUTABLE [TEST_FILTER]}
 scratch=$(mktemp -d /tmp/outpost-login-splash.XXXXXX)
 pid=
 cleanup() {
@@ -19,4 +19,4 @@ for attempt in 1 2 3 4 5; do
     sleep 1
 done
 export WAYLAND_DISPLAY=splash-review GDK_BACKEND=wayland GSK_RENDERER=cairo
-"$exe" startup::native_tests --ignored --nocapture
+"$exe" "${2:-startup::native_tests}" --ignored --nocapture

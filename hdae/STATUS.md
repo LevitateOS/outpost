@@ -1,3 +1,16 @@
+# Stable login feedback — layout verified
+
+Gate 6.593, improve/user-experience. Owner requested stationary Sign In controls.
+Spinner and status now occupy a reserved row below Sign In; opacity transitions
+retain allocation through authentication, denial, acceptance and Escape clearing.
+The common login/lock form uses the same helper. Native GTK allocation test on
+isolated headless Weston passes with the real greeter stylesheet (0.75s); nine
+regular greeter tests pass. Initial Xvfb runner unavailable; used existing Weston
+harness with optional test filter instead. Formatting and shell syntax pass.
+Strict Clippy final result recorded in the gate. Signed commit on current branch;
+not deployed. Next: requested VM/host deployment and visual review.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # RTX d976bfa deployed and verified
 
 Owner-requested improve/user-experience deployment completed: d976bfa includes

@@ -1200,3 +1200,18 @@ SHA256 match RPM digests. rpm -V returned clean. Kernel remains
 RPM retained in outpost-mock-epel-d0e695f for rollback. No kernel/sleep changes.
 Next: owner physical touchscreen and visual rail/scaling review. Gate remains
 open; no push, merge or closure. This supersedes the SSH-blocked checkpoint.
+
+### Stable login feedback layout
+Owner requested the spinner and login errors below Sign In without moving the
+button. The shared greeter form now reserves a 48px feedback row below the
+button, keeps the spinner allocated and changes opacity instead of visibility.
+Status text wraps to two lines. Authentication, retry and Escape use the same
+reserved row; login and lock forms share the fix. Native GTK allocation regression
+checks idle, spinner, denied, accepted and cleared states. Deployment is not part
+of this change; signed commit and verification evidence follow.
+Evidence: nine greeter tests passed; native GTK layout regression passed on
+isolated headless Weston with production stylesheet (0.75s). It asserts identical
+form/button allocations for idle, progress, denial, success and cleared states.
+Strict all-target greeter Clippy, formatting, shell syntax and diff checks pass.
+Xvfb was unavailable; reused the existing Weston harness with an optional filter.
+No deployment, push or gate closure; visual review follows requested deployment.

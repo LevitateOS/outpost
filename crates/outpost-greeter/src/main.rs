@@ -32,6 +32,36 @@ const CENTER_SPACING: i32 = 209;
 const MARK_TILE_SIZE: i32 = 91;
 const MARK_SPACING: i32 = 13;
 
+fn login_actions() -> (GtkBox, Button, GtkBox, Spinner, Label) {
+    let actions = GtkBox::new(Orientation::Vertical, 8);
+    actions.set_margin_top(31);
+    let spinner = Spinner::new();
+    spinner.set_opacity(0.0);
+    spinner.set_size_request(20, 20);
+    spinner.set_valign(Align::Center);
+    let status = Label::new(None);
+    status.add_css_class("login-status");
+    status.set_halign(Align::Start);
+    status.set_wrap(true);
+    status.set_hexpand(true);
+    status.set_width_chars(1);
+    status.set_lines(2);
+    status.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let sign_in = Button::with_label("Sign In");
+    sign_in.set_hexpand(true);
+    sign_in.add_css_class("suggested-action");
+    let progress = GtkBox::new(Orientation::Horizontal, 8);
+    // Keep the feedback row allocated even while it is empty. Hiding it
+    // changes the centered form height and moves the password/button.
+    progress.set_height_request(48);
+    progress.set_opacity(0.0);
+    progress.append(&spinner);
+    progress.append(&status);
+    actions.append(&sign_in);
+    actions.append(&progress);
+    (actions, sign_in, progress, spinner, status)
+}
+
 fn main() -> glib::ExitCode {
     let application = Application::builder()
         .application_id(APPLICATION_ID)
@@ -167,23 +197,7 @@ fn build_ui(application: &Application) {
     session.set_hexpand(true);
     session.set_tooltip_text(Some("Desktop session"));
 
-    let actions = GtkBox::new(Orientation::Vertical, 8);
-    actions.set_margin_top(31);
-    let spinner = Spinner::new();
-    spinner.set_visible(false);
-    let status = Label::new(None);
-    status.add_css_class("login-status");
-    status.set_halign(Align::Start);
-    status.set_wrap(true);
-    let sign_in = Button::with_label("Sign In");
-    sign_in.set_hexpand(true);
-    sign_in.add_css_class("suggested-action");
-    let progress = GtkBox::new(Orientation::Horizontal, 8);
-    progress.set_visible(false);
-    progress.append(&spinner);
-    progress.append(&status);
-    actions.append(&progress);
-    actions.append(&sign_in);
+    let (actions, sign_in, progress, spinner, status) = login_actions();
     card.append(&actions);
 
     let submitting = Rc::new(Cell::new(false));
@@ -212,8 +226,8 @@ fn build_ui(application: &Application) {
                 return;
             }
             status.set_text("");
-            progress.set_visible(true);
-            spinner.set_visible(true);
+            progress.set_opacity(1.0);
+            spinner.set_opacity(1.0);
             spinner.start();
             sign_in.set_sensitive(false);
             mark.add_css_class("authenticating");
@@ -266,7 +280,7 @@ fn build_ui(application: &Application) {
                     return glib::ControlFlow::Continue;
                 };
                 spinner_clone.stop();
-                spinner_clone.set_visible(false);
+                spinner_clone.set_opacity(0.0);
                 sign_in_clone.set_sensitive(true);
                 mark_clone.remove_css_class("authenticating");
                 submitting_clone.set(false);
@@ -308,7 +322,7 @@ fn build_ui(application: &Application) {
                     }
                 }
                 if status_clone.text().is_empty() {
-                    progress_clone.set_visible(false);
+                    progress_clone.set_opacity(0.0);
                 }
                 glib::ControlFlow::Break
             });
@@ -341,7 +355,7 @@ fn build_ui(application: &Application) {
                 username.set_text("");
                 password.set_text("");
                 status.set_text("");
-                progress.set_visible(false);
+                progress.set_opacity(0.0);
                 username.grab_focus();
                 return glib::Propagation::Stop;
             }
@@ -722,6 +736,53 @@ fn stylesheet() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires an isolated GTK display"]
+    fn login_feedback_keeps_the_button_and_form_geometry_stable() {
+        gtk::init().unwrap();
+        let provider = gtk::CssProvider::new();
+        provider.load_from_data(&stylesheet());
+        gtk::style_context_add_provider_for_display(
+            &gdk::Display::default().unwrap(),
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_USER + 2,
+        );
+        let (actions, button, progress, spinner, status) = login_actions();
+        let window = gtk::Window::new();
+        window.set_default_size(600, 500);
+        actions.set_width_request(FORM_WIDTH);
+        actions.set_halign(Align::Center);
+        actions.set_valign(Align::Center);
+        window.set_child(Some(&actions));
+        window.present();
+        let settle = || {
+            for _ in 0..20 {
+                while glib::MainContext::default().iteration(false) {}
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        settle();
+        let geometry = || (actions.allocation(), button.allocation());
+        let baseline = geometry();
+        assert_eq!(actions.first_child(), Some(button.clone().upcast()));
+        for message in [
+            "",
+            "That sign-in could not be completed.",
+            "Opening your workspace…",
+        ] {
+            progress.set_opacity(1.0);
+            spinner.set_opacity(if message.is_empty() { 1.0 } else { 0.0 });
+            status.set_text(message);
+            settle();
+            assert_eq!(geometry(), baseline, "feedback: {message}");
+        }
+        status.set_text("");
+        progress.set_opacity(0.0);
+        settle();
+        assert_eq!(geometry(), baseline);
+        window.close();
+    }
 
     #[test]
     fn horizon_uses_shared_identity_and_accessible_focus_tokens() {
