@@ -13,6 +13,19 @@ one containerized isolation domain. Users work with desktops, applications, and
 files while Outpost enforces the underlying filesystem, process, network,
 device, privilege, persistence, and sharing boundaries.
 
+## Outpost in action
+
+![Outpost live Overview showing a Workspace](docs/images/outpost-overview.png)
+
+The live Overview presents each running Workspace as a continuously updated
+spatial view, with direct access to search, settings, power, and Workspace
+creation.
+
+| Global Settings | Outpost Pinball |
+| --- | --- |
+| ![Outpost Global Settings showing screen saver choices](docs/images/outpost-global-settings.png) | ![Outpost Pinball running as a native first-party application](docs/images/outpost-pinball.png) |
+| A cohesive control surface for desktop, security, and policy settings. | First-party applications share the native Outpost design language. |
+
 ## Why Outpost
 
 Enterprise desktops should not force users to choose between a delightful
