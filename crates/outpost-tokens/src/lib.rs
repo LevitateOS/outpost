@@ -112,7 +112,13 @@ impl WorkspaceTint {
     }
 }
 
-pub const BACKGROUNDS: [Background; 25] = [
+pub const BACKGROUNDS: [Background; 26] = [
+    Background {
+        id: "summary-wallpaper",
+        name: "Outpost Horizon",
+        tint: WorkspaceTint(203, 83, 24),
+        default_eligible: false,
+    },
     Background {
         id: "aurora-fold",
         name: "Aurora Fold",
@@ -1685,7 +1691,7 @@ mod tests {
 
     #[test]
     fn background_catalog_and_import_names_are_bounded() {
-        assert_eq!(BACKGROUNDS.len(), 25);
+        assert_eq!(BACKGROUNDS.len(), 26);
         for item in BACKGROUNDS {
             assert_eq!(background(item.id), Some(item));
         }

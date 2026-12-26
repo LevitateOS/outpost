@@ -5343,6 +5343,13 @@ impl State {
         )?;
         self.preferences.workspace_backgrounds[workspace] = background.to_owned();
         self.persist_preferences();
+        // Rebuild the cached workspace, not only the final output composite.
+        self.scheduler.damage(
+            self.workspace_models[workspace].id(),
+            core_rect(self.output.size),
+            true,
+        );
+        self.output_dirty = true;
         self.full_output_damage = true;
         Ok(())
     }
@@ -5383,6 +5390,7 @@ impl State {
             Some(OutputScale::Fractional(self.output.scale)),
             Some((0, 0).into()),
         );
+        self.reconfigure_native_settings();
         let output = core_rect(self.output.size);
         for workspace in &mut self.workspace_models {
             workspace.resize_output(output);
@@ -13003,6 +13011,9 @@ fn create_workspace_wallpaper(
 
 fn builtin_background_bytes(id: &str) -> Option<&'static [u8]> {
     match id {
+        "summary-wallpaper" => Some(include_bytes!(
+            "../../../design/backgrounds/summary-wallpaper.png"
+        )),
         "aurora-fold" => Some(include_bytes!(
             "../../../design/backgrounds/aurora-fold.png"
         )),

@@ -646,6 +646,26 @@ pub fn resizable_surface(
             }
         }
     });
+    if key == "global-settings" {
+        // The compositor configures the transparent root to the logical output.
+        // Monitor geometry alone need not change with fractional desktop zoom.
+        let apply = apply.clone();
+        let preferred = preferred.clone();
+        let bounds = bounds.clone();
+        surface.connect_realize(move |surface| {
+            if let Some(native) = surface.native().and_then(|native| native.surface()) {
+                let bounds = bounds.clone();
+                let apply = apply.clone();
+                let preferred = preferred.clone();
+                native.connect_layout(move |_, width, height| {
+                    let size = (width, height);
+                    if width > 0 && height > 0 && bounds.replace(size) != size {
+                        apply(preferred.get());
+                    }
+                });
+            }
+        });
+    }
     apply(preferred.get());
     if compact {
         return;

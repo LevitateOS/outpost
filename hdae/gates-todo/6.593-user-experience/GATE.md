@@ -539,3 +539,22 @@ a busy loop. Outputs must support DPMS; hardware login timeout validation remain
 pending. Seven idle regression tests pass in the Linux VM, including timeout
 boundary, held input, attempt suppression and activity rearming. Format/diff checks
 pass. Not deployed.
+
+### Global Settings zoom and Workspace wallpaper corrections
+Owner requested transparent surroundings for Global Settings, centered/refitted
+Settings after desktop zoom, immediate full Workspace wallpaper updates, and the
+Overview background selection in Workspaces. Removed the GTK backdrop scrim.
+Zoom now reconfigures native Settings windows and preferred fractional scale,
+dismisses stale dropdown anchors, and refits the panel from logical surface layout
+events without continuous frame polling. Preferred panel size remains saved.
+Wallpaper replacement now schedules full logical Workspace damage as well as full
+output damage, rebuilding the cached Workspace before presentation. Manual wallpaper
+selection includes all bundled artwork, including the legacy Outpost Horizon image;
+automatic initial Workspace selection still uses default-eligible artwork.
+
+Verification: Shell 54, Compositor 240 and Tokens 32 tests pass; strict Shell and
+Compositor Clippy pass. Native output-refit checks cover 640x360 through 1920x1080;
+compositor root/child placement checks cover 640x360 through 3840x2160. Native
+settings page walks and persistence/resize checks pass. Shared-catalog widget
+assertion passes for every named background in both pickers. Hardware zoom/wallpaper confirmation and deployment
+remain pending; installed VM unchanged.

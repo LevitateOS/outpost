@@ -40,7 +40,7 @@ pub fn present(app: &Application) {
         .build();
     window.add_css_class("outpost-system-settings-window");
     let css = gtk::CssProvider::new();
-    css.load_from_data(".outpost-system-settings-window { background: transparent; }\n.outpost-system-settings-backdrop { background: rgba(0,0,0,0.58); }\n.outpost-system-settings-surface { border-radius: 12px; }");
+    css.load_from_data(".outpost-system-settings-window { background: transparent; }\n.outpost-system-settings-backdrop { background: transparent; }\n.outpost-system-settings-surface { border-radius: 12px; }");
     gtk::style_context_add_provider_for_display(
         &gdk::Display::default().unwrap(),
         &css,

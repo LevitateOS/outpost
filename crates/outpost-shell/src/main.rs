@@ -4477,17 +4477,22 @@ fn background_catalog_row(
             false,
         ));
     }
-    choices.extend(outpost_tokens::BACKGROUNDS.iter().filter_map(|background| {
-        if target == "workspace-background" && !background.default_eligible {
-            return None;
-        }
-        Some((
-            background.id.to_owned(),
-            background.name.to_owned(),
-            bundled.join(format!("{}.png", background.id)),
-            false,
-        ))
-    }));
+    choices.extend(
+        outpost_tokens::BACKGROUNDS
+            .iter()
+            .filter(|background| {
+                // Overview already exposes this image under its legacy default value.
+                target == "workspace-background" || background.id != "summary-wallpaper"
+            })
+            .map(|background| {
+                (
+                    background.id.to_owned(),
+                    background.name.to_owned(),
+                    bundled.join(format!("{}.png", background.id)),
+                    false,
+                )
+            }),
+    );
     if let Ok(entries) = fs::read_dir(outpost_tokens::background_library_dir()) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -5994,7 +5999,7 @@ mod tests {
         assert!(source.contains("grid.set_min_children_per_line(2);"));
         assert!(source.contains("grid.set_max_children_per_line(3);"));
         assert!(
-            source.contains("target == \"workspace-background\" && !background.default_eligible")
+            !source.contains("target == \"workspace-background\" && !background.default_eligible")
         );
         assert!(source.contains("if target != \"workspace-background\""));
     }

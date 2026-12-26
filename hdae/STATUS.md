@@ -1,3 +1,14 @@
+# Settings zoom and wallpaper corrections — ready for review
+
+Gate 6.593, improve/user-experience. Transparent Global Settings surroundings;
+zoom reconfigures native roots and refits centered content; wallpaper changes
+invalidate the complete Workspace cache; both manual pickers include all artwork.
+Shell/Compositor/Tokens and strict Clippy pass. Native resize/page walks pass;
+shared-catalog widget assertion also passes. Not deployed. Next: requested
+deployment and hardware visual confirmation.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+No push/merge/gate closure.
+
 # Login display idle timeout — ready for review
 
 Gate 6.593, improve/user-experience. Login-only five-minute DPMS timeout added;

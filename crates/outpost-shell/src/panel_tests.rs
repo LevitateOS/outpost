@@ -432,3 +432,60 @@ fn hot_corner_controls_follow_screen_positions() {
     }
     window.close();
 }
+
+#[test]
+#[ignore = "requires isolated native GTK display and config"]
+fn global_panel_refits_when_logical_output_changes() {
+    assert_eq!(env::var("OUTPOST_SETTINGS_TEST").as_deref(), Ok("1"));
+    gtk::init().unwrap();
+    let surface = GtkBox::new(Orientation::Vertical, 0);
+    surface.set_halign(Align::Center);
+    surface.set_valign(Align::Center);
+    let content = ScrolledWindow::new();
+    content.set_child(Some(&Label::new(Some("Global Settings"))));
+    surface.append(&content);
+    ui::resizable_surface(
+        &surface,
+        &content,
+        909,
+        "global-settings",
+        false,
+        (1120, 780),
+    );
+    let window = show(&surface);
+    for target in ["overview-background", "workspace-background"] {
+        let (catalog, _) = background_catalog_row(
+            "Backgrounds",
+            "",
+            target,
+            Rc::new(std::cell::RefCell::new("default".into())),
+            Rc::new(std::cell::RefCell::new("default".into())),
+            Rc::new(BackgroundCatalogRegistry::default()),
+        );
+        let labels = descendants(catalog.upcast_ref())
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<Label>().ok())
+            .map(|label| label.text().to_string())
+            .collect::<Vec<_>>();
+        for background in outpost_tokens::BACKGROUNDS {
+            assert!(
+                labels.iter().any(|label| label == background.name),
+                "{target} is missing {}",
+                background.name
+            );
+        }
+    }
+    let native = window.surface().unwrap();
+    for size in [(800, 600), (640, 360), (1920, 1080)] {
+        native.emit_by_name::<()>("layout", &[&size.0, &size.1]);
+        let expected = outpost_tokens::panel_size(size, (1120, 780), false);
+        assert_eq!(
+            (surface.width_request(), surface.height_request()),
+            expected
+        );
+        assert_eq!(surface.halign(), Align::Center);
+        assert_eq!(surface.valign(), Align::Center);
+    }
+    window.close();
+    settle();
+}

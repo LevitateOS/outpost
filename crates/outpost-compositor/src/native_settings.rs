@@ -34,6 +34,24 @@ impl NativeSettings {
     }
 }
 impl State {
+    pub fn reconfigure_native_settings(&mut self) {
+        // Popup anchors are invalid after a logical-output change.
+        for (popup, _) in self.native_settings.popups.drain(..) {
+            popup.send_popup_done();
+        }
+        for (index, (window, rect)) in self.native_settings.windows.iter_mut().enumerate() {
+            *rect = native_window_geometry(self.output.size, index == 0);
+            with_states(window.wl_surface(), |states| {
+                fractional_scale::with_fractional_scale(states, |fractional_scale| {
+                    fractional_scale.set_preferred_scale(self.output.scale);
+                });
+            });
+            window.with_pending_state(|state| {
+                state.size = Some((rect.width, rect.height).into());
+            });
+            window.send_configure();
+        }
+    }
     pub fn native_settings_visible(&self) -> bool {
         self.view_mode == ViewMode::Overview
             && self.native_settings.child.is_some()
@@ -225,7 +243,14 @@ mod tests {
     use super::*;
     #[test]
     fn native_settings_root_and_child_dialogs_fit_output() {
-        for (w, h) in [(1280, 800), (1024, 768), (800, 600)] {
+        for (w, h) in [
+            (3840, 2160),
+            (1920, 1080),
+            (1280, 800),
+            (1024, 768),
+            (800, 600),
+            (640, 360),
+        ] {
             let size = (w, h).into();
             assert_eq!(
                 native_window_geometry(size, true),
