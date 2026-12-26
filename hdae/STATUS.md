@@ -1,3 +1,12 @@
+# First Workspace root default — ready
+
+Gate 6.593, improve/user-experience. New users' automatically created Host Access
+Workspace now permits root escalation. Existing preferences and administrator
+restrictions remain unchanged. Targeted Rocky release regression passes across
+fresh/reloaded/legacy/admin-restricted cases. Not deployed; next is continued user
+review or requested deployment. Active skill .agents/skills/hdae-development/SKILL.md;
+reload after context shifts. No push, merge or gate closure.
+
 # Sidebar popup correction — deployed to local VM
 
 Gate 6.593, improve/user-experience. Corrected popup minimum sizing to include CSS

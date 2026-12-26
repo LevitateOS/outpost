@@ -489,3 +489,14 @@ fixed-status regression also passes at 1280x800. Clean release Shell deployed to
 the local VM; temporary automatic popup/protocol diagnostics removed from the
 installed launcher. Compositor and session stayed running during the shell refresh.
 No push, merge or gate closure.
+
+### First Workspace root default
+Owner requested root enabled in the automatically created first Workspace to avoid
+surprising new users. Fresh preferences now set its Host Access root policy to
+Allowed. Existing preference parsing remains conservative, including legacy files
+without a root field; explicit saved restrictions are unchanged. Administrator
+restrictions still intersect the requested policy before sealing. This permits
+normal authenticated escalation; it does not grant sudo authorization.
+The targeted release regression passes on Rocky: fresh default, serialized reload,
+existing/legacy blocked profiles, and administrator root denial. Not deployed; no
+existing Workspace policy changed.

@@ -887,6 +887,9 @@ impl Preferences {
 
     fn fresh(entropy: u64) -> Self {
         let mut preferences = Self::default();
+        // First-run Host Access should behave like a normal desktop. Keep the
+        // parser's conservative fallback so existing profiles are not elevated.
+        preferences.workspace_root_access[0] = RootAccess::Allowed;
         preferences.workspace_backgrounds[0] = choose_workspace_background(
             &preferences.workspace_backgrounds,
             &preferences.active_workspaces,
@@ -19580,6 +19583,38 @@ mod tests {
                 "automatic selection returned {selected}"
             );
         }
+    }
+
+    #[test]
+    fn first_workspace_allows_root_without_elevating_existing_profiles() {
+        let fresh = Preferences::fresh(0);
+        assert_eq!(fresh.workspace_profiles[0], WorkspaceProfile::HostAccess);
+        assert_eq!(fresh.workspace_root_access[0], RootAccess::Allowed);
+        assert_eq!(
+            Preferences::parse(&fresh.serialize()).workspace_root_access[0],
+            RootAccess::Allowed
+        );
+        for existing in ["", "workspace-count=1\n", "workspace.1.root=blocked\n"] {
+            assert_eq!(
+                Preferences::parse(existing).workspace_root_access[0],
+                RootAccess::Blocked
+            );
+        }
+        let policy = MachinePolicy::parse(
+            "version=1\nallowed-profiles=host-access\nallow-root=no\nallow-network=yes\nallow-read-write-shares=yes\nrequire-selinux-enforcing=no\nrequired-selinux-policy=any\n",
+        ).unwrap();
+        let requested = WorkspacePolicy::new(PlatformWorkspaceId::new(1).unwrap())
+            .with_profile(fresh.workspace_profiles[0])
+            .with_root_access(fresh.workspace_root_access[0]);
+        assert_eq!(
+            policy
+                .restrict(requested)
+                .unwrap()
+                .seal()
+                .unwrap()
+                .root_access(),
+            RootAccess::Blocked
+        );
     }
 
     #[test]
