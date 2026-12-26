@@ -1,3 +1,19 @@
+# RTX dd9adb6 deployed and verified
+
+Owner-requested improve/user-experience deployment completed at dd9adb6, including
+peripheral-battery exclusion, live rail battery/volume indicators and hover feedback.
+Clean Rocky+EPEL AArch64 mock build passed in 4m32s, including %check and artifact
+verification. RPM/SRPM plus logs saved locally with matching remote checksums.
+Live sysfs confirmed peripheral 0%/Unknown precedes BAT0 63%/Discharging; a probe
+compiled from the exact new reader selected BAT0 correctly. Only Outpost upgraded.
+Owner notified before OLM restart; active/running, zero restarts, running manager,
+compositor and greeter digests match RPM; rpm -V clean. CIQ 7.3/SELinux unchanged.
+Temporary build sleep inhibitor ended automatically and is absent after deployment.
+Next: owner login and visible battery/rail review. Gesture scope remains pending;
+no new desktop gestures implemented in this deployment. Gate 6.593 open; no push,
+merge or closure. Prior d976bfa RPM retained for rollback.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # System battery selection and gesture request
 
 Gate 6.593, improve/user-experience. Owner supplied a report that peripheral

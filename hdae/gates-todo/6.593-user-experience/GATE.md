@@ -1290,3 +1290,29 @@ Battery verification: six direct system-status tests passed, Rocky Shell 59 pass
 (19 display-dependent ignored), strict all-target Clippy, formatting and diff
 checks passed. Log: VM /tmp/outpost-battery-scope-check.log. Signed commit on
 improve/user-experience; no push or deployment.
+
+
+### RTX deployment of dd9adb6
+Deployed exact dd9adb64fedde678d683ae587e7c2c70c9ce3859 after owner request.
+Source archive SHA256 local/remote:
+07eb4dc2b73b65e3d9fe1fd6e9757dfe71cd351a722e881b304fbbb36681bb4d.
+Clean rocky+epel-10-aarch64 mock build (_smp_build_ncpus=8) passed in 4m32s;
+all ten targets, %check and artifact verifier passed. Temporary systemd-inhibit
+sleep block covered only the mock command; absent after completion.
+Live sysfs enumerated Device-scoped HID battery 0%/Unknown before BAT0
+63%/Discharging, AC0 online=0. Standalone probe including the exact Shell
+system_status.rs reader asserted its result equals BAT0; passed.
+
+Artifacts: /home/gmk/outpost-enablement/outpost-mock-epel-dd9adb6/ on RTX.
+Local RPMs in repository root (ignored), logs .cache/outpost-rpm/mock-dd9adb6/.
+Matching local/remote SHA256:
+- Binary: 5147b0f4f1558f1c1e653a728fb5c8710ca604719c48eb98d52c87eec5e7d550
+- SRPM: f4183884f34a58014188d10ecd8dc1f6bde4e0abf0af3d465c22326a6823228f
+DNF upgraded only Outpost to 0.1.0-0.1.gitdd9adb64fedd.el10.aarch64; newly
+specified pw-play and freedesktop sound theme dependencies were already installed.
+After restart notice OLM started at 22:26:50 UTC, active/running, MainPID 56150,
+NRestarts=0. Running OLM 56150/56184, compositor 56211, greeter 56290 match RPM
+SHA256 digests; rpm -V clean. CIQ 7.3.9-1.2.spark1 and SELinux Enforcing retained.
+Prior d976bfa mock RPM retained for rollback. Physical UI acceptance pending;
+gesture follow-up unchanged. No kernel/sleep configuration edits, push, merge
+or gate closure.
