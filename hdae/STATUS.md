@@ -1,3 +1,14 @@
+# Login splash — ready for review
+
+Gate 6.593, improve/user-experience. Login starts black, fades in the logo,
+completes one pulse and reveals the form (1.8 s). Optional transparent PNG at
+/etc/outpost/login-logo.png; bounded decoder with native mark fallback. Lock mode
+bypasses startup animation; reduced motion uses a steady hold. Seven Greeter and
+two compositor tests plus native GTK lifecycle/image test pass; strict Clippy
+passes. Centered native screenshot inspected. Not deployed; next requested
+hardware boot review/deployment. Active skill .agents/skills/hdae-development/SKILL.md;
+reload after context shifts. No push/merge/gate closure.
+
 # Overview footer feedback — ready for review
 
 Gate 6.593, improve/user-experience. Owner confirmed Overview footer changes:

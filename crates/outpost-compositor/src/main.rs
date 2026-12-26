@@ -1608,6 +1608,7 @@ fn create_workspace_buffers(
     physical_size: Size<i32, Physical>,
     index: usize,
     background: &str,
+    login: bool,
 ) -> Result<WorkspaceBuffers, Box<dyn std::error::Error>> {
     Ok(WorkspaceBuffers {
         gpu: None,
@@ -1618,8 +1619,23 @@ fn create_workspace_buffers(
             Transform::Normal,
             None,
         ),
-        wallpaper: create_workspace_wallpaper(physical_size, index, background)?,
-        tint: workspace_tint(background),
+        wallpaper: if login {
+            MemoryRenderBuffer::from_slice(
+                &vec![0; physical_size.w as usize * physical_size.h as usize * 4],
+                Fourcc::Xrgb8888,
+                (physical_size.w, physical_size.h),
+                1,
+                Transform::Normal,
+                None,
+            )
+        } else {
+            create_workspace_wallpaper(physical_size, index, background)?
+        },
+        tint: if login {
+            outpost_tokens::WorkspaceTint(0, 0, 0)
+        } else {
+            workspace_tint(background)
+        },
     })
 }
 
@@ -8393,6 +8409,7 @@ impl State {
             self.output.physical_size,
             index,
             &self.preferences.workspace_backgrounds[index],
+            false,
         )
         .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
         let mut shell = spawn_workspace_shell(
@@ -12219,6 +12236,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .get(index)
                     .map(String::as_str)
                     .unwrap_or("default"),
+                greeter_mode,
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -18771,6 +18789,21 @@ mod tests {
                 "XDG_SESSION_TYPE=wayland",
             ]
         );
+    }
+
+    #[test]
+    fn greeter_starts_black_instead_of_exposing_workspace_artwork() {
+        let mut buffers =
+            create_workspace_buffers((64, 40).into(), 0, "nomad-trail", true).unwrap();
+        buffers
+            .wallpaper
+            .render()
+            .draw(|pixels| {
+                assert_eq!(pixels.len(), 64 * 40 * 4);
+                assert!(pixels.iter().all(|byte| *byte == 0));
+                Ok::<_, std::convert::Infallible>(Vec::new())
+            })
+            .unwrap();
     }
 
     #[test]

@@ -580,3 +580,21 @@ and the hovered Settings button is visibly inset. Preview retained in the test
 VM at /home/outpost/footer-review/overview-footer-640.png; test and Clippy logs at
 /home/outpost/footer-tests.log and /home/outpost/footer-clippy.log.
 Not deployed; owner visual/hardware-pointer review remains pending. No push/merge.
+
+### Login startup splash
+Owner approved black startup, an alpha-based reveal/pulse usable with arbitrary
+transparent PNGs, and at least one complete pulse even on fast boots. Implemented
+in existing GTK greeter with presentation-clock timing: 400 ms fade-in, one 1 s
+brightness pulse, 400 ms reveal. Login controls stay insensitive until the splash
+finishes; lock mode bypasses it. Reduced motion substitutes a steady hold.
+Optional /etc/outpost/login-logo.png preserves transparency/aspect ratio and
+replaces the entire mark/caption; missing/invalid/oversized images fall back to
+the existing native Outpost mark. The pre-greeter compositor now allocates an
+opaque black workspace backdrop, preventing the observed random wallpaper flash.
+No new renderer/dependency or external service. Planned single signed commit,
+remaining on improve/user-experience; no deployment or push authorized this turn.
+Seven Greeter unit tests and two compositor greeter tests pass. Native GTK
+transparent-PNG loading, invalid/missing fallback, full-pulse hold and login release
+pass. Strict all-target Greeter/Compositor Clippy passes. Inspected centered native
+capture at /tmp/outpost-login-splash.png. Hardware boot review and deployment remain
+pending; no lock-screen behavior changed.

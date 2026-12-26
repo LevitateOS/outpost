@@ -21,6 +21,8 @@ use outpost_login_manager::{
     write_system_action_request,
 };
 
+mod startup;
+
 const APPLICATION_ID: &str = "org.resf.Outpost.Greeter";
 const DEFAULT_SOCKET: &str = "/run/outpost/login-manager-v1.sock";
 const WALLPAPER_PATH: &str = "/usr/share/outpost/backgrounds/ember-reach.png";
@@ -512,6 +514,9 @@ fn build_ui(application: &Application) {
     power.connect_clicked(|_| system_action(SystemAction::PowerOff));
     footer.append(&power);
     content.add_overlay(&footer);
+    if !lock_mode {
+        startup::install(&transition_overlay, &root, &username, reduced_motion.get());
+    }
     window.set_child(Some(&transition_overlay));
     window.present();
     username.grab_focus();
@@ -653,6 +658,7 @@ fn stylesheet() -> String {
          .outpost-mark.accepted-motion .tile-2 {{ transform: translate(-5px, 5px); }}\n\
          .outpost-mark.accepted-motion .tile-3 {{ transform: translate(5px, -5px); }}\n\
          .outpost-mark.accepted-motion .tile-4 {{ transform: translate(-5px, -5px); }}\n\
+         .startup-cover {{ background: #000000; }}\n\
          .session-cover {{ background: #071315; opacity: 0; }}\n\
          .session-cover.session-transition {{ opacity: 1; transition: opacity 600ms cubic-bezier(0.4, 0.0, 0.2, 1); }}\n\
          .session-cover.session-transition-reduced {{ opacity: 1; transition: opacity 140ms linear; }}\n\
@@ -742,7 +748,7 @@ mod tests {
         );
         assert_eq!(
             login_background_selection((outpost_tokens::BACKGROUNDS.len() + 1) as u32).as_deref(),
-            Some(outpost_tokens::BACKGROUNDS[7].id)
+            Some(outpost_tokens::BACKGROUNDS.last().unwrap().id)
         );
         assert_eq!(
             login_background_selection((outpost_tokens::BACKGROUNDS.len() + 2) as u32),

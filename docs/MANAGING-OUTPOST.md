@@ -95,3 +95,19 @@ desktop session.
 
 Development RPMs are currently unsigned. Resolve package signing, repository
 publication, licensing, and release policy before production deployment.
+
+### Login startup logo
+
+The login screen starts black, fades in its logo, completes one gentle pulse,
+then reveals the login form. This takes about 1.8 seconds, including on fast boots.
+Reduced motion uses a fade and a quiet hold instead of pulsing. Lock screens skip
+this startup sequence.
+
+To replace the Outpost splash mark, install a readable transparent PNG at
+`/etc/outpost/login-logo.png` (for example, root-owned with mode `0644`). The next
+login-screen startup uses it automatically, preserving its colors, transparency,
+and aspect ratio. Include any desired lettering in the image; replacement artwork
+does not receive an additional Outpost caption. The image is fitted to a 240-pixel
+logical icon size. Use a PNG no larger than 4096×4096 pixels and 8 MiB. Missing or
+invalid artwork falls back to the built-in Outpost mark. RPM updates do not replace
+this optional administrator-owned file.

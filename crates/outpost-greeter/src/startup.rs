@@ -1,0 +1,213 @@
+//! Login-only branding, animated by GTK's presentation clock.
+use super::*;
+
+const LOGO_PATH: &str = "/etc/outpost/login-logo.png";
+const MAX_LOGO_BYTES: u64 = 8 * 1024 * 1024;
+
+fn smooth(value: f64) -> f64 {
+    let x = value.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+// One complete pulse is guaranteed before revealing the already-built form.
+fn frame(seconds: f64, reduced: bool) -> (f64, f64) {
+    let reveal = smooth((seconds - 1.4) / 0.4);
+    let logo = if reduced {
+        smooth(seconds / 0.4)
+    } else if seconds < 0.4 {
+        0.8 * smooth(seconds / 0.4)
+    } else {
+        let phase = ((seconds - 0.4) / 1.0).clamp(0.0, 1.0);
+        0.8 + 0.2 * (std::f64::consts::PI * phase).sin().powi(2)
+    };
+    (logo, 1.0 - reveal)
+}
+
+fn valid_png_header(bytes: &[u8]) -> bool {
+    if bytes.len() < 33 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
+        return false;
+    }
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    width > 0 && height > 0 && width <= 4096 && height <= 4096
+}
+
+fn custom_logo(path: &std::path::Path) -> Option<gdk::Texture> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_LOGO_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_LOGO_BYTES || !valid_png_header(&bytes) {
+        return None;
+    }
+    gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes)).ok()
+}
+
+pub fn install(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool) {
+    let cover = GtkBox::new(Orientation::Vertical, 0);
+    cover.add_css_class("startup-cover");
+    cover.set_hexpand(true);
+    cover.set_vexpand(true);
+    let center = GtkBox::new(Orientation::Vertical, 20);
+    center.set_halign(Align::Center);
+    center.set_valign(Align::Center);
+    center.set_hexpand(true);
+    center.set_vexpand(true);
+    if let Some(texture) = custom_logo(std::path::Path::new(LOGO_PATH)) {
+        let image = Image::from_paintable(Some(&texture));
+        image.set_pixel_size(240);
+        center.append(&image);
+    } else {
+        let mark = four_square_mark();
+        mark.set_halign(Align::Center);
+        center.append(&mark);
+        let name = Label::new(Some("OUTPOST"));
+        name.add_css_class("brand-name");
+        center.append(&name);
+    }
+    center.set_opacity(0.0);
+    cover.append(&center);
+    overlay.add_overlay(&cover);
+    login.set_sensitive(false);
+    let overlay = overlay.downgrade();
+    let login = login.downgrade();
+    let focus = focus.downgrade();
+    let started = Cell::new(None);
+    cover.add_tick_callback(move |cover, clock| {
+        let start = started.get().unwrap_or_else(|| {
+            let now = clock.frame_time();
+            started.set(Some(now));
+            now
+        });
+        let elapsed = (clock.frame_time() - start).max(0) as f64 / 1_000_000.0;
+        let (logo_alpha, cover_alpha) = frame(elapsed, reduced);
+        center.set_opacity(logo_alpha);
+        cover.set_opacity(cover_alpha);
+        if elapsed >= 1.8 {
+            if let Some(login) = login.upgrade() {
+                login.set_sensitive(true);
+            }
+            if let Some(overlay) = overlay.upgrade() {
+                overlay.remove_overlay(cover);
+            }
+            if let Some(focus) = focus.upgrade() {
+                focus.grab_focus();
+            }
+            return glib::ControlFlow::Break;
+        }
+        glib::ControlFlow::Continue
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn black_start_and_full_pulse_precede_login_reveal() {
+        assert_eq!(frame(0.0, false), (0.0, 1.0));
+        assert_eq!(frame(0.4, false), (0.8, 1.0));
+        assert_eq!(frame(0.9, false), (1.0, 1.0));
+        assert_eq!(frame(1.4, false), (0.8, 1.0));
+        assert!((frame(1.6, false).1 - 0.5).abs() < 1e-9);
+        assert_eq!(frame(1.8, false).1, 0.0);
+        assert_eq!(frame(10.0, false).1, 0.0);
+    }
+
+    #[test]
+    fn reduced_motion_has_no_pulse_and_same_readable_hold() {
+        assert_eq!(frame(0.0, true), (0.0, 1.0));
+        for time in [0.4, 0.9, 1.4] {
+            assert_eq!(frame(time, true), (1.0, 1.0));
+        }
+    }
+
+    #[test]
+    fn replacement_logo_accepts_arbitrary_aspect_ratios_with_bounded_decode() {
+        let mut header = vec![0; 33];
+        header[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+        header[12..16].copy_from_slice(b"IHDR");
+        for (w, h, valid) in [
+            (800_u32, 200_u32, true),
+            (200, 800, true),
+            (0, 20, false),
+            (5000, 100, false),
+        ] {
+            header[16..20].copy_from_slice(&w.to_be_bytes());
+            header[20..24].copy_from_slice(&h.to_be_bytes());
+            assert_eq!(valid_png_header(&header), valid);
+        }
+        assert!(!valid_png_header(b"not an image"));
+    }
+}
+
+#[cfg(test)]
+mod native_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires isolated GTK display"]
+    fn splash_holds_then_releases_login_and_loads_transparent_png() {
+        gtk::init().unwrap();
+        let provider = gtk::CssProvider::new();
+        provider.load_from_data(&stylesheet());
+        gtk::style_context_add_provider_for_display(
+            &gdk::Display::default().unwrap(),
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_USER + 2,
+        );
+        let pixels = glib::Bytes::from_owned([255_u8, 180, 40, 128].repeat(16));
+        let texture = gdk::MemoryTexture::new(8, 2, gdk::MemoryFormat::R8g8b8a8, &pixels, 32);
+        let path = std::env::temp_dir().join(format!("outpost-splash-{}.png", std::process::id()));
+        texture.save_to_png(&path).unwrap();
+        let decoded = custom_logo(&path).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (8, 2));
+        std::fs::write(&path, b"invalid PNG").unwrap();
+        assert!(custom_logo(&path).is_none());
+        std::fs::remove_file(&path).unwrap();
+        assert!(custom_logo(&path).is_none());
+
+        let login = Overlay::new();
+        let entry = Entry::new();
+        login.set_child(Some(&entry));
+        let overlay = Overlay::new();
+        overlay.set_child(Some(&login));
+        install(&overlay, &login, &entry, false);
+        assert!(!login.is_sensitive());
+        let window = gtk::Window::builder()
+            .decorated(false)
+            .default_width(800)
+            .default_height(600)
+            .child(&overlay)
+            .build();
+        window.present();
+        let started = std::time::Instant::now();
+        let mut captured = false;
+        while started.elapsed() < Duration::from_millis(2400) {
+            while glib::MainContext::default().iteration(false) {}
+            if started.elapsed() < Duration::from_millis(1400) {
+                assert!(!login.is_sensitive());
+            }
+            if !captured && started.elapsed() >= Duration::from_millis(850) {
+                captured = true;
+                if let Some(path) = env::var_os("OUTPOST_SPLASH_CAPTURE") {
+                    let snapshot = gtk::Snapshot::new();
+                    gtk::WidgetPaintable::new(Some(&window)).snapshot(
+                        &snapshot,
+                        f64::from(window.width()),
+                        f64::from(window.height()),
+                    );
+                    window
+                        .renderer()
+                        .unwrap()
+                        .render_texture(snapshot.to_node().unwrap(), None)
+                        .save_to_png(path)
+                        .unwrap();
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(login.is_sensitive());
+        assert_eq!(overlay.first_child(), overlay.last_child());
+        window.close();
+    }
+}
