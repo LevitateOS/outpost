@@ -194,14 +194,19 @@ pub fn date_panel_button(
 
     let clock = GtkBox::new(Orientation::Vertical, 0);
     clock.set_halign(Align::Center);
+    let weekday = Label::new(None);
+    weekday.add_css_class("outpost-date-day");
+    weekday.add_css_class("outpost-date-weekday");
     let date = Label::new(None);
     date.add_css_class("outpost-date-day");
     let time = Label::new(None);
     time.add_css_class("outpost-date-time");
+    clock.append(&weekday);
     clock.append(&date);
     clock.append(&time);
     let update_clock = move || {
-        let (date_text, time_text) = crate::date_labels();
+        let (weekday_text, date_text, time_text) = crate::date_labels();
+        weekday.set_text(&weekday_text);
         date.set_text(&date_text);
         time.set_text(&time_text);
         gtk::glib::ControlFlow::Continue

@@ -157,7 +157,8 @@ pub fn watch(workspace: usize, window: &ApplicationWindow, layout: Layout) {
         let icon = (24.0 * ratio).round() as i32;
         let status_icon = (20.0 * ratio).round() as i32;
         let padding = (6.0 * ratio).round() as i32;
-        provider.load_from_data(&format!(".outpost-rail {{ padding: {padding}px; }} .outpost-rail > button, .outpost-rail .outpost-running-windows > button {{ min-width: {target}px; min-height: {target}px; }} .outpost-rail button.outpost-status-button {{ min-width: {status_target}px; min-height: {status_target}px; }} .outpost-rail .outpost-date-day {{ font-size: {}px; }} .outpost-rail .outpost-date-time {{ font-size: {}px; }}", (9.0*ratio).round(), (11.0*ratio).round()));
+        let clock_padding = (2.0 * ratio).round() as i32;
+        provider.load_from_data(&format!(".outpost-rail {{ padding: {padding}px; }} .outpost-rail > button, .outpost-rail .outpost-running-windows > button {{ min-width: {target}px; min-height: {target}px; }} .outpost-rail button.outpost-status-button {{ min-width: {status_target}px; min-height: {status_target}px; }} .outpost-rail button.outpost-date-button {{ padding: {clock_padding}px 2px; }} .outpost-rail .outpost-date-day {{ font-size: {}px; }} .outpost-rail .outpost-date-time {{ font-size: {}px; }}", (9.0*ratio).round(), (11.0*ratio).round()));
         fn resize_icons(widget: &gtk::Widget, normal: i32, small: i32, status: bool) {
             if widget.is::<Button>() {
                 widget.set_size_request(-1, -1);
@@ -263,6 +264,19 @@ mod tests {
                     .iter()
                     .find(|w| w.tooltip_text().as_deref() == Some("Show Overview"))
                     .unwrap();
+                let clock = date.clone().downcast::<Button>().unwrap().child().unwrap();
+                let weekday = clock.first_child().unwrap().downcast::<Label>().unwrap();
+                let calendar_date = weekday.next_sibling().unwrap();
+                let time = calendar_date.next_sibling().unwrap();
+                assert!(weekday.has_css_class("outpost-date-weekday"));
+                assert!(!weekday.text().is_empty());
+                let day_bounds = weekday.compute_bounds(date).unwrap();
+                let date_bounds = calendar_date.compute_bounds(date).unwrap();
+                let time_bounds = time.compute_bounds(date).unwrap();
+                assert!(day_bounds.y() + day_bounds.height() <= date_bounds.y());
+                assert!(date_bounds.y() + date_bounds.height() <= time_bounds.y());
+                assert!(day_bounds.y() >= 0.0);
+                assert!(time_bounds.y() + time_bounds.height() <= date.height() as f32);
                 let first = overview.compute_bounds(&w).unwrap();
                 let last = date.compute_bounds(&w).unwrap();
                 assert!(if horizontal {

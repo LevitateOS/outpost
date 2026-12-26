@@ -5446,10 +5446,13 @@ fn format_rail_time(hour: i32, minute: i32, format: ClockFormat) -> String {
     }
 }
 
-fn date_labels() -> (String, String) {
+fn date_labels() -> (String, String, String) {
     let Ok(now) = glib::DateTime::now_local() else {
-        return ("Date".to_owned(), "Time".to_owned());
+        return ("Day".to_owned(), "Date".to_owned(), "Time".to_owned());
     };
+    let weekday = now
+        .format("%a")
+        .map_or_else(|_| "Day".to_owned(), |value| value.to_string());
     let date = now
         .format("%b %-d")
         .map_or_else(|_| "Date".to_owned(), |value| value.to_string());
@@ -5463,7 +5466,7 @@ fn date_labels() -> (String, String) {
         })
         .unwrap_or_default();
     let time = format_rail_time(now.hour(), now.minute(), format);
-    (date, time)
+    (weekday, date, time)
 }
 
 fn issue_command(command: &str) -> bool {

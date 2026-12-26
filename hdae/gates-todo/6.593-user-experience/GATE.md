@@ -942,3 +942,12 @@ removed by restarting onto the normal installed executable. Temporarily paused
 old orphan compositors were resumed; no old sessions were terminated.
 Development binary deployment, RPM metadata unchanged. Owner review pending;
 no push, merge or gate closure.
+
+
+Weekday follow-up: owner accepted the top-rail popup fix, then requested weekday
+above date/time. Added a localized abbreviated weekday using the existing local
+clock refresh and date styling. Reduced proportional clock padding to fit three
+lines at 48px without enlarging the rail. Shell 55 tests pass; native four-edge,
+three-size check passes (25.67s), including label order and unclipped bounds.
+Top-rail screenshot inspected. Source committed; running VM not redeployed for
+this addition. No push/merge or gate closure.

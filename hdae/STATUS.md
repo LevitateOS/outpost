@@ -1,3 +1,12 @@
+# Rail weekday added — tested, not deployed
+
+Owner accepted the top-rail fix. Added localized abbreviated weekday above date
+and time with matching style and proportional padding. Shell 55 tests and native
+four-edge/three-size layout/popup test pass; three clock lines remain unclipped,
+including the 48px horizontal rail. Top capture inspected. Running VM retains
+b2337cb; this weekday addition has not been deployed. Gate 6.593 remains open.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Top-rail popup sizing fixed and deployed
 
 Gate 6.593, improve/user-experience. GTK received clicks but closed oversized
