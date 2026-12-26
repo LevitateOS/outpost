@@ -111,3 +111,9 @@ does not receive an additional Outpost caption. The image is fitted to a 240-pix
 logical icon size. Use a PNG no larger than 4096×4096 pixels and 8 MiB. Missing or
 invalid artwork falls back to the built-in Outpost mark. RPM updates do not replace
 this optional administrator-owned file.
+
+After successful sign-in, the login form fades to the same logo, completes a pulse,
+and fades the logo to black before changing sessions. The desktop fades in over
+600 ms once its active rails have submitted their first buffers. An eight-second
+startup fallback keeps shell recovery visible if a rail fails to start. Authentication
+failures stay on the login form; screen unlocking retains its existing short fade.

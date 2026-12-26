@@ -73,7 +73,7 @@ use smithay::{
             },
             gles::GlesTexture,
             pixman::PixmanRenderer,
-            utils::{draw_render_elements, on_commit_buffer_handler},
+            utils::{draw_render_elements, on_commit_buffer_handler, with_renderer_surface_state},
         },
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::primary_gpu,
@@ -4124,6 +4124,7 @@ struct State {
     pending_input_at: Option<Instant>,
     start_time: Instant,
     session_fade_started: Option<Instant>,
+    session_fade_pending: bool,
     _session: LibSeatSession,
     output: DirectOutput,
     wl_output: Output,
@@ -7526,6 +7527,7 @@ impl State {
         let hidden = self.screensaver_preview.is_some()
             || self.screensaver.is_covering()
             || self.session_fade_started.is_some()
+            || self.session_fade_pending
             || self.idle_runtime.sleep_fade.is_some();
         let Some(cursor) = self.output.cursor.as_mut() else {
             return;
@@ -7578,6 +7580,32 @@ impl State {
         }
         self.prune_dead_surfaces();
         let now = Instant::now();
+        if self.session_fade_pending {
+            let rails_ready = self
+                .workspace_active
+                .iter()
+                .enumerate()
+                .all(|(index, active)| {
+                    !active
+                        || self.surfaces.iter().any(|record| {
+                            record.workspace == index
+                                && record.role == SurfaceRole::Rail
+                                && with_renderer_surface_state(&record.surface, |state| {
+                                    state.buffer().is_some()
+                                })
+                                .unwrap_or(false)
+                        })
+                });
+            // Do not leave a failed shell hidden forever; recovery remains available.
+            if rails_ready
+                || now.saturating_duration_since(self.start_time) >= Duration::from_secs(8)
+            {
+                self.session_fade_pending = false;
+                self.session_fade_started = Some(now);
+                self.output_dirty = true;
+                self.full_output_damage = true;
+            }
+        }
         self.refresh_notification_toasts(now)?;
         self.refresh_workspace_resource_samples(now);
         if self
@@ -7749,11 +7777,15 @@ impl State {
                 self.workspace_creation.clone(),
                 &native_surfaces,
                 screensaver_buffer.as_ref(),
-                session_fade_alpha(
-                    self.session_fade_started,
-                    animation_now,
-                    self.preferences.reduced_motion,
-                ),
+                if self.session_fade_pending {
+                    1.0
+                } else {
+                    session_fade_alpha(
+                        self.session_fade_started,
+                        animation_now,
+                        self.preferences.reduced_motion,
+                    )
+                },
                 self.idle_runtime.sleep_fade.as_ref().map_or(0.0, |fade| {
                     fade.alpha(animation_now, self.preferences.reduced_motion)
                 }),
@@ -12304,7 +12336,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         next_content_frame_at: Instant::now(),
         pending_input_at: None,
         start_time: Instant::now(),
-        session_fade_started: (!greeter_mode).then(Instant::now),
+        session_fade_started: None,
+        session_fade_pending: !greeter_mode,
         _session: session,
         output,
         wl_output,
@@ -13449,7 +13482,7 @@ fn create_session_transition_overlay(
         cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
     {
         let context = cairo::Context::new(&surface)?;
-        context.set_source_rgb(7.0 / 255.0, 19.0 / 255.0, 21.0 / 255.0);
+        context.set_source_rgb(0.0, 0.0, 0.0);
         context.paint()?;
     }
     surface.flush();
@@ -20588,6 +20621,20 @@ mod tests {
             transition.frame(started_at + REDUCED_MOTION_VIEW_DURATION),
             to
         );
+    }
+
+    #[test]
+    fn desktop_handoff_cover_is_opaque_black() {
+        let mut buffer = create_session_transition_overlay((8, 8).into()).unwrap();
+        buffer
+            .render()
+            .draw(|pixels| {
+                for pixel in pixels.as_chunks::<4>().0 {
+                    assert_eq!(u32::from_ne_bytes(*pixel), 0xff000000);
+                }
+                Ok::<_, std::convert::Infallible>(Vec::new())
+            })
+            .unwrap();
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use std::{
     cell::Cell,
     env,
-    io::Read,
+    io::{BufRead, Read},
     os::unix::net::UnixStream,
     rc::Rc,
     sync::{Arc, Mutex},
@@ -202,6 +202,8 @@ fn build_ui(application: &Application) {
         let mark = mark.clone();
         let submitting = Rc::clone(&submitting);
         let application = application.clone();
+        let departure_overlay = transition_overlay.clone();
+        let departure_login = root.clone();
         let twelve_hour_clock = Rc::clone(&twelve_hour_clock);
         let high_contrast = Rc::clone(&high_contrast);
         let selected_background_for_submit = Rc::clone(&selected_background);
@@ -242,6 +244,9 @@ fn build_ui(application: &Application) {
             let reduced_motion_clone = Rc::clone(&transition_reduced_motion);
             let submitting_clone = Rc::clone(&submitting);
             let application_clone = application.clone();
+            let departure_overlay = departure_overlay.clone();
+            let departure_login = departure_login.clone();
+            let departure_focus = username.clone();
             let pending = Arc::new(Mutex::new(None));
             let pending_worker = Arc::clone(&pending);
             std::thread::spawn(move || {
@@ -273,11 +278,22 @@ fn build_ui(application: &Application) {
                         if !reduced_motion {
                             mark_clone.add_css_class("accepted-motion");
                         }
-                        root_clone.add_css_class(if reduced_motion {
-                            "session-transition-reduced"
+                        if !lock_mode {
+                            sign_in_clone.set_sensitive(false);
+                            submitting_clone.set(true);
+                            startup::depart(
+                                &departure_overlay,
+                                &departure_login,
+                                &departure_focus,
+                                reduced_motion,
+                            );
                         } else {
-                            "session-transition"
-                        });
+                            root_clone.add_css_class(if reduced_motion {
+                                "session-transition-reduced"
+                            } else {
+                                "session-transition"
+                            });
+                        }
                         if lock_mode {
                             let application = application_clone.clone();
                             glib::timeout_add_local_once(Duration::from_millis(680), move || {
@@ -574,8 +590,15 @@ fn authenticate(
         return AuthenticationResponse::Failed;
     }
     let _ = stream.shutdown(std::net::Shutdown::Write);
+    read_authentication_reply(stream)
+}
+
+fn read_authentication_reply(stream: impl Read) -> AuthenticationResponse {
     let mut response = String::new();
-    if stream.take(32).read_to_string(&mut response).is_err() {
+    if std::io::BufReader::new(stream.take(32))
+        .read_line(&mut response)
+        .is_err()
+    {
         return AuthenticationResponse::Failed;
     }
     match response.trim() {
@@ -736,6 +759,22 @@ mod tests {
     fn sessions_are_bounded_to_the_manager_supplied_catalog() {
         let sessions = vec![("outpost".to_owned(), "Outpost".to_owned())];
         assert_eq!(default_session_index(&sessions), 0);
+    }
+
+    #[test]
+    fn acceptance_is_delivered_before_the_manager_closes_the_connection() {
+        use std::io::Write;
+        let (reader, mut manager) = UnixStream::pair().unwrap();
+        reader
+            .set_read_timeout(Some(Duration::from_millis(100)))
+            .unwrap();
+        manager.write_all(b"v1 accepted\n").unwrap();
+        assert_eq!(
+            read_authentication_reply(reader),
+            AuthenticationResponse::Accepted
+        );
+        // The manager still owns this connection during its handoff delay.
+        assert!(manager.peer_addr().is_ok());
     }
 
     #[test]

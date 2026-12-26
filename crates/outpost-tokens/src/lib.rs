@@ -644,6 +644,10 @@ pub const SPACE_2: i32 = 8;
 pub const SPACE_3: i32 = 12;
 pub const SPACE_4: i32 = 16;
 pub const SPACE_6: i32 = 24;
+// Shared greeter/manager handoff budget: fade to black, pulse, fade logo out.
+pub const LOGIN_HANDOFF_ANIMATION_MS: u64 = 2200;
+pub const LOGIN_HANDOFF_GRACE_MS: u64 = 200;
+
 pub const RAIL_WIDTH: i32 = 62;
 pub const CONTROL_TARGET: i32 = 44;
 pub const STATUS_CONTROL_TARGET: i32 = 28;

@@ -598,3 +598,21 @@ transparent-PNG loading, invalid/missing fallback, full-pulse hold and login rel
 pass. Strict all-target Greeter/Compositor Clippy passes. Inspected centered native
 capture at /tmp/outpost-login-splash.png. Hardware boot review and deployment remain
 pending; no lock-screen behavior changed.
+
+### Login-to-desktop animation and fade
+Owner requested gentle splash-to-login reveal and the same short animation after
+successful login. Kept the existing 400 ms eased startup reveal. Successful login
+now fades into the shared replaceable logo, plays one full pulse, fades the logo
+out to opaque black, then hands off to a matching black desktop cover. The desktop
+600 ms reveal begins after active rail buffers arrive, with an 8 s recovery bound.
+Reduced motion uses steady logo timing and the existing short desktop fade. Lock
+mode retains its prior transition. Manager delay and animation duration share
+tokens (2.2 s animation plus 200 ms scheduling grace).
+
+Found and fixed an existing handoff race: the greeter waited for EOF after the
+acceptance line, but the manager closed the socket only after its fade budget.
+Bounded line reading now delivers acceptance while the manager connection remains
+open. A Unix socket-pair regression tests this without closing the writer.
+Nine Greeter tests, the native incoming/outgoing lifecycle and transparent-PNG test,
+243 compositor tests and 28 login-manager tests pass. Strict all-target Greeter, Compositor and Login Manager Clippy passes.
+Not deployed; physical boot/login handoff review remains pending. No push/merge.

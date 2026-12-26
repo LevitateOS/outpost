@@ -53,7 +53,9 @@ mod linux {
     const SMART_CARD_PAM_SERVICE: &str = "outpost-smartcard";
     const GREETER_PAM_SERVICE: &str = "outpost-greeter";
     const GREETER_USER: &str = "outpost-greeter";
-    const GREETER_ACCEPTED_TRANSITION_DELAY: Duration = Duration::from_millis(680);
+    const GREETER_ACCEPTED_TRANSITION_DELAY: Duration = Duration::from_millis(
+        outpost_tokens::LOGIN_HANDOFF_ANIMATION_MS + outpost_tokens::LOGIN_HANDOFF_GRACE_MS,
+    );
     const DEFAULT_LOGIN_BACKGROUND_PATH: &str = "/usr/share/outpost/backgrounds/ember-reach.png";
     const USER_LOGIN_BACKGROUND_DIRECTORY: &str = "/var/lib/outpost";
     const USER_LOGIN_BACKGROUND_PATH: &str = "/var/lib/outpost/login-background.user.png";

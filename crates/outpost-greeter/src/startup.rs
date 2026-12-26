@@ -43,6 +43,19 @@ fn custom_logo(path: &std::path::Path) -> Option<gdk::Texture> {
 }
 
 pub fn install(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool) {
+    animate(overlay, login, focus, reduced, false);
+}
+
+pub fn depart(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool) {
+    animate(overlay, login, focus, reduced, true);
+}
+
+fn departure_frame(seconds: f64, reduced: bool) -> (f64, f64) {
+    let (logo, remaining) = frame((seconds - 0.4).max(0.0), reduced);
+    (logo * remaining, smooth(seconds / 0.4))
+}
+
+fn animate(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool, exiting: bool) {
     let cover = GtkBox::new(Orientation::Vertical, 0);
     cover.add_css_class("startup-cover");
     cover.set_hexpand(true);
@@ -66,6 +79,7 @@ pub fn install(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool)
     }
     center.set_opacity(0.0);
     cover.append(&center);
+    cover.set_opacity(if exiting { 0.0 } else { 1.0 });
     overlay.add_overlay(&cover);
     login.set_sensitive(false);
     let overlay = overlay.downgrade();
@@ -79,10 +93,23 @@ pub fn install(overlay: &Overlay, login: &Overlay, focus: &Entry, reduced: bool)
             now
         });
         let elapsed = (clock.frame_time() - start).max(0) as f64 / 1_000_000.0;
-        let (logo_alpha, cover_alpha) = frame(elapsed, reduced);
+        let (logo_alpha, cover_alpha) = if exiting {
+            departure_frame(elapsed, reduced)
+        } else {
+            frame(elapsed, reduced)
+        };
         center.set_opacity(logo_alpha);
         cover.set_opacity(cover_alpha);
-        if elapsed >= 1.8 {
+        let duration = if exiting {
+            outpost_tokens::LOGIN_HANDOFF_ANIMATION_MS as f64 / 1000.0
+        } else {
+            1.8
+        };
+        if elapsed >= duration {
+            if exiting {
+                // Keep opaque black until the manager replaces this session.
+                return glib::ControlFlow::Break;
+            }
             if let Some(login) = login.upgrade() {
                 login.set_sensitive(true);
             }
@@ -111,6 +138,21 @@ mod tests {
         assert!((frame(1.6, false).1 - 0.5).abs() < 1e-9);
         assert_eq!(frame(1.8, false).1, 0.0);
         assert_eq!(frame(10.0, false).1, 0.0);
+    }
+
+    #[test]
+    fn departure_finishes_one_pulse_on_an_opaque_black_handoff() {
+        assert_eq!(departure_frame(0.0, false), (0.0, 0.0));
+        assert_eq!(departure_frame(0.4, false), (0.0, 1.0));
+        assert!((departure_frame(1.3, false).0 - 1.0).abs() < 1e-9);
+        assert!((departure_frame(1.8, false).0 - 0.8).abs() < 1e-9);
+        assert_eq!(
+            departure_frame(
+                outpost_tokens::LOGIN_HANDOFF_ANIMATION_MS as f64 / 1000.0,
+                false
+            ),
+            (0.0, 1.0)
+        );
     }
 
     #[test]
@@ -208,6 +250,19 @@ mod native_tests {
         }
         assert!(login.is_sensitive());
         assert_eq!(overlay.first_child(), overlay.last_child());
+        depart(&overlay, &login, &entry, false);
+        let started = std::time::Instant::now();
+        while started.elapsed()
+            < Duration::from_millis(outpost_tokens::LOGIN_HANDOFF_ANIMATION_MS + 200)
+        {
+            while glib::MainContext::default().iteration(false) {}
+            assert!(!login.is_sensitive());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let cover = overlay.last_child().unwrap();
+        assert_ne!(overlay.first_child(), overlay.last_child());
+        assert_eq!(cover.opacity(), 1.0);
+        assert_eq!(cover.first_child().unwrap().opacity(), 0.0);
         window.close();
     }
 }

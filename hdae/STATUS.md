@@ -1,3 +1,12 @@
+# Login-to-desktop fade — ready for review
+
+Gate 6.593, improve/user-experience. Login acceptance triggers the shared logo
+pulse immediately, ends on black, and desktop fades in after rail buffers arrive.
+Startup reveal remains eased; lock mode unchanged. Fixed EOF-delayed acceptance.
+Greeter 9, native lifecycle 1, compositor 243 and manager 28 tests pass. Strict all-target
+Clippy passes. Not deployed; next requested deployment/hardware review. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts. No push/merge.
+
 # Login splash — ready for review
 
 Gate 6.593, improve/user-experience. Login starts black, fades in the logo,
