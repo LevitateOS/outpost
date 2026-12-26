@@ -304,6 +304,7 @@ pub fn present_requested(app: &Application) {
         });
         labeled(&row, "Inside the Workspace", &destination);
         let writable = Switch::new();
+        writable.set_active(readwrite);
         writable.set_sensitive(readwrite);
         if !readwrite {
             writable.set_tooltip_text(Some("Writing is disabled by administrator policy."));
@@ -765,7 +766,7 @@ mod tests {
         click(&w, &button(&w, "Add folder share"));
         entry(&w, "/home/user/project").set_text("/tmp");
         entry(&w, "Same path as host folder").set_text("/work");
-        capability_switch(&w, "Allow writing").set_active(true);
+        assert!(capability_switch(&w, "Allow writing").is_active());
         capture(&w, "workspace-isolation");
         click(&w, &button(&w, "Back"));
         click(&w, &button(&w, "Capabilities"));

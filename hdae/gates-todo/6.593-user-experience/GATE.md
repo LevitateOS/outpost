@@ -866,3 +866,10 @@ rollback /var/tmp/outpost-before-share-polish.1E4fE5. Initial link exhausted dis
 removed only disposable target/debug caches, rebuilt successfully, 2.8GiB free.
 Login manager active/running with zero restarts and new greeter at 09:27:49 VM time.
 Await owner review. Development deployment, no RPM update/push/merge/gate closure.
+
+
+Owner changed the share default: new shares enable Allow writing when administrator
+policy permits it. Managed read-only policy still initializes the switch off and
+insensitive; users may turn writing off for individual shares. This supersedes the
+previous read-only default. Native wizard test now asserts the initial enabled
+state and submits it without toggling. Installed VM remains the prior build.
