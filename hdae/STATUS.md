@@ -1,3 +1,16 @@
+# VM deployment of four-frame login branding
+
+Owner requested deployment. `make qemu-redeploy` installed exact 9b5bcd0a5992
+RPM and restarted OLM successfully. Initial packaging failed on a full VM disk;
+removed four disposable RPM build directories, retained rollback RPMs, retried.
+RPM identity/integrity passed; OLM active/running with NRestarts=0. Current greeter
+772494 matches /usr/local/bin/outpost-greeter. An older process 521644 still references
+a deleted previous executable and was not mistaken for the new login greeter.
+Logs: /tmp/outpost-vm-redeploy-9b5bcd0{,-retry}.log on host. VM has 5.5 GiB free.
+Next: owner signs in and reviews four-frame crossfade into desktop. Visual
+acceptance remains pending; no push or gate closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Four-frame login branding — tested, not deployed
 
 Gate 6.593, improve/user-experience. Owner requested four PNG crossfades with
