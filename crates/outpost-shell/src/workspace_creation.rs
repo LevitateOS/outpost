@@ -71,7 +71,7 @@ struct ShareRow {
     row: GtkBox,
     host: Entry,
     destination: Entry,
-    writable: gtk::CheckButton,
+    writable: Switch,
 }
 
 pub fn present_requested(app: &Application) {
@@ -139,7 +139,7 @@ pub fn present_requested(app: &Application) {
     } else {
         "Disabled by administrator policy."
     }));
-    let network = gtk::CheckButton::with_label("Allow network access");
+    let network = Switch::new();
     network.set_active(offer.network.0);
     network.set_sensitive(offer.network.1);
     let isolation_button = Button::with_label("Isolation and folder shares");
@@ -225,40 +225,97 @@ pub fn present_requested(app: &Application) {
     main.append(&capabilities_button);
     add_page(&stack, &main, "main");
     let isolation = GtkBox::new(Orientation::Vertical, 12);
-    isolation.append(&network);
+    isolation.append(&capability_row(
+        "Allow network access",
+        "Connect this Workspace to the network.",
+        &network,
+    ));
     let explanation = Label::new(Some(
         "Share specific host folders with an isolated Workspace. Unshared changes in an Ephemeral Workspace are discarded.",
     ));
     explanation.set_wrap(true);
     explanation.set_xalign(0.0);
+    explanation.add_css_class("outpost-card-detail");
     isolation.append(&explanation);
     let shares_box = GtkBox::new(Orientation::Vertical, 12);
     isolation.append(&shares_box);
     let shares = Rc::new(RefCell::new(Vec::<ShareRow>::new()));
     let add = Button::with_label("Add folder share");
+    add.set_halign(Align::Start);
+    add.add_css_class("outpost-setting-action");
     isolation.append(&add);
     let rows = shares.clone();
     let list = shares_box.clone();
     let readwrite = offer.readwrite;
+    let parent = window.downgrade();
     add.connect_clicked(move |_| {
         if rows.borrow().len() >= 32 {
             return;
         }
-        let row = GtkBox::new(Orientation::Vertical, 6);
-        row.add_css_class("outpost-panel-section");
+        let row = GtkBox::new(Orientation::Vertical, 10);
+        row.add_css_class("outpost-share-card");
+        let header = GtkBox::new(Orientation::Horizontal, 12);
+        let heading = Label::new(Some("Shared folder"));
+        heading.add_css_class("outpost-card-title");
+        heading.set_xalign(0.0);
+        heading.set_hexpand(true);
+        header.append(&heading);
+        let remove = Button::from_icon_name("edit-delete-symbolic");
+        remove.set_tooltip_text(Some("Remove share"));
+        remove.add_css_class("flat");
+        header.append(&remove);
+        row.append(&header);
         let host = Entry::builder()
             .placeholder_text("/home/user/project")
             .build();
         let destination = Entry::builder()
             .placeholder_text("Same path as host folder")
             .build();
-        labeled(&row, "Host folder", &host);
-        labeled(&row, "Workspace folder", &destination);
-        let writable = gtk::CheckButton::with_label("Allow writing");
+        let source = GtkBox::new(Orientation::Horizontal, 8);
+        host.set_hexpand(true);
+        source.append(&host);
+        let browse = Button::with_label("Browse…");
+        browse.add_css_class("outpost-setting-action");
+        source.append(&browse);
+        labeled(&row, "Host folder", &source);
+        let target = host.clone();
+        let parent = parent.clone();
+        browse.connect_clicked(move |_| {
+            let Some(parent) = parent.upgrade() else {
+                return;
+            };
+            let chooser = gtk::FileChooserNative::new(
+                Some("Choose a folder to share"),
+                Some(&parent),
+                gtk::FileChooserAction::SelectFolder,
+                Some("Select Folder"),
+                Some("Cancel"),
+            );
+            let target = target.clone();
+            chooser.connect_response(move |chooser, response| {
+                if response == gtk::ResponseType::Accept
+                    && let Some(path) = chooser.file().and_then(|file| file.path())
+                {
+                    target.set_text(&path.to_string_lossy());
+                }
+                chooser.destroy();
+            });
+            chooser.show();
+        });
+        labeled(&row, "Inside the Workspace", &destination);
+        let writable = Switch::new();
         writable.set_sensitive(readwrite);
-        row.append(&writable);
-        let remove = Button::with_label("Remove share");
-        row.append(&remove);
+        if !readwrite {
+            writable.set_tooltip_text(Some("Writing is disabled by administrator policy."));
+        }
+        let access = capability_row(
+            "Allow writing",
+            "Off shares this folder as read-only.",
+            &writable,
+        );
+        access.remove_css_class("outpost-setting-row");
+        access.remove_css_class("outpost-capability-row");
+        row.append(&access);
         let data = ShareRow {
             row: row.clone(),
             host: host.clone(),
@@ -591,17 +648,6 @@ mod tests {
             })
             .unwrap()
     }
-    fn check(w: &gtk::Window, label: &str) -> gtk::CheckButton {
-        descendants(w.upcast_ref())
-            .into_iter()
-            .find_map(|widget| {
-                widget
-                    .downcast::<gtk::CheckButton>()
-                    .ok()
-                    .filter(|button| button.label().as_deref() == Some(label))
-            })
-            .unwrap()
-    }
     fn capability_switch(w: &gtk::Window, title: &str) -> Switch {
         descendants(w.upcast_ref())
             .into_iter()
@@ -715,11 +761,11 @@ mod tests {
         click(&w, ephemeral.upcast_ref());
         assert!(ephemeral.is_active());
         click(&w, &button(&w, "Isolation and folder shares"));
-        check(&w, "Allow network access").set_active(false);
+        capability_switch(&w, "Allow network access").set_active(false);
         click(&w, &button(&w, "Add folder share"));
         entry(&w, "/home/user/project").set_text("/tmp");
         entry(&w, "Same path as host folder").set_text("/work");
-        check(&w, "Allow writing").set_active(true);
+        capability_switch(&w, "Allow writing").set_active(true);
         capture(&w, "workspace-isolation");
         click(&w, &button(&w, "Back"));
         click(&w, &button(&w, "Capabilities"));
@@ -736,7 +782,7 @@ mod tests {
         click(&w, &button(&w, "Back"));
         click(&w, &button(&w, "Isolation and folder shares"));
         assert_eq!(entry(&w, "/home/user/project").text(), "/tmp");
-        assert!(!check(&w, "Allow network access").is_active());
+        assert!(!capability_switch(&w, "Allow network access").is_active());
         click(&w, &button(&w, "Back"));
         let create = button(&w, "Create Workspace");
         let p = point(&w, &create);

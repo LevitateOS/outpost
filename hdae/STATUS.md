@@ -1,3 +1,12 @@
+# Share form polish — ready for review
+
+Shares now use grouped cards with Browse, destination, a right-aligned write-access
+switch and compact Add/Remove controls. Network matches capability rows. Native
+wizard and Shell tests pass; strict Clippy passes. Screenshot inspected. Not
+deployed; native folder-chooser acceptance remains for installed-session review.
+Gate 6.593, improve/user-experience. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Capability rows — ready for review
 
 Creation Capabilities now use compact Settings-style rows and right-aligned GTK

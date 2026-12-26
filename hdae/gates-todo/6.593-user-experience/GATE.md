@@ -848,3 +848,13 @@ final spacing (12.83s), including right-column bounds, disabled policy control,
 submission and page persistence. Strict Shell Clippy passed before final spacing;
 format/diff checks pass. Full-list screenshot inspected. Not deployed; prior VM
 build remains installed. No push, merge or gate closure.
+
+
+Share-form visual follow-up: grouped each share into a matte card with a small
+remove icon, host path plus GTK native folder chooser, optional destination and
+right-aligned write-access Switch. Network uses the same Settings row; Add is now
+a compact left-aligned action. Read-only default, administrator restrictions and
+submission validation remain unchanged. Shell 55 tests and native wizard passed;
+strict Clippy passed after callback style cleanup. Native checks cover typed share
+submission and page persistence; interactive folder-chooser acceptance still needs
+installed-session review. Screenshot inspected. Not deployed or pushed.
