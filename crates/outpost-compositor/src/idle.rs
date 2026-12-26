@@ -140,6 +140,13 @@ impl Runtime {
                 now.saturating_duration_since(self.last_input) >= Duration::from_secs(u64::from(s))
             })
     }
+    /// Login has no user session preferences or hot-corner inhibitors.
+    pub fn greeter_display_due(&self, now: Instant) -> bool {
+        !self.display_asleep
+            && !self.display_attempted
+            && self.held.is_empty()
+            && now.saturating_duration_since(self.last_input) >= Duration::from_secs(300)
+    }
     pub fn display_due(&self, now: Instant, settings: &Settings) -> bool {
         !self.display_asleep
             && !self.display_attempted
@@ -351,6 +358,23 @@ mod tests {
         r.on_battery = None;
         r.attempted = false;
         assert!(!r.due(start + Duration::from_secs(2000), &s));
+    }
+    #[test]
+    fn login_display_blanks_after_five_minutes_and_rearms_on_input() {
+        let mut r = Runtime::new().unwrap();
+        let t = r.last_input;
+        assert!(!r.greeter_display_due(t + Duration::from_secs(299)));
+        assert!(r.greeter_display_due(t + Duration::from_secs(300)));
+        r.held(0, 30, true);
+        assert!(!r.greeter_display_due(t + Duration::from_secs(301)));
+        r.held(0, 30, false);
+        r.display_attempted = true;
+        assert!(!r.greeter_display_due(t + Duration::from_secs(600)));
+        r.activity(t + Duration::from_secs(600));
+        assert!(!r.greeter_display_due(t + Duration::from_secs(899)));
+        assert!(r.greeter_display_due(t + Duration::from_secs(900)));
+        r.display_asleep = true;
+        assert!(!r.greeter_display_due(t + Duration::from_secs(901)));
     }
     #[test]
     fn display_sleep_and_corner_inhibitors_follow_activity() {

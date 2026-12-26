@@ -528,3 +528,14 @@ run through the isolated UI harness; 13 unrelated compositor opt-in tests skippe
 Strict all-target Shell and release Compositor Clippy pass. Native page walks and
 state/resize/popup regressions pass with no GTK warnings. Format/diff checks pass.
 Owner visual acceptance and deployment remain pending; no push/merge/gate closure.
+
+### Unattended login display timeout
+Login greeter now requests display sleep after five minutes without input, using
+the existing DRM DPMS and input wake path. This is independent of authenticated
+session preferences, hot corners and suspend timers; lock-screen behavior remains
+unchanged. Held input prevents blanking. The wake event is consumed by the existing
+input path. A failed DPMS request is logged once per idle interval, not retried in
+a busy loop. Outputs must support DPMS; hardware login timeout validation remains
+pending. Seven idle regression tests pass in the Linux VM, including timeout
+boundary, held input, attempt suppression and activity rearming. Format/diff checks
+pass. Not deployed.

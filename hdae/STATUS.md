@@ -1,3 +1,11 @@
+# Login display idle timeout — ready for review
+
+Gate 6.593, improve/user-experience. Login-only five-minute DPMS timeout added;
+existing input wake handling retained. Seven idle regressions pass in Linux VM.
+Not deployed; physical login blank/wake validation pending. Next: requested
+deployment and review. Active skill .agents/skills/hdae-development/SKILL.md;
+reload after context shifts. No push/merge/gate closure.
+
 # Six-item matte UI audit — ready for review
 
 Gate 6.593, improve/user-experience. Owner clarified the missing Overview action

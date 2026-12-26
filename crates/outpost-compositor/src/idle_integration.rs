@@ -62,7 +62,18 @@ impl State {
         let _ = self.upsert_application_notification(id, "Power and hot corners".into(), error);
     }
     pub(super) fn advance_idle(&mut self, now: Instant) {
-        if self.greeter_mode || !self.output.device.is_active() {
+        if !self.output.device.is_active() {
+            return;
+        }
+        // The unattended login screen blanks independently of user settings.
+        // Input uses the same display wake path as an authenticated session.
+        if self.greeter_mode {
+            if !self.output.flip_pending && self.idle_runtime.greeter_display_due(now) {
+                self.idle_runtime.display_attempted = true;
+                if let Err(error) = self.set_display_sleep(true) {
+                    tracing::warn!(%error, "login display sleep failed");
+                }
+            }
             return;
         }
         if let Some(error) = self.idle_runtime.poll(now) {
