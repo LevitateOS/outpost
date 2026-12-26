@@ -1,3 +1,12 @@
+# Immediate hot corners — tested, not deployed
+
+Gate 6.593: added Immediately (0 seconds) to dwell choices; parser accepts 0–30,
+with two-second default unchanged. Zero round-trip and all four corner entry,
+one-shot, exit and re-entry checks pass. Rocky platform idle test and eight
+compositor idle tests pass; Shell release check passes. Log /tmp/outpost-zero-dwell.log.
+Next: requested deployment and owner review. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Slow login loop and window hover emphasis — tested, not deployed
 
 Gate 6.593, improve/user-experience. Owner approved five-second idle login

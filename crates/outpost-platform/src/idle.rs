@@ -109,8 +109,8 @@ impl Settings {
                 self.dwell_seconds = value
                     .parse::<u32>()
                     .ok()
-                    .filter(|n| (1..=30).contains(n))
-                    .ok_or("Choose a dwell time from 1 to 30 seconds.")?
+                    .filter(|n| (0..=30).contains(n))
+                    .ok_or("Choose a dwell time from 0 to 30 seconds.")?
             }
             "display-sleep-seconds" => {
                 self.display_sleep_seconds = timeout(value).ok_or("Invalid display timeout.")?
@@ -161,8 +161,12 @@ mod tests {
         s.set("hot-corner-dwell-seconds", "5").unwrap();
         s.set("sleep-battery-seconds", "never").unwrap();
         assert_eq!(Settings::parse(&s.serialize()), s);
+        s.set("hot-corner-dwell-seconds", "0").unwrap();
+        assert_eq!(s.dwell_seconds, 0);
+        assert_eq!(Settings::parse(&s.serialize()), s);
         for (key, val) in [
-            ("hot-corner-dwell-seconds", "0"),
+            ("hot-corner-dwell-seconds", "31"),
+            ("hot-corner-dwell-seconds", "-1"),
             ("sleep-ac-seconds", "-1"),
             ("sleep-ac-seconds", "14401"),
             ("hot-corner.top-left", "unlock"),

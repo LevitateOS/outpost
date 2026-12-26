@@ -74,6 +74,7 @@ pub fn hot_corners() -> GtkBox {
         "Dwell time",
         "How long to wait before activating a corner.",
         [
+            ("Immediately (0 seconds)", 0),
             ("1 second", 1),
             ("2 seconds", 2),
             ("3 seconds", 3),

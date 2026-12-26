@@ -293,6 +293,42 @@ mod tests {
         assert!(runtime.sleep_fade.is_none());
     }
     #[test]
+    fn zero_dwell_fires_on_entry_once_and_rearms_on_exit() {
+        let now = Instant::now();
+        let settings = Settings {
+            dwell_seconds: 0,
+            corners: [
+                CornerAction::InhibitSleep,
+                CornerAction::Lock,
+                CornerAction::Saver,
+                CornerAction::InhibitSaver,
+            ],
+            ..Settings::default()
+        };
+        let mut corners = Corners::default();
+        for (point, action) in [
+            ((0., 0.), CornerAction::InhibitSleep),
+            ((99., 0.), CornerAction::Lock),
+            ((0., 99.), CornerAction::Saver),
+            ((99., 99.), CornerAction::InhibitSaver),
+        ] {
+            assert_eq!(
+                corners.tick(point, (100, 100), now, &settings),
+                Some(action)
+            );
+            assert_eq!(corners.active(&settings), action);
+            assert_eq!(corners.tick(point, (100, 100), now, &settings), None);
+            assert_eq!(corners.tick((50., 50.), (100, 100), now, &settings), None);
+            assert_eq!(corners.active(&settings), CornerAction::None);
+            assert_eq!(
+                corners.tick(point, (100, 100), now, &settings),
+                Some(action)
+            );
+            corners.tick((50., 50.), (100, 100), now, &settings);
+        }
+    }
+
+    #[test]
     fn corner_dwell_is_atomic_and_inhibition_ends_on_exit() {
         let start = Instant::now();
         let mut c = Corners::default();
