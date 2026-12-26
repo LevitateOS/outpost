@@ -910,3 +910,35 @@ Shell artifact hashes verified. Atomic replacement, rollback retained at
 /var/tmp/outpost-before-rail-settings.4ychpW. Login manager restarted active/running,
 NRestarts=0. Includes writable-share default. Development binaries only; installed
 visual/input/popup acceptance remains pending. No push, merge or gate closure.
+
+
+### Top-rail popup regression
+Owner reported that buttons stopped working after moving the rail to Top.
+Live Wayland trace confirmed native GtkButton received press/release and requested
+its popup; GTK immediately destroyed it after a 720px request was configured to
+664px. Shell sizing reserved only a left rail; compositor correctly limited the
+height using the top rail's work area. This was a sizing mismatch, not missing
+GTK widgets or pointer hit testing.
+
+Panel requests now use the actual configured edge/thickness before applying the
+existing shared size limits. Refresh before opening and when rail settings change,
+including already-open panels; preserve saved preferred dimensions and compact
+non-resizable status panels. Global Settings sizing is unchanged.
+
+Verification: Shell 55 tests pass; enhanced native GTK test opens Files, Settings
+and Audio across four edges at 48/62/96 (28.14s). Compositor regression verifies
+requests survive configuration unchanged across all four edges, three sizes and
+800x600/1280x800/3840x2160 outputs, both workflow and status panels. Strict Shell
+Clippy, formatting and diff checks pass. Tokens: 31/32 pass; the existing light
+stylesheet geometry test also fails from unchanged HEAD compiled separately,
+so it is an unrelated baseline failure and remains outside this fix.
+
+Installed the verified Shell binary only, restarting the rail without logging out.
+Source and installed artifact SHA256 match. Rollback:
+/var/tmp/outpost-before-rail-popup.G5JGlK. Real kernel pointer clicks now open Files
+and Settings on the running Top rail; screenshots /tmp/outpost-top-rail-fixed.png
+and /tmp/outpost-top-settings-fixed.png inspected on host. Diagnostic tracing was
+removed by restarting onto the normal installed executable. Temporarily paused
+old orphan compositors were resumed; no old sessions were terminated.
+Development binary deployment, RPM metadata unchanged. Owner review pending;
+no push, merge or gate closure.

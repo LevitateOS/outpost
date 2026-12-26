@@ -6,12 +6,13 @@ use outpost_tokens::{
     CONTROL_TARGET, PANEL_HEIGHT, PANEL_OUTPUT_PERCENT, PANEL_WIDTH, STATUS_CLUSTER_SPACING,
     STATUS_CONTROL_TARGET, STATUS_ICON_SIZE,
 };
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 #[derive(Clone)]
 pub struct PanelButton {
     button: Button,
     popover: Popover,
+    refresh_size: Rc<dyn Fn()>,
 }
 
 impl std::ops::Deref for PanelButton {
@@ -33,6 +34,10 @@ impl PanelButton {
 
     pub fn popup(&self) {
         self.popover.popup();
+    }
+
+    pub fn refresh_size(&self) {
+        (self.refresh_size)();
     }
 }
 
@@ -87,7 +92,7 @@ fn attach_panel_popover(
     content: &impl IsA<Widget>,
     workspace: usize,
     key: &str,
-) {
+) -> Rc<dyn Fn()> {
     let surface = GtkBox::new(Orientation::Horizontal, 0);
     surface.add_css_class("outpost-panel-surface");
     let transition = Revealer::new();
@@ -109,7 +114,7 @@ fn attach_panel_popover(
     viewport.set_propagate_natural_height(false);
     viewport.set_child(Some(&transition));
     surface.append(&viewport);
-    resizable_surface(
+    let refresh = resizable_surface(
         &surface,
         &viewport,
         workspace,
@@ -134,6 +139,7 @@ fn attach_panel_popover(
         }
     });
     popover.connect_unmap(move |_| transition.set_reveal_child(false));
+    refresh
 }
 
 fn find_revealer(widget: &Widget) -> Option<Revealer> {
@@ -209,8 +215,8 @@ pub fn date_panel_button(
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
     popover.set_autohide(STATUS_CONTRACT.autohide);
-    attach_status_popover(&popover, content, workspace, tooltip);
-    panel_control(button, popover)
+    let refresh = attach_status_popover(&popover, content, workspace, tooltip);
+    panel_control(button, popover, refresh)
 }
 
 pub fn panel_button(
@@ -228,8 +234,8 @@ pub fn panel_button(
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
     popover.set_autohide(PANEL_AUTOHIDE);
-    attach_panel_popover(&popover, content, workspace, tooltip);
-    panel_control(button, popover)
+    let refresh = attach_panel_popover(&popover, content, workspace, tooltip);
+    panel_control(button, popover, refresh)
 }
 
 pub fn status_panel_button(
@@ -248,8 +254,8 @@ pub fn status_panel_button(
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(0, 0);
     popover.set_autohide(STATUS_CONTRACT.autohide);
-    attach_status_popover(&popover, content, workspace, tooltip);
-    panel_control(button, popover)
+    let refresh = attach_status_popover(&popover, content, workspace, tooltip);
+    panel_control(button, popover, refresh)
 }
 
 fn attach_status_popover(
@@ -257,7 +263,7 @@ fn attach_status_popover(
     content: &impl IsA<Widget>,
     workspace: usize,
     key: &str,
-) {
+) -> Rc<dyn Fn()> {
     let surface = GtkBox::new(Orientation::Vertical, 0);
     surface.add_css_class("outpost-status-surface");
     let transition = Revealer::new();
@@ -269,7 +275,7 @@ fn attach_status_popover(
     viewport.set_policy(PolicyType::Never, PolicyType::Automatic);
     viewport.set_child(Some(&transition));
     surface.append(&viewport);
-    resizable_surface(&surface, &viewport, workspace, key, true, (380, 360));
+    let refresh = resizable_surface(&surface, &viewport, workspace, key, true, (380, 360));
     popover.set_has_arrow(false);
     popover.set_child(Some(&surface));
     popover.connect_map({
@@ -277,9 +283,14 @@ fn attach_status_popover(
         move |_| transition.set_reveal_child(true)
     });
     popover.connect_unmap(move |_| transition.set_reveal_child(false));
+    refresh
 }
 
-fn panel_control(button: Button, popover: Popover) -> PanelButton {
+fn panel_control(button: Button, popover: Popover, refresh_size: Rc<dyn Fn()>) -> PanelButton {
+    popover.connect_show({
+        let refresh = refresh_size.clone();
+        move |_| refresh()
+    });
     button.add_css_class("outpost-panel-control");
     popover.set_parent(&button);
     popover.connect_map({
@@ -300,7 +311,11 @@ fn panel_control(button: Button, popover: Popover) -> PanelButton {
             }
         }
     });
-    PanelButton { button, popover }
+    PanelButton {
+        button,
+        popover,
+        refresh_size,
+    }
 }
 
 /// Keep rail panels non-modal so one rail click can crossfade to another panel.
@@ -552,7 +567,7 @@ pub fn resizable_surface(
     key: &str,
     compact: bool,
     default: (i32, i32),
-) {
+) -> Rc<dyn Fn()> {
     use std::{
         cell::{Cell, RefCell},
         rc::Rc,
@@ -577,6 +592,20 @@ pub fn resizable_surface(
             default.1
         },
     )));
+    let global = key == "global-settings";
+    let size_for_area = move |output: (i32, i32), requested| {
+        if global {
+            outpost_tokens::panel_size(output, requested, compact)
+        } else {
+            let (edge, thickness) = crate::rail_settings::configuration(workspace);
+            let area = if matches!(edge.as_str(), "top" | "bottom") {
+                (output.0, output.1 - thickness)
+            } else {
+                (output.0 - thickness, output.1)
+            };
+            outpost_tokens::panel_size_in_work_area(area, requested, compact)
+        }
+    };
     let viewport = viewport.as_ref().clone();
     viewport.set_hexpand(true);
     viewport.set_vexpand(true);
@@ -598,7 +627,7 @@ pub fn resizable_surface(
         let target = surface.downgrade();
         let bounds = bounds.clone();
         move |requested| {
-            let (w, h) = outpost_tokens::panel_size(bounds.get(), requested, compact);
+            let (w, h) = size_for_area(bounds.get(), requested);
             if let Some(target) = target.upgrade() {
                 target.set_size_request(w, h);
             }
@@ -638,8 +667,7 @@ pub fn resizable_surface(
                     if let Some(viewport) = viewport.upgrade() {
                         let geometry = monitor.geometry();
                         bounds.set((geometry.width(), geometry.height()));
-                        let (w, h) =
-                            outpost_tokens::panel_size(bounds.get(), preferred.get(), compact);
+                        let (w, h) = size_for_area(bounds.get(), preferred.get());
                         viewport.set_size_request(w, h);
                     }
                 });
@@ -666,9 +694,14 @@ pub fn resizable_surface(
             }
         });
     }
-    apply(preferred.get());
+    let refresh: Rc<dyn Fn()> = Rc::new({
+        let apply = apply.clone();
+        let preferred = preferred.clone();
+        move || apply(preferred.get())
+    });
+    refresh();
     if compact {
-        return;
+        return refresh;
     }
     let motion = gtk::EventControllerMotion::new();
     motion.connect_motion({
@@ -722,13 +755,12 @@ pub fn resizable_surface(
         move |_, x, y| {
             let (w, h, dx, dy) = start.get();
             if dx != 0 || dy != 0 {
-                let size = outpost_tokens::panel_size(
+                let size = size_for_area(
                     bounds.get(),
                     (
                         w + (x * f64::from(dx)) as i32,
                         h + (y * f64::from(dy)) as i32,
                     ),
-                    compact,
                 );
                 preferred.set(size);
                 apply(size);
@@ -746,6 +778,7 @@ pub fn resizable_surface(
         }
     });
     surface.add_controller(drag);
+    refresh
 }
 
 fn resize_edges(width: i32, height: i32, x: f64, y: f64) -> (i32, i32) {

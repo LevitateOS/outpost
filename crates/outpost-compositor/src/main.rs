@@ -17532,6 +17532,43 @@ mod tests {
     }
 
     #[test]
+    fn native_panel_sizes_survive_compositor_configure_on_every_rail_edge() {
+        for (width, height) in [(800, 600), (1280, 800), (3840, 2160)] {
+            for edge in [
+                RailEdge::Left,
+                RailEdge::Right,
+                RailEdge::Top,
+                RailEdge::Bottom,
+            ] {
+                for thickness in [48, 62, 96] {
+                    let work = if matches!(edge, RailEdge::Top | RailEdge::Bottom) {
+                        CoreRect::new(0, thickness, width, height - thickness)
+                    } else {
+                        CoreRect::new(thickness, 0, width - thickness, height)
+                    };
+                    for compact in [false, true] {
+                        let size = outpost_tokens::panel_size_in_work_area(
+                            (work.width, work.height),
+                            (1440, 1000),
+                            compact,
+                        );
+                        let requested = Rectangle::from_size(size.into());
+                        let (_, configured) = if compact {
+                            rail_status_popup_geometry(CorePoint::new(0.0, 0.0), requested, work)
+                        } else {
+                            rail_panel_geometry(CorePoint::new(0.0, 0.0), requested, work)
+                        };
+                        assert_eq!(
+                            configured.size, requested.size,
+                            "{edge:?} {thickness} {width}x{height}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn rail_panels_anchor_inward_at_each_edge() {
         let output = CoreRect::new(0, 0, 1280, 800);
         let mut model = Workspace::new(WorkspaceId(1), "Test", output, 62);

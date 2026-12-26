@@ -2,7 +2,7 @@
 use super::*;
 use std::cell::RefCell;
 
-fn configuration(workspace: usize) -> (String, i32) {
+pub(super) fn configuration(workspace: usize) -> (String, i32) {
     let text = fs::read_to_string(preferences_path()).unwrap_or_default();
     let edge = scoped_preference(&text, workspace, "rail-edge")
         .filter(|s| matches!(s.as_str(), "left" | "right" | "top" | "bottom"))
@@ -115,6 +115,7 @@ pub fn watch(workspace: usize, window: &ApplicationWindow, layout: Layout) {
             Orientation::Vertical
         };
         for panel in &layout.panels {
+            panel.refresh_size();
             panel.popover().set_position(match edge.as_str() {
                 "right" => PositionType::Left,
                 "top" => PositionType::Bottom,
@@ -284,6 +285,33 @@ mod tests {
                     .filter_map(|w| w.downcast_ref::<gtk::Popover>())
                 {
                     assert_eq!(popup.position(), expected);
+                    if ["Files", "Settings", "Audio"].contains(
+                        &popup
+                            .parent()
+                            .unwrap()
+                            .tooltip_text()
+                            .unwrap_or_default()
+                            .as_str(),
+                    ) {
+                        popup.popup();
+                        settle();
+                        assert!(popup.is_mapped(), "{edge}/{size}: panel must remain open");
+                        let monitor = popup
+                            .display()
+                            .monitors()
+                            .item(0)
+                            .and_downcast::<gtk::gdk::Monitor>()
+                            .unwrap()
+                            .geometry();
+                        let available_height = monitor.height() - if horizontal { size } else { 0 };
+                        assert!(
+                            popup.height()
+                                <= outpost_tokens::workflow_panel_height(available_height),
+                            "{edge}/{size}: popup exceeds compositor height allowance"
+                        );
+                        popup.popdown();
+                        settle();
+                    }
                 }
                 if size == 62 {
                     capture(&w, &format!("rail-{edge}"));

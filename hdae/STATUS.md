@@ -1,3 +1,16 @@
+# Top-rail popup sizing fixed and deployed
+
+Gate 6.593, improve/user-experience. GTK received clicks but closed oversized
+panels: requested 720px versus 664px compositor allowance after reserving Top rail.
+Shell now sizes from actual edge/thickness and refreshes on opening/rail changes.
+55 Shell tests, native panel opening at four edges/three sizes, compositor sizing
+regression and strict Shell Clippy pass. Tokens has one verified pre-existing
+light stylesheet test failure (31/32 pass). Installed only the new Shell; rail
+restarted with desktop session retained. Real VM clicks open Files and Settings.
+Rollback /var/tmp/outpost-before-rail-popup.G5JGlK. Owner validation next.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+No push, merge or gate closure.
+
 # Configurable rail — deployed to local VM
 
 Owner requested deployment. 867c636 compositor/Shell built from SHA256-verified

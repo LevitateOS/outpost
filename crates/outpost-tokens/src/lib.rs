@@ -664,11 +664,19 @@ pub const PANEL_MIN_HEIGHT: i32 = 380;
 
 /// Logical dimensions: keep margins at every scale and bound large displays.
 pub fn panel_size(output: (i32, i32), requested: (i32, i32), compact: bool) -> (i32, i32) {
-    let max_w =
-        (output.0 - 48 - RAIL_WIDTH)
-            .max(1)
-            .min(if compact { 560 } else { PANEL_MAX_WIDTH });
-    let max_h = workflow_panel_height(output.1).min((output.1 - 48).max(1));
+    panel_size_in_work_area((output.0 - RAIL_WIDTH, output.1), requested, compact)
+}
+
+/// Size against the actual work area, after reserving the configured rail edge.
+pub fn panel_size_in_work_area(
+    area: (i32, i32),
+    requested: (i32, i32),
+    compact: bool,
+) -> (i32, i32) {
+    let max_w = (area.0 - 48)
+        .max(1)
+        .min(if compact { 560 } else { PANEL_MAX_WIDTH });
+    let max_h = workflow_panel_height(area.1).min((area.1 - 48).max(1));
     (
         requested.0.clamp(
             if compact { 320 } else { PANEL_MIN_WIDTH }.min(max_w),
