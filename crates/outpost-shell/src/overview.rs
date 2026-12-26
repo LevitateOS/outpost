@@ -53,7 +53,14 @@ pub fn present(app: &Application) {
             }
         }
     });
+    let app_weak = app.downgrade();
+    monitor("outpost-workspace-create", move || {
+        if let Some(app) = app_weak.upgrade() {
+            workspace_creation::present_requested(&app);
+        }
+    });
     window.present();
+    workspace_creation::present_requested(app);
     if env::var("OUTPOST_OPEN_SETTINGS").as_deref() == Ok("1") {
         present_settings(app);
     }
@@ -226,14 +233,14 @@ fn present_power(parent: &ApplicationWindow) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     };
 
-    fn settle() {
+    pub(crate) fn settle() {
         let until = std::time::Instant::now() + Duration::from_millis(240);
         while std::time::Instant::now() < until {
             while glib::MainContext::default().iteration(false) {}
@@ -252,26 +259,26 @@ mod tests {
         assert_eq!(reply, "ok");
         settle();
     }
-    fn point(window: &gtk::Window, button: &Button) -> (i32, i32) {
+    pub(crate) fn point(window: &gtk::Window, button: &Button) -> (i32, i32) {
         let r = button.compute_bounds(window).unwrap();
         (
             (r.x() + r.width() / 2.0) as i32,
             (r.y() + r.height() / 2.0) as i32,
         )
     }
-    fn pointer(point: (i32, i32), mask: u8) {
+    pub(crate) fn pointer(point: (i32, i32), mask: u8) {
         input(&format!("pointer {} {} {mask}", point.0, point.1));
     }
-    fn key(key: u32, down: bool) {
+    pub(crate) fn key(key: u32, down: bool) {
         input(&format!("key {} {key}", u8::from(down)));
     }
-    fn click(window: &gtk::Window, button: &Button) {
+    pub(crate) fn click(window: &gtk::Window, button: &Button) {
         let p = point(window, button);
         pointer(p, 0);
         pointer(p, 1);
         pointer(p, 0);
     }
-    fn descendants(widget: &gtk::Widget) -> Vec<gtk::Widget> {
+    pub(crate) fn descendants(widget: &gtk::Widget) -> Vec<gtk::Widget> {
         let mut result = vec![widget.clone()];
         let mut child = widget.first_child();
         while let Some(w) = child {
@@ -280,7 +287,7 @@ mod tests {
         }
         result
     }
-    fn button(window: &gtk::Window, text: &str) -> Button {
+    pub(crate) fn button(window: &gtk::Window, text: &str) -> Button {
         descendants(window.upcast_ref())
             .into_iter()
             .find_map(|w| {
@@ -296,7 +303,7 @@ mod tests {
             })
             .unwrap_or_else(|| panic!("missing button {text}"))
     }
-    fn window(app: &Application, title: &str) -> gtk::Window {
+    pub(crate) fn window(app: &Application, title: &str) -> gtk::Window {
         app.windows()
             .into_iter()
             .find(|w| w.title().as_deref() == Some(title))
@@ -307,7 +314,8 @@ mod tests {
                 )
             })
     }
-    fn capture(window: &gtk::Window, name: &str) {
+    pub(crate) fn capture(window: &gtk::Window, name: &str) {
+        settle();
         if let Ok(dir) = env::var("OUTPOST_UI_REVIEW_DIR") {
             fs::create_dir_all(&dir).unwrap();
             let paint = gtk::WidgetPaintable::new(Some(window));

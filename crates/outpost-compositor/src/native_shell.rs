@@ -7,6 +7,7 @@ pub struct NativeShell {
     pub pointer_buttons: std::collections::HashSet<u32>,
     retry_at: Option<Instant>,
     visible: bool,
+    pub creation_token: Option<u64>,
     pub windows: Vec<(ToplevelSurface, CoreRect)>,
     pub popups: Vec<(PopupSurface, CoreRect)>,
 }
@@ -59,7 +60,6 @@ impl State {
         self.view_mode == ViewMode::Overview
             && !self.greeter_mode
             && self.session_lock.is_none()
-            && self.workspace_creation.is_none()
             && self.workspace_close_confirmation.is_none()
             && self.overview_context_menu.is_none()
             && self.workspace_title_edit.is_none()
@@ -104,6 +104,7 @@ impl State {
         if self.native_shell.child.is_some() {
             return Ok(());
         }
+        let _ = fs::remove_file(outpost_tokens::runtime_path("outpost-workspace-create"));
         self.native_shell.child = Some(
             workspace_shell_command(
                 0,
@@ -257,6 +258,8 @@ impl State {
             .as_mut()
             .is_some_and(|child| !matches!(child.try_wait(), Ok(None)));
         if exited {
+            self.workspace_creation = None;
+            let _ = fs::remove_file(outpost_tokens::runtime_path("outpost-workspace-create"));
             let owned_focus = self.native_keyboard_focused();
             self.native_shell = NativeShell {
                 retry_at: Some(Instant::now() + Duration::from_secs(2)),
@@ -278,6 +281,13 @@ impl State {
         {
             tracing::warn!(%error, "native Overview unavailable; retrying in two seconds");
             self.native_shell.retry_at = Some(Instant::now() + Duration::from_secs(2));
+        }
+        if !visible
+            && (self.workspace_creation.is_some() || self.native_shell.creation_token.is_some())
+        {
+            self.workspace_creation = None;
+            self.native_shell.creation_token = None;
+            let _ = fs::remove_file(outpost_tokens::runtime_path("outpost-workspace-create"));
         }
         if self.native_shell.visible != visible {
             self.native_shell.visible = visible;

@@ -483,12 +483,8 @@ fn shell_command_capability(words: &[&str]) -> Option<WorkspaceCapability> {
 }
 
 const fn workspace_capability_backend_available(capability: WorkspaceCapability) -> bool {
-    !matches!(
-        capability,
-        WorkspaceCapability::Keybindings
-            | WorkspaceCapability::RunDialog
-            | WorkspaceCapability::ShellExtensions
-    )
+    outpost_platform::workspace_os_capability_control(capability).is_some()
+        || matches!(capability, WorkspaceCapability::SoftwareUpdate)
 }
 
 fn start_session_action(action: SessionAction) -> io::Result<()> {
@@ -2597,8 +2593,6 @@ struct DirectOutput {
     overview_menu_state: Option<OverviewContextMenu>,
     workspace_close_confirmation_buffer: Option<MemoryRenderBuffer>,
     workspace_close_confirmation_state: Option<WorkspaceCloseConfirmation>,
-    workspace_creation_buffer: Option<MemoryRenderBuffer>,
-    workspace_creation_state: Option<WorkspaceCreationState>,
     zoom_notice: Option<MemoryRenderBuffer>,
     notification_toasts: Option<MemoryRenderBuffer>,
     session_transition_overlay: MemoryRenderBuffer,
@@ -2631,29 +2625,6 @@ enum OverviewPowerAction {
     Logout,
     Restart,
     PowerOff,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum WorkspaceCreationAction {
-    FocusTitle,
-    SelectProfile(WorkspaceProfile),
-    ToggleRoot,
-    OpenIsolation,
-    OpenCapabilities,
-    ToggleNetwork,
-    SelectShare(usize),
-    FocusHostSharePath,
-    FocusWorkspaceSharePath,
-    AddShare,
-    RemoveShare(usize),
-    ToggleShareAccess,
-    CloseIsolation,
-    SaveIsolation,
-    ToggleCapability(WorkspaceCapability),
-    CloseCapabilities,
-    SaveCapabilities,
-    Cancel,
-    Create,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3094,78 +3065,24 @@ fn title_position_at(text: &str, caret: usize, width: i32, x: f64) -> usize {
         .unwrap_or(0)
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum WorkspaceCreationPage {
-    Main,
-    Isolation,
-    Capabilities,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum SharePathField {
-    Host,
-    Workspace,
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct WorkspaceCreationState {
     target_index: usize,
     title_input: String,
-    editing_title: bool,
     profile: WorkspaceProfile,
     root_access: RootAccess,
     network_access: NetworkAccess,
     disabled_capabilities: BTreeSet<WorkspaceCapability>,
-    administrator_disabled_capabilities: BTreeSet<WorkspaceCapability>,
     shares: Vec<FolderShare>,
-    selected_share: Option<usize>,
     share_access: ShareAccess,
     host_share_path_input: String,
     workspace_share_path_input: String,
-    editing_share_path: Option<SharePathField>,
-    page: WorkspaceCreationPage,
-    allowed_profiles: [bool; 3],
-    root_locked: bool,
-    network_locked: bool,
-    launch_error: Option<String>,
 }
-
-impl Default for WorkspaceCreationState {
-    fn default() -> Self {
-        Self {
-            target_index: 1,
-            title_input: String::new(),
-            editing_title: false,
-            profile: WorkspaceProfile::HostAccess,
-            root_access: RootAccess::Allowed,
-            network_access: NetworkAccess::Enabled,
-            disabled_capabilities: BTreeSet::new(),
-            administrator_disabled_capabilities: BTreeSet::new(),
-            shares: Vec::new(),
-            selected_share: None,
-            share_access: ShareAccess::ReadOnly,
-            host_share_path_input: String::new(),
-            workspace_share_path_input: String::new(),
-            editing_share_path: None,
-            page: WorkspaceCreationPage::Main,
-            allowed_profiles: [true; 3],
-            root_locked: false,
-            network_locked: false,
-            launch_error: None,
-        }
-    }
-}
-
 impl WorkspaceCreationState {
-    fn constrained_by(policy: &MachinePolicy) -> Self {
-        let administrator_disabled_capabilities = WorkspaceCapability::ALL
-            .into_iter()
-            .filter(|capability| !policy.capability_allowed(*capability))
-            .collect::<BTreeSet<_>>();
+    fn for_workspace(policy: &MachinePolicy, target_index: usize) -> Self {
         Self {
-            target_index: 1,
-            title_input: String::new(),
-            editing_title: false,
+            target_index,
+            title_input: default_workspace_name(target_index),
             profile: policy.first_allowed_profile(),
             root_access: if policy.root_access_allowed() {
                 RootAccess::Allowed
@@ -3177,52 +3094,15 @@ impl WorkspaceCreationState {
             } else {
                 NetworkAccess::Disabled
             },
-            disabled_capabilities: administrator_disabled_capabilities.clone(),
-            administrator_disabled_capabilities,
+            disabled_capabilities: WorkspaceCapability::ALL
+                .into_iter()
+                .filter(|c| !policy.capability_allowed(*c))
+                .collect(),
             shares: Vec::new(),
-            selected_share: None,
             share_access: ShareAccess::ReadOnly,
             host_share_path_input: String::new(),
             workspace_share_path_input: String::new(),
-            editing_share_path: None,
-            page: WorkspaceCreationPage::Main,
-            allowed_profiles: [
-                policy.allows_profile(WorkspaceProfile::HostAccess),
-                policy.allows_profile(WorkspaceProfile::Ephemeral),
-                policy.allows_profile(WorkspaceProfile::Sandboxed),
-            ],
-            root_locked: !policy.root_access_allowed(),
-            network_locked: !policy.network_access_allowed(),
-            launch_error: None,
         }
-    }
-
-    fn profile_allowed(&self, profile: WorkspaceProfile) -> bool {
-        self.allowed_profiles[match profile {
-            WorkspaceProfile::HostAccess => 0,
-            WorkspaceProfile::Ephemeral => 1,
-            WorkspaceProfile::Sandboxed => 2,
-        }]
-    }
-
-    fn isolated_profile(&self) -> bool {
-        self.profile != WorkspaceProfile::HostAccess
-    }
-
-    fn capability_enabled(&self, capability: WorkspaceCapability) -> bool {
-        !self.disabled_capabilities.contains(&capability)
-    }
-
-    fn capability_locked(&self, capability: WorkspaceCapability) -> bool {
-        self.administrator_disabled_capabilities
-            .contains(&capability)
-    }
-
-    fn for_workspace(policy: &MachinePolicy, target_index: usize) -> Self {
-        let mut creation = Self::constrained_by(policy);
-        creation.target_index = target_index;
-        creation.title_input = default_workspace_name(target_index);
-        creation
     }
 }
 
@@ -3248,19 +3128,6 @@ fn parse_workspace_share(value: &str) -> Option<FolderShare> {
         return None;
     }
     FolderShare::new(id, path, workspace_path, access).ok()
-}
-
-fn workspace_root_access_detail(profile: WorkspaceProfile, network: NetworkAccess) -> &'static str {
-    match profile {
-        WorkspaceProfile::HostAccess => "Permits normal authenticated sudo on the host.",
-        WorkspaceProfile::Ephemeral => {
-            "Permits authenticated sudo; every unshared filesystem change is discarded."
-        }
-        WorkspaceProfile::Sandboxed if network == NetworkAccess::Disabled => {
-            "Permits authenticated sudo inside the isolated, offline Workspace."
-        }
-        WorkspaceProfile::Sandboxed => "Permits authenticated sudo inside the isolated Workspace.",
-    }
 }
 
 fn next_share_id(shares: &[FolderShare]) -> u64 {
@@ -3316,33 +3183,9 @@ fn commit_pending_workspace_share(creation: &mut WorkspaceCreationState) -> Resu
     let share = FolderShare::new(id, path, workspace_path, creation.share_access)
         .map_err(|error| format!("That folder cannot be shared: {error}"))?;
     creation.shares.push(share);
-    creation.selected_share = None;
     creation.host_share_path_input.clear();
     creation.workspace_share_path_input.clear();
-    creation.editing_share_path = None;
     Ok(true)
-}
-
-fn save_workspace_isolation(creation: &mut WorkspaceCreationState) -> Result<(), String> {
-    commit_pending_workspace_share(creation)?;
-    creation.page = WorkspaceCreationPage::Main;
-    creation.editing_share_path = None;
-    Ok(())
-}
-
-fn next_share_path_field(field: SharePathField, reverse: bool) -> Option<SharePathField> {
-    match (field, reverse) {
-        (SharePathField::Host, false) => Some(SharePathField::Workspace),
-        (SharePathField::Workspace, true) => Some(SharePathField::Host),
-        (SharePathField::Workspace, false) | (SharePathField::Host, true) => None,
-    }
-}
-
-fn toggled_share_access(access: ShareAccess) -> ShareAccess {
-    match access {
-        ShareAccess::ReadOnly => ShareAccess::ReadWrite,
-        ShareAccess::ReadWrite => ShareAccess::ReadOnly,
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3405,8 +3248,6 @@ impl DirectOutput {
         self.overview_menu_state = None;
         self.workspace_close_confirmation_buffer = None;
         self.workspace_close_confirmation_state = None;
-        self.workspace_creation_buffer = None;
-        self.workspace_creation_state = None;
         self.notification_toasts = None;
         for pending in &mut self.pending_damage {
             pending.push(Rectangle::from_size(self.physical_size));
@@ -3479,7 +3320,6 @@ impl DirectOutput {
         overview_hover: Option<OverviewHoverFrame>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
-        workspace_creation: Option<WorkspaceCreationState>,
         native_shell: &[(WlSurface, CoreRect)],
         screensaver: Option<&MemoryRenderBuffer>,
         session_fade_alpha: f32,
@@ -3508,7 +3348,6 @@ impl DirectOutput {
                     overview_hover,
                     overview_context_menu,
                     workspace_close_confirmation,
-                    workspace_creation,
                     native_shell,
                     screensaver,
                     session_fade_alpha,
@@ -3551,7 +3390,6 @@ impl DirectOutput {
                     overview_hover,
                     overview_context_menu,
                     workspace_close_confirmation,
-                    workspace_creation,
                     native_shell,
                     screensaver,
                     session_fade_alpha,
@@ -3598,7 +3436,6 @@ impl DirectOutput {
         overview_hover: Option<OverviewHoverFrame>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
-        workspace_creation: Option<WorkspaceCreationState>,
         native_shell: &[(WlSurface, CoreRect)],
         screensaver: Option<&MemoryRenderBuffer>,
         session_fade_alpha: f32,
@@ -3740,31 +3577,6 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
-        if self.workspace_creation_state != workspace_creation {
-            self.workspace_creation_buffer = workspace_creation
-                .clone()
-                .map(|creation| {
-                    create_workspace_creation(self.physical_size, self.size, self.scale, creation)
-                })
-                .transpose()?;
-            self.workspace_creation_state = workspace_creation;
-        }
-        let workspace_creation = self
-            .workspace_creation_buffer
-            .as_ref()
-            .map(|buffer| {
-                MemoryRenderBufferRenderElement::from_buffer(
-                    renderer,
-                    (0.0, 0.0),
-                    buffer,
-                    None,
-                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
-                    Some(self.size.to_logical(1)),
-                    Kind::Unspecified,
-                )
-            })
-            .transpose()?;
-
         let zoom_notice = self
             .zoom_notice
             .as_ref()
@@ -3929,9 +3741,6 @@ impl DirectOutput {
                 if let Some(confirmation) = confirmation {
                     draw_render_elements(&mut frame, self.scale, &[confirmation], &damage)?;
                 }
-                if let Some(creation) = workspace_creation {
-                    draw_render_elements(&mut frame, self.scale, &[creation], &damage)?;
-                }
 
                 draw_render_elements(&mut frame, self.scale, &native_elements, &damage)?;
                 if let Some(notice) = zoom_notice {
@@ -3979,6 +3788,7 @@ impl Drop for DirectOutput {
 mod idle;
 mod idle_integration;
 mod native_shell;
+mod workspace_creation;
 use native_shell::NativeShell;
 
 struct State {
@@ -6501,29 +6311,24 @@ impl State {
                 self.shortcut_recording_until = None;
                 Ok(())
             }
+            ["v1", "workspace-create", token, fields @ ..] => {
+                if requesting_workspace.is_some() || !self.native_shell_visible() {
+                    return Err("Workspace creation is unavailable.".into());
+                }
+                self.submit_workspace_creation(token, fields)
+            }
+            ["v1", "workspace-create-cancel", token] => {
+                if requesting_workspace.is_some() {
+                    return Err("Workspace creation is unavailable.".into());
+                }
+                self.cancel_workspace_creation(token)
+            }
             ["v1", "overview-action", action] => {
                 if requesting_workspace.is_some() || !self.native_shell_visible() {
                     return Err("Overview controls are not available.".into());
                 }
                 match *action {
-                    "new-workspace" => {
-                        let target = self
-                            .workspace_active
-                            .iter()
-                            .position(|active| !active)
-                            .unwrap_or(self.workspace_models.len());
-                        self.workspace_creation = Some(WorkspaceCreationState::for_workspace(
-                            &self.machine_policy,
-                            target,
-                        ));
-                        self.set_overview_hovered(None);
-                        if let Some(keyboard) = self.seat.get_keyboard() {
-                            keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
-                        }
-                        self.output_dirty = true;
-                        self.full_output_damage = true;
-                        Ok(())
-                    }
+                    "new-workspace" => self.open_workspace_creation(),
                     "lock" => self.apply_overview_power_action(OverviewPowerAction::Lock),
                     "logout" => self.apply_overview_power_action(OverviewPowerAction::Logout),
                     "restart" => self.apply_overview_power_action(OverviewPowerAction::Restart),
@@ -7715,7 +7520,6 @@ impl State {
                 overview_hover,
                 self.overview_context_menu,
                 self.workspace_close_confirmation,
-                self.workspace_creation.clone(),
                 &native_surfaces,
                 screensaver_buffer.as_ref(),
                 if self.session_fade_pending {
@@ -8384,171 +8188,6 @@ impl State {
             "Workspace added from Overview"
         );
         Ok(index)
-    }
-
-    fn apply_workspace_creation_action(
-        &mut self,
-        action: WorkspaceCreationAction,
-    ) -> Result<(), String> {
-        let Some(mut creation) = self.workspace_creation.clone() else {
-            return Ok(());
-        };
-        if action != WorkspaceCreationAction::Create {
-            creation.launch_error = None;
-        }
-        match action {
-            WorkspaceCreationAction::SelectProfile(profile) => {
-                if !self.machine_policy.allows_profile(profile) {
-                    return Err("That Workspace profile is disabled by machine policy".to_owned());
-                }
-                creation.profile = profile;
-                if profile == WorkspaceProfile::HostAccess {
-                    creation.network_access = NetworkAccess::Enabled;
-                    creation.shares.clear();
-                    creation.selected_share = None;
-                    creation.page = WorkspaceCreationPage::Main;
-                }
-            }
-            WorkspaceCreationAction::FocusTitle => {
-                creation.editing_title = true;
-            }
-            WorkspaceCreationAction::ToggleRoot => {
-                if !self.machine_policy.root_access_allowed() {
-                    return Err("Root access is disabled by machine policy".to_owned());
-                }
-                creation.root_access = match creation.root_access {
-                    RootAccess::Blocked => RootAccess::Allowed,
-                    RootAccess::Allowed => RootAccess::Blocked,
-                };
-            }
-            WorkspaceCreationAction::OpenIsolation => {
-                if creation.isolated_profile() {
-                    creation.page = WorkspaceCreationPage::Isolation;
-                }
-            }
-            WorkspaceCreationAction::OpenCapabilities => {
-                creation.page = WorkspaceCreationPage::Capabilities;
-            }
-            WorkspaceCreationAction::ToggleNetwork => {
-                if !creation.isolated_profile() {
-                    creation.network_access = NetworkAccess::Enabled;
-                    creation.page = WorkspaceCreationPage::Main;
-                    self.workspace_creation = Some(creation);
-                    return Ok(());
-                }
-                if !self.machine_policy.network_access_allowed() {
-                    return Err("Network access is disabled by machine policy".to_owned());
-                }
-                creation.network_access = match creation.network_access {
-                    NetworkAccess::Enabled => NetworkAccess::Disabled,
-                    NetworkAccess::Disabled => NetworkAccess::Enabled,
-                };
-            }
-            WorkspaceCreationAction::SelectShare(index) => {
-                if index < creation.shares.len() {
-                    creation.selected_share = Some(index);
-                    creation.share_access = creation.shares[index].access();
-                    creation.editing_share_path = None;
-                }
-            }
-            WorkspaceCreationAction::FocusHostSharePath => {
-                creation.editing_share_path = Some(SharePathField::Host);
-                creation.selected_share = None;
-            }
-            WorkspaceCreationAction::FocusWorkspaceSharePath => {
-                creation.editing_share_path = Some(SharePathField::Workspace);
-                creation.selected_share = None;
-            }
-            WorkspaceCreationAction::AddShare => {
-                commit_pending_workspace_share(&mut creation)?;
-            }
-            WorkspaceCreationAction::RemoveShare(index) => {
-                if index < creation.shares.len() {
-                    creation.shares.remove(index);
-                    creation.selected_share = creation
-                        .selected_share
-                        .filter(|selected| *selected != index)
-                        .map(|selected| selected.saturating_sub(usize::from(selected > index)))
-                        .or_else(|| {
-                            index
-                                .checked_sub(1)
-                                .or_else(|| (!creation.shares.is_empty()).then_some(0))
-                        });
-                }
-            }
-            WorkspaceCreationAction::ToggleShareAccess => {
-                let access = toggled_share_access(creation.share_access);
-                if access == ShareAccess::ReadWrite
-                    && !self.machine_policy.read_write_shares_allowed()
-                {
-                    return Err("Read/write shares are disabled by machine policy".to_owned());
-                }
-                creation.share_access = access;
-            }
-            WorkspaceCreationAction::CloseIsolation => {
-                save_workspace_isolation(&mut creation)?;
-            }
-            WorkspaceCreationAction::SaveIsolation => {
-                save_workspace_isolation(&mut creation)?;
-            }
-            WorkspaceCreationAction::ToggleCapability(capability) => {
-                if !workspace_capability_backend_available(capability) {
-                    return Err(format!(
-                        "{} is unavailable in this Outpost build",
-                        workspace_capability_title(capability)
-                    ));
-                }
-                if creation.capability_locked(capability) {
-                    return Err(format!(
-                        "{} is disabled by administrator policy",
-                        workspace_capability_title(capability)
-                    ));
-                }
-                if !creation.disabled_capabilities.remove(&capability) {
-                    creation.disabled_capabilities.insert(capability);
-                }
-            }
-            WorkspaceCreationAction::CloseCapabilities
-            | WorkspaceCreationAction::SaveCapabilities => {
-                creation.page = WorkspaceCreationPage::Main;
-            }
-            WorkspaceCreationAction::Cancel => {
-                self.workspace_creation = None;
-                if self.view_transition.is_none() {
-                    self.update_overview_hover();
-                }
-                self.output_dirty = true;
-                self.full_output_damage = true;
-                return Ok(());
-            }
-            WorkspaceCreationAction::Create => {
-                creation.editing_title = false;
-                creation.launch_error = None;
-                if creation.profile == WorkspaceProfile::HostAccess {
-                    creation.network_access = NetworkAccess::Enabled;
-                    creation.shares.clear();
-                } else {
-                    commit_pending_workspace_share(&mut creation)?;
-                }
-                match self.add_workspace(creation.clone()) {
-                    Ok(_) => {
-                        self.workspace_creation = None;
-                        return Ok(());
-                    }
-                    Err(error) => {
-                        creation.launch_error = Some(workspace_launch_error_detail(&error));
-                        self.workspace_creation = Some(creation);
-                        self.output_dirty = true;
-                        self.full_output_damage = true;
-                        return Err(error);
-                    }
-                }
-            }
-        }
-        self.workspace_creation = Some(creation);
-        self.output_dirty = true;
-        self.full_output_damage = true;
-        Ok(())
     }
 
     fn apply_overview_power_action(&mut self, action: OverviewPowerAction) -> Result<(), String> {
@@ -9264,64 +8903,6 @@ impl State {
                                 }
                                 return smithay::input::keyboard::FilterResult::Intercept(());
                             }
-                            if key_state == smithay::backend::input::KeyState::Pressed
-                                && let Some(creation) = state.workspace_creation.as_mut()
-                                && creation.page == WorkspaceCreationPage::Main
-                                && creation.editing_title
-                            {
-                                let modified = key.modified_sym();
-                                if modified.raw() == keysyms::KEY_Escape
-                                    || modified.raw() == keysyms::KEY_Tab
-                                    || modified.raw() == keysyms::KEY_ISO_Left_Tab
-                                    || modified.raw() == keysyms::KEY_Return
-                                    || modified.raw() == keysyms::KEY_KP_Enter
-                                {
-                                    creation.editing_title = false;
-                                } else if edit_workspace_title_input(
-                                    &mut creation.title_input,
-                                    modified.raw(),
-                                    modified.key_char(),
-                                ) {
-                                    state.output_dirty = true;
-                                    state.full_output_damage = true;
-                                }
-                                return smithay::input::keyboard::FilterResult::Intercept(());
-                            }
-                            if key_state == smithay::backend::input::KeyState::Pressed
-                                && let Some(creation) = state.workspace_creation.as_mut()
-                                && creation.page == WorkspaceCreationPage::Isolation
-                                && creation.editing_share_path.is_some()
-                            {
-                                let modified = key.modified_sym();
-                                if modified.raw() == keysyms::KEY_Escape {
-                                    creation.editing_share_path = None;
-                                } else if modified.raw() == keysyms::KEY_Tab
-                                    || modified.raw() == keysyms::KEY_ISO_Left_Tab
-                                {
-                                    creation.editing_share_path =
-                                        creation.editing_share_path.and_then(|field| {
-                                            next_share_path_field(field, modifiers.shift)
-                                        });
-                                    state.output_dirty = true;
-                                    state.full_output_damage = true;
-                                } else if edit_share_path_input(
-                                    match creation.editing_share_path {
-                                        Some(SharePathField::Host) => {
-                                            &mut creation.host_share_path_input
-                                        }
-                                        Some(SharePathField::Workspace) => {
-                                            &mut creation.workspace_share_path_input
-                                        }
-                                        None => unreachable!("editing field checked above"),
-                                    },
-                                    modified.raw(),
-                                    modified.key_char(),
-                                ) {
-                                    state.output_dirty = true;
-                                    state.full_output_damage = true;
-                                }
-                                return smithay::input::keyboard::FilterResult::Intercept(());
-                            }
                             if let Some(view) = keysym.and_then(|keysym| {
                                 if modifiers.ctrl && modifiers.shift && keysym == keysyms::KEY_space
                                 {
@@ -9534,56 +9115,6 @@ impl State {
                         if self.notification_at_pointer().is_some() {
                             self.notification_click_intercepted = true;
                             self.activate_notification_at_pointer(event.button_code());
-                            return;
-                        }
-                        if self.view_mode == ViewMode::Overview && self.workspace_creation.is_some()
-                        {
-                            self.overview_click_intercepted = true;
-                            let creation = self.workspace_creation.as_ref().unwrap();
-                            let action = match creation.page {
-                                WorkspaceCreationPage::Main => workspace_creation_action(
-                                    self.output.size,
-                                    self.pointer_location,
-                                    event.button_code(),
-                                ),
-                                WorkspaceCreationPage::Isolation => workspace_isolation_action(
-                                    self.output.size,
-                                    self.pointer_location,
-                                    event.button_code(),
-                                    creation.shares.len(),
-                                ),
-                                WorkspaceCreationPage::Capabilities => {
-                                    workspace_capabilities_action(
-                                        self.output.size,
-                                        self.pointer_location,
-                                        event.button_code(),
-                                    )
-                                }
-                            };
-                            if let Some(action) = action
-                                && let Err(error) = self.apply_workspace_creation_action(action)
-                            {
-                                let title = if action == WorkspaceCreationAction::Create {
-                                    "Workspace could not be started"
-                                } else {
-                                    "Workspace configuration needs attention"
-                                };
-                                let detail = if action == WorkspaceCreationAction::Create {
-                                    "The complete error is shown in the Workspace dialog."
-                                        .to_owned()
-                                } else {
-                                    error.clone()
-                                };
-                                if let Err(notification_error) =
-                                    self.add_notification(title, detail, Instant::now())
-                                {
-                                    tracing::warn!(
-                                        ?notification_error,
-                                        "could not show Workspace creation failure"
-                                    );
-                                }
-                                tracing::warn!(?error, "could not create Workspace");
-                            }
                             return;
                         }
                         let target = self.view_target().map(|target| target.0);
@@ -10844,99 +10375,6 @@ fn workspace_close_confirmation_action(
     }
 }
 
-fn workspace_creation_frame(size: Size<i32, Physical>) -> CoreRect {
-    let width = 760.min(size.w.saturating_sub(48)).max(1);
-    let height = 510.min(size.h.saturating_sub(48)).max(1);
-    CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
-}
-
-fn workspace_creation_profile_rects(
-    size: Size<i32, Physical>,
-) -> [(WorkspaceProfile, CoreRect); 3] {
-    let frame = workspace_creation_frame(size);
-    let gap = 12;
-    let width = (frame.width - 48 - gap * 2) / 3;
-    [
-        (
-            WorkspaceProfile::HostAccess,
-            CoreRect::new(frame.x + 24, frame.y + 160, width, 128),
-        ),
-        (
-            WorkspaceProfile::Ephemeral,
-            CoreRect::new(frame.x + 24 + width + gap, frame.y + 160, width, 128),
-        ),
-        (
-            WorkspaceProfile::Sandboxed,
-            CoreRect::new(frame.x + 24 + (width + gap) * 2, frame.y + 160, width, 128),
-        ),
-    ]
-}
-
-fn workspace_creation_action(
-    size: Size<i32, Physical>,
-    point: Point<f64, Logical>,
-    button: u32,
-) -> Option<WorkspaceCreationAction> {
-    if button != 0x110 {
-        return None;
-    }
-    let frame = workspace_creation_frame(size);
-    let point = CorePoint::new(point.x, point.y);
-    if !frame.contains(point) {
-        return Some(WorkspaceCreationAction::Cancel);
-    }
-    if workspace_creation_title_rect(size).contains(point) {
-        return Some(WorkspaceCreationAction::FocusTitle);
-    }
-    if let Some(profile) = workspace_creation_profile_rects(size)
-        .into_iter()
-        .find_map(|(profile, rect)| rect.contains(point).then_some(profile))
-    {
-        return Some(WorkspaceCreationAction::SelectProfile(profile));
-    }
-    if CoreRect::new(frame.x + 24, frame.y + 300, frame.width - 48, 58).contains(point) {
-        return Some(WorkspaceCreationAction::ToggleRoot);
-    }
-    let (isolation, capabilities) = workspace_creation_configuration_rects(size);
-    if isolation.contains(point) {
-        return Some(WorkspaceCreationAction::OpenIsolation);
-    }
-    if capabilities.contains(point) {
-        return Some(WorkspaceCreationAction::OpenCapabilities);
-    }
-    let (cancel, create) = workspace_creation_footer_rects(size);
-    if cancel.contains(point) {
-        return Some(WorkspaceCreationAction::Cancel);
-    }
-    if create.contains(point) {
-        return Some(WorkspaceCreationAction::Create);
-    }
-    None
-}
-
-fn workspace_creation_configuration_rects(size: Size<i32, Physical>) -> (CoreRect, CoreRect) {
-    let frame = workspace_creation_frame(size);
-    let gap = 12;
-    let width = (frame.width - 48 - gap) / 2;
-    (
-        CoreRect::new(frame.x + 24, frame.y + 366, width, 52),
-        CoreRect::new(frame.x + 24 + width + gap, frame.y + 366, width, 52),
-    )
-}
-
-fn workspace_creation_title_rect(size: Size<i32, Physical>) -> CoreRect {
-    let frame = workspace_creation_frame(size);
-    CoreRect::new(frame.x + 24, frame.y + 96, frame.width - 48, 46)
-}
-
-fn workspace_creation_footer_rects(size: Size<i32, Physical>) -> (CoreRect, CoreRect) {
-    let frame = workspace_creation_frame(size);
-    let bottom = frame.bottom() - 24;
-    let create = CoreRect::new(frame.right() - 24 - 190, bottom - 44, 190, 44);
-    let cancel = CoreRect::new(create.x - 16 - 150, bottom - 44, 150, 44);
-    (cancel, create)
-}
-
 fn workspace_launch_error_detail(error: &str) -> String {
     let detail = error
         .strip_prefix("The Workspace supervisor could not be started: ")
@@ -10950,176 +10388,6 @@ fn workspace_launch_error_detail(error: &str) -> String {
     } else {
         detail.to_owned()
     }
-}
-
-fn wrap_text_lines(context: &cairo::Context, text: &str, max_width: f64) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut current = String::new();
-    for word in text.split_whitespace() {
-        let candidate = if current.is_empty() {
-            word.to_owned()
-        } else {
-            format!("{current} {word}")
-        };
-        if !current.is_empty()
-            && context
-                .text_extents(&candidate)
-                .is_ok_and(|extents| extents.width() > max_width)
-        {
-            lines.push(current);
-            current = word.to_owned();
-        } else {
-            current = candidate;
-        }
-    }
-    if !current.is_empty() {
-        lines.push(current);
-    }
-    lines
-}
-
-fn draw_centered_text(
-    context: &cairo::Context,
-    rect: CoreRect,
-    text: &str,
-) -> Result<(), cairo::Error> {
-    let extents = context.text_extents(text)?;
-    context.move_to(
-        f64::from(rect.x) + (f64::from(rect.width) - extents.width()) / 2.0 - extents.x_bearing(),
-        f64::from(rect.y) + (f64::from(rect.height) - extents.height()) / 2.0 - extents.y_bearing(),
-    );
-    context.show_text(text)
-}
-
-const ISOLATION_SHARE_ROWS: usize = 3;
-
-fn workspace_add_share_rect(frame: CoreRect) -> CoreRect {
-    CoreRect::new(frame.x + (frame.width - 210) / 2, frame.y + 408, 210, 40)
-}
-
-fn workspace_isolation_footer_rects(frame: CoreRect) -> (CoreRect, CoreRect) {
-    let save = CoreRect::new(frame.right() - 204, frame.y + 460, 180, 40);
-    let back = CoreRect::new(save.x - 122, frame.y + 460, 110, 40);
-    (back, save)
-}
-
-fn workspace_isolation_frame(size: Size<i32, Physical>) -> CoreRect {
-    let width = 660.min(size.w.saturating_sub(64)).max(1);
-    let height = 520.min(size.h.saturating_sub(64)).max(1);
-    CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
-}
-
-fn workspace_isolation_action(
-    size: Size<i32, Physical>,
-    point: Point<f64, Logical>,
-    button: u32,
-    share_count: usize,
-) -> Option<WorkspaceCreationAction> {
-    if button != 0x110 {
-        return None;
-    }
-    let frame = workspace_isolation_frame(size);
-    let point = CorePoint::new(point.x, point.y);
-    if !frame.contains(point) {
-        return Some(WorkspaceCreationAction::CloseIsolation);
-    }
-    if CoreRect::new(frame.x + 24, frame.y + 92, frame.width - 48, 58).contains(point) {
-        return Some(WorkspaceCreationAction::ToggleNetwork);
-    }
-    for index in 0..share_count.min(ISOLATION_SHARE_ROWS) {
-        let row = CoreRect::new(
-            frame.x + 24,
-            frame.y + 212 + index as i32 * 46,
-            frame.width - 48,
-            40,
-        );
-        if CoreRect::new(row.right() - 82, row.y + 5, 72, 30).contains(point) {
-            return Some(WorkspaceCreationAction::RemoveShare(index));
-        }
-        if row.contains(point) {
-            return Some(WorkspaceCreationAction::SelectShare(index));
-        }
-    }
-    let host_width = 202;
-    let destination_width = 202;
-    if CoreRect::new(frame.x + 24, frame.y + 358, host_width, 38).contains(point) {
-        return Some(WorkspaceCreationAction::FocusHostSharePath);
-    }
-    if CoreRect::new(frame.x + 234, frame.y + 358, destination_width, 38).contains(point) {
-        return Some(WorkspaceCreationAction::FocusWorkspaceSharePath);
-    }
-    if CoreRect::new(frame.x + 444, frame.y + 358, 192, 38).contains(point) {
-        return Some(WorkspaceCreationAction::ToggleShareAccess);
-    }
-    if workspace_add_share_rect(frame).contains(point) {
-        return Some(WorkspaceCreationAction::AddShare);
-    }
-    let (back, save) = workspace_isolation_footer_rects(frame);
-    if back.contains(point) {
-        return Some(WorkspaceCreationAction::CloseIsolation);
-    }
-    if save.contains(point) {
-        return Some(WorkspaceCreationAction::SaveIsolation);
-    }
-    None
-}
-
-fn workspace_capabilities_frame(size: Size<i32, Physical>) -> CoreRect {
-    let width = 760.min(size.w.saturating_sub(64)).max(1);
-    let height = 560.min(size.h.saturating_sub(64)).max(1);
-    CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
-}
-
-fn workspace_capability_rects(size: Size<i32, Physical>) -> [(WorkspaceCapability, CoreRect); 17] {
-    let frame = workspace_capabilities_frame(size);
-    let column_width = (frame.width - 72) / 2;
-    WorkspaceCapability::ALL.map(|capability| {
-        let index = WorkspaceCapability::ALL
-            .iter()
-            .position(|candidate| *candidate == capability)
-            .expect("capability belongs to the canonical list");
-        let column = index / 9;
-        let row = index % 9;
-        (
-            capability,
-            CoreRect::new(
-                frame.x + 24 + column as i32 * (column_width + 24),
-                frame.y + 92 + row as i32 * 42,
-                column_width,
-                38,
-            ),
-        )
-    })
-}
-
-fn workspace_capabilities_action(
-    size: Size<i32, Physical>,
-    point: Point<f64, Logical>,
-    button: u32,
-) -> Option<WorkspaceCreationAction> {
-    if button != 0x110 {
-        return None;
-    }
-    let frame = workspace_capabilities_frame(size);
-    let point = CorePoint::new(point.x, point.y);
-    if !frame.contains(point) {
-        return Some(WorkspaceCreationAction::CloseCapabilities);
-    }
-    if let Some(capability) = workspace_capability_rects(size)
-        .into_iter()
-        .find_map(|(capability, rect)| rect.contains(point).then_some(capability))
-    {
-        return Some(WorkspaceCreationAction::ToggleCapability(capability));
-    }
-    let save = CoreRect::new(frame.right() - 204, frame.bottom() - 64, 180, 40);
-    let back = CoreRect::new(save.x - 122, save.y, 110, 40);
-    if back.contains(point) {
-        return Some(WorkspaceCreationAction::CloseCapabilities);
-    }
-    if save.contains(point) {
-        return Some(WorkspaceCreationAction::SaveCapabilities);
-    }
-    None
 }
 
 fn workspace_capability_title(capability: WorkspaceCapability) -> &'static str {
@@ -11141,54 +10409,6 @@ fn workspace_capability_title(capability: WorkspaceCapability) -> &'static str {
         WorkspaceCapability::SystemConfiguration => "System configuration",
         WorkspaceCapability::Theming => "Theming",
         WorkspaceCapability::Usb => "USB devices",
-    }
-}
-
-fn edit_share_path_input(input: &mut String, keysym: u32, text: Option<char>) -> bool {
-    match keysym {
-        keysyms::KEY_BackSpace => {
-            input.pop();
-            true
-        }
-        keysyms::KEY_Delete => {
-            input.clear();
-            true
-        }
-        _ => {
-            let Some(character) = text.filter(|character| !character.is_control()) else {
-                return false;
-            };
-            if input.len() >= 4096 {
-                return true;
-            }
-            input.push(character);
-            true
-        }
-    }
-}
-
-fn edit_workspace_title_input(input: &mut String, keysym: u32, text: Option<char>) -> bool {
-    match keysym {
-        keysyms::KEY_BackSpace => {
-            input.pop();
-            true
-        }
-        keysyms::KEY_Delete => {
-            input.clear();
-            true
-        }
-        _ => {
-            let Some(character) = text.filter(|character| !character.is_control()) else {
-                return false;
-            };
-            if input.chars().count() >= MAX_WORKSPACE_TITLE_CHARS
-                || input.len() + character.len_utf8() > MAX_WORKSPACE_TITLE_BYTES
-            {
-                return true;
-            }
-            input.push(character);
-            true
-        }
     }
 }
 
@@ -13127,8 +12347,6 @@ fn create_direct_output(
             overview_menu_state: None,
             workspace_close_confirmation_buffer: None,
             workspace_close_confirmation_state: None,
-            workspace_creation_buffer: None,
-            workspace_creation_state: None,
             zoom_notice: None,
             notification_toasts: None,
             session_transition_overlay: if let Some(mut surface) = handoff_surface {
@@ -15469,689 +14687,6 @@ fn create_workspace_close_confirmation(
     ))
 }
 
-fn create_workspace_creation(
-    physical_size: Size<i32, Physical>,
-    size: Size<i32, Physical>,
-    scale: f64,
-    creation: WorkspaceCreationState,
-) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
-    if creation.page == WorkspaceCreationPage::Isolation {
-        return create_workspace_isolation(physical_size, size, scale, creation);
-    }
-    if creation.page == WorkspaceCreationPage::Capabilities {
-        return create_workspace_capabilities(physical_size, size, scale, creation);
-    }
-    let mut surface =
-        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
-    {
-        let context = cairo::Context::new(&surface)?;
-        context.scale(scale, scale);
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.60);
-        context.paint()?;
-
-        let frame = workspace_creation_frame(size);
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.025, 0.055, 0.058, 0.99);
-        context.fill()?;
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
-        context.set_line_width(1.0);
-        context.stroke()?;
-
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.set_font_size(28.0);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 48));
-        context.show_text("New Workspace")?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        context.set_font_size(13.0);
-        context.set_source_rgb(0.67, 0.67, 0.63);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 76));
-        context.show_text("Choose the boundary before this Workspace starts. These settings are sealed while it runs.")?;
-
-        let title_rect = workspace_creation_title_rect(size);
-        rounded_rectangle(&context, title_rect, 8.0);
-        context.set_source_rgba(0.12, 0.14, 0.14, 0.98);
-        context.fill()?;
-        rounded_rectangle(&context, title_rect, 8.0);
-        context.set_source_rgba(
-            0.97,
-            0.69,
-            0.28,
-            if creation.editing_title { 0.92 } else { 0.34 },
-        );
-        context.set_line_width(if creation.editing_title { 1.5 } else { 1.0 });
-        context.stroke()?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        context.set_font_size(14.0);
-        context.set_source_rgb(0.95, 0.93, 0.88);
-        context.move_to(f64::from(title_rect.x + 14), f64::from(title_rect.y + 29));
-        context.show_text(&creation.title_input)?;
-        if creation.editing_title {
-            let extents = context.text_extents(&creation.title_input)?;
-            let cursor_x = f64::from(title_rect.x + 14) + extents.x_advance() + 1.0;
-            context.move_to(cursor_x, f64::from(title_rect.y + 12));
-            context.line_to(cursor_x, f64::from(title_rect.bottom() - 11));
-            context.set_line_width(1.2);
-            context.stroke()?;
-        }
-
-        for (profile, rect) in workspace_creation_profile_rects(size) {
-            let selected = profile == creation.profile;
-            let allowed = creation.profile_allowed(profile);
-            rounded_rectangle(&context, rect, 9.0);
-            context.set_source_rgba(
-                if selected { 0.22 } else { 0.08 },
-                if selected { 0.16 } else { 0.11 },
-                if selected { 0.08 } else { 0.11 },
-                if allowed { 0.98 } else { 0.48 },
-            );
-            context.fill()?;
-            rounded_rectangle(&context, rect, 9.0);
-            if selected {
-                context.set_source_rgba(0.97, 0.69, 0.28, 0.96);
-                context.set_line_width(1.8);
-            } else {
-                context.set_source_rgba(0.48, 0.49, 0.46, 0.58);
-                context.set_line_width(1.0);
-            }
-            context.stroke()?;
-
-            let (title, lines) = match profile {
-                WorkspaceProfile::HostAccess => (
-                    "Host Access",
-                    [
-                        "Uses your normal files",
-                        "and host environment.",
-                        "No extra filesystem guardrails.",
-                    ],
-                ),
-                WorkspaceProfile::Ephemeral => (
-                    "Ephemeral",
-                    [
-                        "Temporary writable state.",
-                        "Everything is discarded",
-                        "when the Workspace closes.",
-                    ],
-                ),
-                WorkspaceProfile::Sandboxed => (
-                    "Sandboxed",
-                    [
-                        "Private home and temp paths.",
-                        "Host access requires",
-                        "an explicit folder share.",
-                    ],
-                ),
-            };
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-            context.set_font_size(16.0);
-            if allowed {
-                context.set_source_rgb(0.95, 0.92, 0.87);
-            } else {
-                context.set_source_rgb(0.48, 0.48, 0.45);
-            }
-            context.move_to(f64::from(rect.x + 16), f64::from(rect.y + 31));
-            context.show_text(title)?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(12.0);
-            context.set_source_rgb(0.70, 0.70, 0.66);
-            for (line, text) in lines.iter().enumerate() {
-                context.move_to(
-                    f64::from(rect.x + 16),
-                    f64::from(rect.y + 62 + line as i32 * 21),
-                );
-                context.show_text(text)?;
-            }
-            if !allowed {
-                context.set_source_rgb(0.72, 0.50, 0.25);
-                context.move_to(f64::from(rect.x + 16), f64::from(rect.bottom() - 12));
-                context.show_text("Disabled by machine policy")?;
-            }
-        }
-
-        let y = frame.y + 300;
-        let title = "Allow root access";
-        let detail = workspace_root_access_detail(creation.profile, creation.network_access);
-        let enabled = creation.root_access == RootAccess::Allowed;
-        {
-            context.set_source_rgba(0.82, 0.82, 0.77, 0.16);
-            context.set_line_width(1.0);
-            context.move_to(f64::from(frame.x + 28), f64::from(y + 57));
-            context.line_to(f64::from(frame.x + frame.width - 28), f64::from(y + 57));
-            context.stroke()?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-            context.set_font_size(15.0);
-            context.set_source_rgb(0.91, 0.89, 0.84);
-            context.move_to(f64::from(frame.x + 28), f64::from(y + 23));
-            context.show_text(title)?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(11.5);
-            context.set_source_rgb(0.65, 0.65, 0.61);
-            context.move_to(f64::from(frame.x + 28), f64::from(y + 44));
-            context.show_text(detail)?;
-            let locked = creation.root_locked;
-            if locked {
-                context.set_source_rgb(0.72, 0.50, 0.25);
-                context.move_to(f64::from(frame.x + frame.width - 236), f64::from(y + 24));
-                context.show_text("Locked by machine policy")?;
-            }
-
-            let toggle = CoreRect::new(frame.x + frame.width - 92, y + 11, 58, 32);
-            rounded_rectangle(&context, toggle, 16.0);
-            if locked {
-                context.set_source_rgba(0.13, 0.15, 0.15, 0.72);
-            } else if enabled {
-                context.set_source_rgba(0.66, 0.40, 0.12, 1.0);
-            } else {
-                context.set_source_rgba(0.18, 0.21, 0.21, 1.0);
-            }
-            context.fill()?;
-            context.arc(
-                f64::from(if enabled {
-                    toggle.right() - 16
-                } else {
-                    toggle.x + 16
-                }),
-                f64::from(toggle.y + 16),
-                12.0,
-                0.0,
-                std::f64::consts::TAU,
-            );
-            context.set_source_rgb(0.91, 0.89, 0.84);
-            context.fill()?;
-        }
-
-        let (isolation, capabilities) = workspace_creation_configuration_rects(size);
-        for (configure, enabled, title, detail) in [
-            (
-                isolation,
-                creation.isolated_profile(),
-                "Isolation…",
-                format!(
-                    "{} · {} shared folder{}",
-                    if creation.network_access == NetworkAccess::Enabled {
-                        "Network on"
-                    } else {
-                        "Airgapped"
-                    },
-                    creation.shares.len(),
-                    if creation.shares.len() == 1 { "" } else { "s" },
-                ),
-            ),
-            (capabilities, true, "Capabilities…", {
-                let configurable = WorkspaceCapability::ALL
-                    .into_iter()
-                    .filter(|capability| workspace_capability_backend_available(*capability))
-                    .count();
-                let enabled = WorkspaceCapability::ALL
-                    .into_iter()
-                    .filter(|capability| {
-                        workspace_capability_backend_available(*capability)
-                            && creation.capability_enabled(*capability)
-                    })
-                    .count();
-                format!("{enabled} of {configurable} configurable")
-            }),
-        ] {
-            rounded_rectangle(&context, configure, 8.0);
-            context.set_source_rgba(0.12, 0.16, 0.16, if enabled { 0.98 } else { 0.52 });
-            context.fill()?;
-            rounded_rectangle(&context, configure, 8.0);
-            context.set_source_rgba(0.40, 0.42, 0.40, 0.78);
-            context.set_line_width(1.0);
-            context.stroke()?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-            context.set_font_size(14.0);
-            context.set_source_rgba(0.93, 0.91, 0.86, if enabled { 1.0 } else { 0.45 });
-            context.move_to(f64::from(configure.x + 18), f64::from(configure.y + 22));
-            context.show_text(title)?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(11.5);
-            context.set_source_rgb(0.66, 0.66, 0.62);
-            context.move_to(f64::from(configure.x + 18), f64::from(configure.y + 41));
-            context.show_text(&detail)?;
-            context.set_font_size(20.0);
-            context.move_to(
-                f64::from(configure.right() - 30),
-                f64::from(configure.y + 34),
-            );
-            context.show_text("›")?;
-        }
-
-        if let Some(error) = creation.launch_error.as_deref() {
-            let error_frame = CoreRect::new(frame.x + 24, frame.y + 424, frame.width - 48, 54);
-            rounded_rectangle(&context, error_frame, 7.0);
-            context.set_source_rgba(0.32, 0.12, 0.08, 0.82);
-            context.fill()?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-            context.set_font_size(12.0);
-            context.set_source_rgb(0.97, 0.69, 0.28);
-            context.move_to(f64::from(error_frame.x + 14), f64::from(error_frame.y + 20));
-            context.show_text("Workspace did not start")?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(11.0);
-            context.set_source_rgb(0.91, 0.86, 0.80);
-            for (line, text) in wrap_text_lines(&context, error, f64::from(error_frame.width - 28))
-                .into_iter()
-                .take(2)
-                .enumerate()
-            {
-                context.move_to(
-                    f64::from(error_frame.x + 14),
-                    f64::from(error_frame.y + 38 + line as i32 * 14),
-                );
-                context.show_text(&text)?;
-            }
-        }
-
-        let (cancel, create) = workspace_creation_footer_rects(size);
-        rounded_rectangle(&context, cancel, 8.0);
-        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
-        context.fill()?;
-        rounded_rectangle(&context, create, 8.0);
-        context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
-        context.fill()?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(14.0);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        draw_centered_text(&context, cancel, "Cancel")?;
-        draw_centered_text(&context, create, "Start Workspace")?;
-    }
-    surface.flush();
-    let data = surface.data()?;
-    Ok(MemoryRenderBuffer::from_slice(
-        &data,
-        Fourcc::Argb8888,
-        (physical_size.w, physical_size.h),
-        1,
-        Transform::Normal,
-        Some(vec![Rectangle::from_size(
-            (physical_size.w, physical_size.h).into(),
-        )]),
-    ))
-}
-
-fn create_workspace_isolation(
-    physical_size: Size<i32, Physical>,
-    size: Size<i32, Physical>,
-    scale: f64,
-    creation: WorkspaceCreationState,
-) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
-    let mut surface =
-        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
-    {
-        let context = cairo::Context::new(&surface)?;
-        context.scale(scale, scale);
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.64);
-        context.paint()?;
-        let frame = workspace_isolation_frame(size);
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.025, 0.055, 0.058, 0.995);
-        context.fill()?;
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
-        context.set_line_width(1.0);
-        context.stroke()?;
-
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(24.0);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 42));
-        context.show_text("Isolation settings")?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        context.set_font_size(12.5);
-        context.set_source_rgb(0.67, 0.67, 0.63);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 68));
-        context
-            .show_text("Network and host-folder access are sealed when this Workspace starts.")?;
-
-        let network = CoreRect::new(frame.x + 24, frame.y + 92, frame.width - 48, 58);
-        context.set_source_rgba(0.82, 0.82, 0.77, 0.14);
-        context.move_to(f64::from(network.x), f64::from(network.bottom()));
-        context.line_to(f64::from(network.right()), f64::from(network.bottom()));
-        context.stroke()?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(15.0);
-        context.set_source_rgb(0.91, 0.89, 0.84);
-        context.move_to(f64::from(network.x + 4), f64::from(network.y + 23));
-        context.show_text("Network access")?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        context.set_font_size(11.5);
-        context.set_source_rgb(0.65, 0.65, 0.61);
-        context.move_to(f64::from(network.x + 4), f64::from(network.y + 44));
-        context
-            .show_text("Off keeps only private loopback. On allows the isolated outbound path.")?;
-        let toggle = CoreRect::new(network.right() - 68, network.y + 11, 58, 32);
-        rounded_rectangle(&context, toggle, 16.0);
-        let network_enabled = creation.network_access == NetworkAccess::Enabled;
-        if creation.network_locked {
-            context.set_source_rgba(0.13, 0.15, 0.15, 0.72);
-        } else if network_enabled {
-            context.set_source_rgba(0.66, 0.40, 0.12, 1.0);
-        } else {
-            context.set_source_rgba(0.18, 0.21, 0.21, 1.0);
-        }
-        context.fill()?;
-        context.arc(
-            f64::from(if network_enabled {
-                toggle.right() - 16
-            } else {
-                toggle.x + 16
-            }),
-            f64::from(toggle.y + 16),
-            12.0,
-            0.0,
-            std::f64::consts::TAU,
-        );
-        context.set_source_rgb(0.91, 0.89, 0.84);
-        context.fill()?;
-
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(14.0);
-        context.set_source_rgb(0.91, 0.89, 0.84);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 184));
-        context.show_text("Shared folders")?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        context.set_font_size(11.0);
-        context.set_source_rgb(0.63, 0.63, 0.59);
-        context.move_to(f64::from(frame.x + 146), f64::from(frame.y + 184));
-        context.show_text("Only these host paths cross the disposable boundary")?;
-
-        for index in 0..ISOLATION_SHARE_ROWS {
-            let row = CoreRect::new(
-                frame.x + 24,
-                frame.y + 212 + index as i32 * 46,
-                frame.width - 48,
-                40,
-            );
-            if let Some(share) = creation.shares.get(index) {
-                rounded_rectangle(&context, row, 6.0);
-                if creation.selected_share == Some(index) {
-                    context.set_source_rgba(0.38, 0.25, 0.10, 0.92);
-                } else {
-                    context.set_source_rgba(0.10, 0.14, 0.14, 0.94);
-                }
-                context.fill()?;
-                context.select_font_face(
-                    "Sans",
-                    cairo::FontSlant::Normal,
-                    cairo::FontWeight::Normal,
-                );
-                context.set_font_size(12.5);
-                context.set_source_rgb(0.91, 0.89, 0.84);
-                let mapping = format!(
-                    "{}  →  {}",
-                    share.host_path().display(),
-                    share.workspace_path().display()
-                );
-                let label = if mapping.chars().count() > 38 {
-                    format!(
-                        "…{}",
-                        mapping
-                            .chars()
-                            .rev()
-                            .take(37)
-                            .collect::<String>()
-                            .chars()
-                            .rev()
-                            .collect::<String>()
-                    )
-                } else {
-                    mapping
-                };
-                context.move_to(f64::from(row.x + 12), f64::from(row.y + 25));
-                context.show_text(&label)?;
-                context.set_source_rgb(0.71, 0.67, 0.57);
-                context.move_to(f64::from(row.right() - 178), f64::from(row.y + 25));
-                context.show_text(match share.access() {
-                    ShareAccess::ReadOnly => "Read only",
-                    ShareAccess::ReadWrite => "Read/write",
-                })?;
-                let remove = CoreRect::new(row.right() - 82, row.y + 5, 72, 30);
-                rounded_rectangle(&context, remove, 5.0);
-                context.set_source_rgba(0.20, 0.23, 0.23, 0.98);
-                context.fill()?;
-                context.set_source_rgb(0.91, 0.89, 0.84);
-                context.set_font_size(11.0);
-                draw_centered_text(&context, remove, "Remove")?;
-            } else if index == 0 && creation.shares.is_empty() {
-                context.set_source_rgb(0.52, 0.52, 0.49);
-                context.move_to(f64::from(row.x + 12), f64::from(row.y + 25));
-                context.show_text("No host folders shared")?;
-            }
-        }
-
-        for (field, path_field, value, placeholder) in [
-            (
-                SharePathField::Host,
-                CoreRect::new(frame.x + 24, frame.y + 358, 202, 38),
-                creation.host_share_path_input.as_str(),
-                "Source, e.g. /tmp",
-            ),
-            (
-                SharePathField::Workspace,
-                CoreRect::new(frame.x + 234, frame.y + 358, 202, 38),
-                creation.workspace_share_path_input.as_str(),
-                "Destination (optional)",
-            ),
-        ] {
-            rounded_rectangle(&context, path_field, 6.0);
-            context.set_source_rgba(0.08, 0.11, 0.11, 1.0);
-            context.fill()?;
-            rounded_rectangle(&context, path_field, 6.0);
-            let editing = creation.editing_share_path == Some(field);
-            context.set_source_rgba(
-                if editing { 0.92 } else { 0.38 },
-                if editing { 0.58 } else { 0.41 },
-                if editing { 0.20 } else { 0.40 },
-                0.92,
-            );
-            context.stroke()?;
-            context.set_font_size(11.0);
-            context.set_source_rgb(0.83, 0.82, 0.78);
-            context.move_to(f64::from(path_field.x + 10), f64::from(path_field.y + 24));
-            context.show_text(if value.is_empty() { placeholder } else { value })?;
-        }
-
-        let access = CoreRect::new(frame.x + 444, frame.y + 358, 192, 38);
-        rounded_rectangle(&context, access, 6.0);
-        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
-        context.fill()?;
-        context.set_source_rgb(0.91, 0.89, 0.84);
-        context.set_font_size(12.0);
-        context.move_to(f64::from(access.x + 14), f64::from(access.y + 24));
-        context.show_text(match creation.share_access {
-            ShareAccess::ReadOnly => "Access: Read only",
-            ShareAccess::ReadWrite => "Access: Read/write",
-        })?;
-
-        let add = workspace_add_share_rect(frame);
-        let add_enabled = !creation.host_share_path_input.is_empty();
-        rounded_rectangle(&context, add, 7.0);
-        context.set_source_rgba(
-            if add_enabled { 0.13 } else { 0.11 },
-            if add_enabled { 0.17 } else { 0.14 },
-            if add_enabled { 0.17 } else { 0.14 },
-            if add_enabled { 0.98 } else { 0.58 },
-        );
-        context.fill_preserve()?;
-        context.set_line_width(1.5);
-        context.set_source_rgba(
-            if add_enabled { 0.92 } else { 0.38 },
-            if add_enabled { 0.58 } else { 0.41 },
-            if add_enabled { 0.20 } else { 0.40 },
-            if add_enabled { 0.92 } else { 0.52 },
-        );
-        context.stroke()?;
-
-        let add_label = "Add shared folder";
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(12.0);
-        let label_extents = context.text_extents(add_label)?;
-        let group_width = 18.0 + 9.0 + label_extents.width();
-        let group_x = f64::from(add.x) + (f64::from(add.width) - group_width) / 2.0;
-        let icon_x = group_x + 9.0;
-        let icon_y = f64::from(add.y) + f64::from(add.height) / 2.0;
-        context.arc(icon_x, icon_y, 9.0, 0.0, std::f64::consts::TAU);
-        context.set_source_rgba(
-            if add_enabled { 0.92 } else { 0.34 },
-            if add_enabled { 0.58 } else { 0.36 },
-            if add_enabled { 0.20 } else { 0.35 },
-            if add_enabled { 1.0 } else { 0.68 },
-        );
-        context.fill()?;
-        context.set_source_rgb(0.08, 0.10, 0.10);
-        context.set_line_width(1.6);
-        context.move_to(icon_x - 4.0, icon_y);
-        context.line_to(icon_x + 4.0, icon_y);
-        context.move_to(icon_x, icon_y - 4.0);
-        context.line_to(icon_x, icon_y + 4.0);
-        context.stroke()?;
-        context.set_source_rgb(
-            if add_enabled { 0.94 } else { 0.48 },
-            if add_enabled { 0.92 } else { 0.48 },
-            if add_enabled { 0.87 } else { 0.46 },
-        );
-        context.move_to(group_x + 27.0, f64::from(add.y + 25));
-        context.show_text(add_label)?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-
-        let (back, save) = workspace_isolation_footer_rects(frame);
-        rounded_rectangle(&context, back, 7.0);
-        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
-        context.fill()?;
-        rounded_rectangle(&context, save, 7.0);
-        context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
-        context.fill()?;
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.set_font_size(13.0);
-        draw_centered_text(&context, back, "Back")?;
-        draw_centered_text(&context, save, "Save configuration")?;
-    }
-    surface.flush();
-    let data = surface.data()?;
-    Ok(MemoryRenderBuffer::from_slice(
-        &data,
-        Fourcc::Argb8888,
-        (physical_size.w, physical_size.h),
-        1,
-        Transform::Normal,
-        Some(vec![Rectangle::from_size(
-            (physical_size.w, physical_size.h).into(),
-        )]),
-    ))
-}
-
-fn create_workspace_capabilities(
-    physical_size: Size<i32, Physical>,
-    size: Size<i32, Physical>,
-    scale: f64,
-    creation: WorkspaceCreationState,
-) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
-    let mut surface =
-        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
-    {
-        let context = cairo::Context::new(&surface)?;
-        context.scale(scale, scale);
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.64);
-        context.paint()?;
-        let frame = workspace_capabilities_frame(size);
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.025, 0.055, 0.058, 0.995);
-        context.fill()?;
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
-        context.set_line_width(1.0);
-        context.stroke()?;
-
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(24.0);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 42));
-        context.show_text("Workspace capabilities")?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        context.set_font_size(12.5);
-        context.set_source_rgb(0.67, 0.67, 0.63);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 68));
-        context.show_text(
-            "Disable access for the complete Workspace environment. Administrator locks cannot be changed.",
-        )?;
-
-        for (capability, row) in workspace_capability_rects(size) {
-            let backend_available = workspace_capability_backend_available(capability);
-            let enabled = backend_available && creation.capability_enabled(capability);
-            let locked = !backend_available || creation.capability_locked(capability);
-            rounded_rectangle(&context, row, 6.0);
-            context.set_source_rgba(0.09, 0.13, 0.13, if locked { 0.66 } else { 0.96 });
-            context.fill()?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(12.0);
-            if locked {
-                context.set_source_rgb(0.66, 0.57, 0.42);
-            } else {
-                context.set_source_rgb(0.91, 0.89, 0.84);
-            }
-            context.move_to(f64::from(row.x + 12), f64::from(row.y + 24));
-            let title = if backend_available {
-                workspace_capability_title(capability).to_owned()
-            } else {
-                format!("{} · Unavailable", workspace_capability_title(capability))
-            };
-            context.show_text(&title)?;
-
-            let toggle = CoreRect::new(row.right() - 48, row.y + 7, 40, 24);
-            rounded_rectangle(&context, toggle, 12.0);
-            if locked {
-                context.set_source_rgba(0.13, 0.15, 0.15, 0.72);
-            } else if enabled {
-                context.set_source_rgba(0.66, 0.40, 0.12, 1.0);
-            } else {
-                context.set_source_rgba(0.18, 0.21, 0.21, 1.0);
-            }
-            context.fill()?;
-            context.arc(
-                f64::from(if enabled {
-                    toggle.right() - 12
-                } else {
-                    toggle.x + 12
-                }),
-                f64::from(toggle.y + 12),
-                9.0,
-                0.0,
-                std::f64::consts::TAU,
-            );
-            context.set_source_rgb(0.91, 0.89, 0.84);
-            context.fill()?;
-        }
-
-        let save = CoreRect::new(frame.right() - 204, frame.bottom() - 64, 180, 40);
-        let back = CoreRect::new(save.x - 122, save.y, 110, 40);
-        rounded_rectangle(&context, back, 8.0);
-        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
-        context.fill()?;
-        rounded_rectangle(&context, save, 8.0);
-        context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
-        context.fill()?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(13.0);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        draw_centered_text(&context, back, "Back")?;
-        draw_centered_text(&context, save, "Save capabilities")?;
-    }
-    surface.flush();
-    let data = surface.data()?;
-    Ok(MemoryRenderBuffer::from_slice(
-        &data,
-        Fourcc::Argb8888,
-        (physical_size.w, physical_size.h),
-        1,
-        Transform::Normal,
-        Some(vec![Rectangle::from_size(
-            (physical_size.w, physical_size.h).into(),
-        )]),
-    ))
-}
-
 fn create_overview_context_menu(
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
@@ -16835,10 +15370,10 @@ mod tests {
         ] {
             assert!(!workspace_capability_backend_available(capability));
         }
-        assert!(workspace_capability_backend_available(
+        assert!(!workspace_capability_backend_available(
             WorkspaceCapability::Theming
         ));
-        assert!(workspace_capability_backend_available(
+        assert!(!workspace_capability_backend_available(
             WorkspaceCapability::PowerActions
         ));
     }
@@ -17723,336 +16258,6 @@ mod tests {
             context.paint().unwrap();
         }
         assert_eq!(sample_surface_tint(&mut neutral, fallback), fallback);
-    }
-
-    #[test]
-    fn workspace_creation_defaults_and_actions_are_explicit() {
-        let size = Size::<i32, Physical>::from((1280, 800));
-        assert_eq!(
-            WorkspaceCreationState::default(),
-            WorkspaceCreationState {
-                target_index: 1,
-                title_input: String::new(),
-                editing_title: false,
-                profile: WorkspaceProfile::HostAccess,
-                root_access: RootAccess::Allowed,
-                network_access: NetworkAccess::Enabled,
-                disabled_capabilities: BTreeSet::new(),
-                administrator_disabled_capabilities: BTreeSet::new(),
-                shares: Vec::new(),
-                selected_share: None,
-                share_access: ShareAccess::ReadOnly,
-                host_share_path_input: String::new(),
-                workspace_share_path_input: String::new(),
-                editing_share_path: None,
-                page: WorkspaceCreationPage::Main,
-                allowed_profiles: [true; 3],
-                root_locked: false,
-                network_locked: false,
-                launch_error: None,
-            }
-        );
-        assert_eq!(
-            workspace_creation_frame(size),
-            CoreRect::new(260, 145, 760, 510)
-        );
-        let profiles = workspace_creation_profile_rects(size);
-        assert_eq!(profiles[0].0, WorkspaceProfile::HostAccess);
-        assert_eq!(profiles[1].0, WorkspaceProfile::Ephemeral);
-        assert_eq!(profiles[2].0, WorkspaceProfile::Sandboxed);
-        assert_eq!(
-            workspace_creation_action(size, (640.0, 265.0).into(), 0x110),
-            Some(WorkspaceCreationAction::FocusTitle)
-        );
-        assert_eq!(
-            workspace_root_access_detail(WorkspaceProfile::HostAccess, NetworkAccess::Enabled),
-            "Permits normal authenticated sudo on the host."
-        );
-        assert_eq!(
-            workspace_root_access_detail(WorkspaceProfile::HostAccess, NetworkAccess::Disabled),
-            "Permits normal authenticated sudo on the host."
-        );
-        assert_eq!(
-            workspace_root_access_detail(WorkspaceProfile::Sandboxed, NetworkAccess::Enabled),
-            "Permits authenticated sudo inside the isolated Workspace."
-        );
-        for (profile, rect) in profiles {
-            assert_eq!(
-                workspace_creation_action(
-                    size,
-                    (f64::from(rect.x + 10), f64::from(rect.y + 10)).into(),
-                    0x110,
-                ),
-                Some(WorkspaceCreationAction::SelectProfile(profile))
-            );
-        }
-        assert_eq!(
-            workspace_creation_action(size, (300.0, 470.0).into(), 0x110),
-            Some(WorkspaceCreationAction::ToggleRoot)
-        );
-        assert_eq!(
-            workspace_creation_action(size, (300.0, 535.0).into(), 0x110),
-            Some(WorkspaceCreationAction::OpenIsolation)
-        );
-        assert_eq!(
-            workspace_creation_action(size, (900.0, 535.0).into(), 0x110),
-            Some(WorkspaceCreationAction::OpenCapabilities)
-        );
-        assert_eq!(
-            workspace_creation_footer_rects(size),
-            (
-                CoreRect::new(640, 587, 150, 44),
-                CoreRect::new(806, 587, 190, 44),
-            )
-        );
-        assert_eq!(
-            workspace_creation_action(size, (900.0, 590.0).into(), 0x110),
-            Some(WorkspaceCreationAction::Create)
-        );
-        assert_eq!(
-            workspace_creation_action(size, (40.0, 40.0).into(), 0x110),
-            Some(WorkspaceCreationAction::Cancel)
-        );
-        assert_eq!(
-            workspace_creation_action(size, (900.0, 590.0).into(), 0x111),
-            None
-        );
-
-        let isolation = workspace_isolation_frame(size);
-        assert_eq!(isolation, CoreRect::new(310, 140, 660, 520));
-        assert_eq!(
-            workspace_isolation_footer_rects(isolation),
-            (
-                CoreRect::new(644, 600, 110, 40),
-                CoreRect::new(766, 600, 180, 40)
-            )
-        );
-        assert_eq!(
-            workspace_isolation_action(
-                size,
-                (f64::from(isolation.x + 40), f64::from(isolation.y + 110)).into(),
-                0x110,
-                0,
-            ),
-            Some(WorkspaceCreationAction::ToggleNetwork)
-        );
-        assert_eq!(
-            workspace_isolation_action(
-                size,
-                (f64::from(isolation.x + 40), f64::from(isolation.y + 370)).into(),
-                0x110,
-                0,
-            ),
-            Some(WorkspaceCreationAction::FocusHostSharePath)
-        );
-        assert_eq!(
-            workspace_isolation_action(
-                size,
-                (f64::from(isolation.x + 300), f64::from(isolation.y + 370)).into(),
-                0x110,
-                0,
-            ),
-            Some(WorkspaceCreationAction::FocusWorkspaceSharePath)
-        );
-        assert_eq!(
-            workspace_isolation_action(
-                size,
-                (
-                    f64::from(isolation.right() - 40),
-                    f64::from(isolation.y + 370)
-                )
-                    .into(),
-                0x110,
-                0,
-            ),
-            Some(WorkspaceCreationAction::ToggleShareAccess)
-        );
-        assert_eq!(
-            workspace_isolation_action(
-                size,
-                (
-                    f64::from(isolation.x + isolation.width / 2),
-                    f64::from(isolation.y + 425)
-                )
-                    .into(),
-                0x110,
-                0,
-            ),
-            Some(WorkspaceCreationAction::AddShare)
-        );
-        assert_eq!(
-            workspace_isolation_action(
-                size,
-                (
-                    f64::from(isolation.right() - 50),
-                    f64::from(isolation.y + 230)
-                )
-                    .into(),
-                0x110,
-                1,
-            ),
-            Some(WorkspaceCreationAction::RemoveShare(0))
-        );
-        assert_eq!(
-            workspace_isolation_action(size, (850.0, 620.0).into(), 0x110, 0),
-            Some(WorkspaceCreationAction::SaveIsolation)
-        );
-        assert_eq!(
-            workspace_isolation_action(size, (700.0, 620.0).into(), 0x110, 0),
-            Some(WorkspaceCreationAction::CloseIsolation)
-        );
-
-        let policy = MachinePolicy::parse(
-            "version=1\nallowed-profiles=sandboxed\nallow-root=no\nallow-network=no\nallow-read-write-shares=no\nrequire-selinux-enforcing=yes\nrequired-selinux-policy=mls\n",
-        )
-        .unwrap();
-        assert_eq!(
-            WorkspaceCreationState::constrained_by(&policy),
-            WorkspaceCreationState {
-                target_index: 1,
-                title_input: String::new(),
-                editing_title: false,
-                profile: WorkspaceProfile::Sandboxed,
-                root_access: RootAccess::Blocked,
-                network_access: NetworkAccess::Disabled,
-                disabled_capabilities: BTreeSet::new(),
-                administrator_disabled_capabilities: BTreeSet::new(),
-                shares: Vec::new(),
-                selected_share: None,
-                share_access: ShareAccess::ReadOnly,
-                host_share_path_input: String::new(),
-                workspace_share_path_input: String::new(),
-                editing_share_path: None,
-                page: WorkspaceCreationPage::Main,
-                allowed_profiles: [false, false, true],
-                root_locked: true,
-                network_locked: true,
-                launch_error: None,
-            }
-        );
-
-        let locked_policy = MachinePolicy::parse(
-            "version=2\nallowed-profiles=host-access,ephemeral,sandboxed\nallowed-capabilities=none\nallow-root=yes\nallow-network=yes\nallow-read-write-shares=yes\nrequire-selinux-enforcing=no\nrequired-selinux-policy=any\n",
-        )
-        .unwrap();
-        let locked = WorkspaceCreationState::constrained_by(&locked_policy);
-        assert_eq!(
-            locked.disabled_capabilities,
-            WorkspaceCapability::ALL.into_iter().collect()
-        );
-        assert_eq!(
-            locked.administrator_disabled_capabilities,
-            WorkspaceCapability::ALL.into_iter().collect()
-        );
-        let camera = workspace_capability_rects(size)
-            .into_iter()
-            .find(|(capability, _)| *capability == WorkspaceCapability::Camera)
-            .unwrap()
-            .1;
-        assert_eq!(
-            workspace_capabilities_action(
-                size,
-                (f64::from(camera.x + 4), f64::from(camera.y + 4)).into(),
-                0x110,
-            ),
-            Some(WorkspaceCreationAction::ToggleCapability(
-                WorkspaceCapability::Camera
-            ))
-        );
-
-        let share = parse_workspace_share(
-            "7:read-write:2f7372762f70726f6a656374:2f776f726b73706163652f70726f6a656374",
-        )
-        .expect("valid folder share should parse");
-        assert_eq!(share.id(), 7);
-        assert_eq!(share.host_path(), Path::new("/srv/project"));
-        assert_eq!(share.workspace_path(), Path::new("/workspace/project"));
-        assert_eq!(share.access(), ShareAccess::ReadWrite);
-        assert!(parse_workspace_share("7:read-write:relative").is_none());
-
-        let mut path = String::new();
-        assert!(edit_share_path_input(
-            &mut path,
-            keysyms::KEY_slash,
-            Some('/')
-        ));
-        assert!(edit_share_path_input(&mut path, keysyms::KEY_h, Some('h')));
-        assert_eq!(path, "/h");
-        assert!(edit_share_path_input(
-            &mut path,
-            keysyms::KEY_BackSpace,
-            None
-        ));
-        assert_eq!(path, "/");
-
-        assert_eq!(
-            toggled_share_access(ShareAccess::ReadOnly),
-            ShareAccess::ReadWrite
-        );
-        assert_eq!(
-            toggled_share_access(ShareAccess::ReadWrite),
-            ShareAccess::ReadOnly
-        );
-
-        let normalized = fs::canonicalize("/tmp/").expect("/tmp should be available");
-        let share = FolderShare::new(1, normalized, PathBuf::from("/tmp"), ShareAccess::ReadOnly)
-            .expect("a trailing slash should normalize before creating a share");
-        let writable = FolderShare::new(
-            share.id(),
-            share.host_path().to_path_buf(),
-            share.workspace_path().to_path_buf(),
-            ShareAccess::ReadWrite,
-        )
-        .expect("a selected share should toggle to read/write");
-        assert_eq!(writable.access(), ShareAccess::ReadWrite);
-
-        let mut pending = WorkspaceCreationState {
-            profile: WorkspaceProfile::Sandboxed,
-            host_share_path_input: "/tmp".to_owned(),
-            workspace_share_path_input: "/tmp2".to_owned(),
-            ..WorkspaceCreationState::default()
-        };
-        assert_eq!(commit_pending_workspace_share(&mut pending), Ok(true));
-        assert_eq!(pending.shares.len(), 1);
-        assert_eq!(pending.shares[0].workspace_path(), Path::new("/tmp2"));
-        assert!(pending.host_share_path_input.is_empty());
-        assert!(pending.workspace_share_path_input.is_empty());
-        assert_eq!(commit_pending_workspace_share(&mut pending), Ok(false));
-
-        pending.host_share_path_input = "/tmp".to_owned();
-        assert_eq!(commit_pending_workspace_share(&mut pending), Ok(true));
-        assert_eq!(pending.shares[1].workspace_path(), Path::new("/tmp"));
-
-        pending.page = WorkspaceCreationPage::Isolation;
-        pending.editing_share_path = Some(SharePathField::Host);
-        assert_eq!(save_workspace_isolation(&mut pending), Ok(()));
-        assert_eq!(pending.page, WorkspaceCreationPage::Main);
-        assert_eq!(pending.editing_share_path, None);
-
-        assert_eq!(
-            workspace_launch_error_detail(
-                "The Workspace supervisor could not be started: outpost-workspace-launcher: share mount: Permission denied"
-            ),
-            "share mount: Permission denied"
-        );
-
-        pending.workspace_share_path_input = "/tmp3".to_owned();
-        assert_eq!(
-            commit_pending_workspace_share(&mut pending),
-            Err("Enter a host folder before setting a Workspace destination".to_owned())
-        );
-        assert_eq!(
-            next_share_path_field(SharePathField::Host, false),
-            Some(SharePathField::Workspace)
-        );
-        assert_eq!(
-            next_share_path_field(SharePathField::Workspace, false),
-            None
-        );
-        assert_eq!(
-            next_share_path_field(SharePathField::Workspace, true),
-            Some(SharePathField::Host)
-        );
     }
 
     #[test]
@@ -19123,20 +17328,6 @@ mod tests {
         assert_eq!(named.workspace_names, ["Research", "Workspace 2"]);
         let restored = Preferences::parse(&named.serialize());
         assert_eq!(restored.workspace_names, named.workspace_names);
-
-        let mut input = String::new();
-        assert!(edit_workspace_title_input(
-            &mut input,
-            keysyms::KEY_R,
-            Some('R')
-        ));
-        assert_eq!(input, "R");
-        assert!(edit_workspace_title_input(
-            &mut input,
-            keysyms::KEY_BackSpace,
-            None
-        ));
-        assert!(input.is_empty());
     }
 
     #[test]

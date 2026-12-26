@@ -213,8 +213,11 @@ GTK Button supplies press/release, cancellation, keyboard focus and accessibilit
 the compositor validates typed actions and administrator policy. The persistent
 host reuses Settings surfaces and restores Workspace focus on exit. Client failure
 removes stale surfaces and triggers a bounded restart; no custom widget fallback
-is retained. Workspace creation/editing and notifications remain compositor-owned
-until their separate migration checkpoints. Background
+is retained. Workspace creation, Isolation/shares and Capabilities use the same
+native host with GTK entries, grouped profile tiles, checkboxes and asynchronous
+submission. The compositor validates draft tokens, administrator ceilings and
+shares before launching. Rename/context/close and notifications retain their
+existing paths pending their migration checkpoints. Background
 catalogs load lazily. Screensaver gallery stills are generated offline using the
 existing bounded scene renderer and embedded as GResources; opening Settings never
 starts a thumbnail renderer. Explicit Preview retains the live renderer path.

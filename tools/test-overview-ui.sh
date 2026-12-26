@@ -32,4 +32,4 @@ for attempt in 1 2 3 4 5; do [ ! -S "$OUTPOST_TEST_INPUT_SOCKET" ] || break; sle
 if [ ! -S "$OUTPOST_TEST_INPUT_SOCKET" ]; then cat "$scratch/input.log" "$scratch/weston.log"; exit 1; fi
 export WAYLAND_DISPLAY=review GDK_BACKEND=wayland GSK_RENDERER=cairo
 if [ "$#" -ge 2 ]; then export OUTPOST_UI_REVIEW_DIR="$2"; fi
-"$exe" overview::tests::native_overview_controls --ignored --nocapture
+"$exe" "${OUTPOST_UI_TEST_FILTER:-overview::tests::native_overview_controls}" --ignored --nocapture

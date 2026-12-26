@@ -781,3 +781,44 @@ New greeter compositor PID 569631 started; service active, NRestarts=0. Developm
 binary deployment only; RPM metadata unchanged. Build log:
 /tmp/outpost-gtk-deploy-build.log. Owner login and visual/interaction review pending.
 No migration beyond checkpoint 1, push, merge or gate closure.
+
+
+### Native Workspace creation follow-up
+Owner accepted the GTK footer/Power appearance and requested New Workspace and
+subsidiary dialogs be migrated too. This implementation slice replaces the New
+Workspace, Isolation/folder-share and Capabilities forms with GTK4 Entry,
+CheckButton, Button, Stack and ScrolledWindow. Rename/context/close remain in the
+previously planned next migration slice; no notification migration is included.
+Retain authenticated native host and compositor policy/lifecycle authority. One
+bounded, typed submission validates a per-dialog token, current destination,
+profiles/root/network/capability ceilings and canonical folder shares before launch.
+Acceptance: native text selection, page/back persistence, share add/remove, release
+cancellation, asynchronous launch errors, stale token/policy rejection, responsive
+compact/default forms, full affected suites and strict Clippy. Use the existing
+branch and signed commit; review after this runnable wizard slice.
+
+
+Owner clarified capability scope: expose only verified OS/container controls and
+track missing backends separately. Root is now on Capabilities. The audit and
+withheld controls are recorded in docs/WORKSPACE-CAPABILITIES.md; no new enforcement
+backend is included. Private mount-namespace probes verify read-only account,
+package and configuration paths, private devices and blocked privilege escalation.
+The standalone persistent-storage control is withheld after a Host Access probe
+found missing proc; its reproducer and limitation remain documented.
+
+Owner requested profile radio choices become tiles. Use grouped GTK ToggleButtons
+inside a wrapping FlowBox, with native release/focus behavior, icons, short text,
+theme-colored selected borders and restrained matte backgrounds. No custom input
+or rendering path. Default and compact screenshots are required for review.
+
+
+Wizard evidence: Shell 55 passed / 12 opt-in ignored; native pointer/keyboard wizard
+passed (11.98s), including actual tile click, UTF-8 selection, page persistence,
+release cancellation, rejection/retry and Escape. Default 800x560 and compact
+620x430 screenshots inspected; tiles wrap and compact page scrolls above fixed
+footer actions. Strict Shell Clippy passes. Compositor suite 241 passed / 13 ignored;
+latest typed submission test and strict compositor/Workspace Clippy pass. Workspace
+suite 33 passed / 2 ignored, and six private-namespace OS probe cases pass. The
+separate persistent-storage reproduction remains a documented failure, not a pass.
+Source is ready for this slice's review; not installed in the running desktop.
+Rename/context/close and notifications remain pending. No gate closure or push.

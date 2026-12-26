@@ -36,6 +36,7 @@ mod system_settings;
 mod system_status;
 mod ui;
 mod workflows;
+mod workspace_creation;
 
 const CONTROL_SOCKET_FILE: &str = "outpost-shell-v1.sock";
 const WINDOW_STATE_PREFIX: &str = "outpost-windows-v2-";
@@ -5486,7 +5487,13 @@ fn send_command(command: &str) -> Result<(), String> {
     let mut stream = UnixStream::connect(outpost_tokens::runtime_path(CONTROL_SOCKET_FILE))
         .map_err(|error| error.to_string())?;
     stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
+        .set_read_timeout(Some(Duration::from_secs(
+            if command.starts_with("v1 workspace-create ") {
+                15
+            } else {
+                2
+            },
+        )))
         .map_err(|error| error.to_string())?;
     stream
         .set_write_timeout(Some(Duration::from_secs(2)))

@@ -1059,6 +1059,12 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
         .outpost-overview-footer {{ padding: 6px; border-radius: 13px; }}
         .outpost-overview-power {{ padding: 20px; }}
         .outpost-overview-footer button {{ font-size: 18px; }}
+        button.outpost-profile-tile {{ background: alpha({text}, 0.035); color: {text}; border: 2px solid alpha({muted}, 0.22); border-radius: 12px; padding: 16px; box-shadow: none; }}
+        button.outpost-profile-tile:hover {{ background: alpha({text}, 0.07); }}
+        button.outpost-profile-tile:checked {{ background: alpha({accent}, 0.12); border-color: {accent}; }}
+        button.outpost-profile-tile:active {{ box-shadow: inset 0 2px 3px rgba(0,0,0,0.25); }}
+        button.outpost-profile-tile:focus-visible {{ outline: 2px solid {accent}; outline-offset: 3px; }}
+        button.outpost-profile-tile:disabled {{ opacity: 0.45; }}
         button.outpost-overview-action {{ min-width: 0; min-height: 0; background: transparent; background-image: none; color: {text}; border: 1px solid transparent; border-radius: 8px; padding: 8px 12px; box-shadow: none; }}
         button.outpost-overview-action:hover {{ background: alpha({text}, 0.04); box-shadow: none; }}
         button.outpost-overview-action:active {{ background: alpha({canvas}, 0.70); border-color: alpha({canvas}, 0.8); box-shadow: inset 0 2px 3px rgba(0,0,0,0.32), inset 0 -1px alpha({text}, 0.18); }}
@@ -1079,7 +1085,7 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
         button.outpost-background-tile {{ box-shadow: none; }}
 \n",
         surface = colors.surface.css(), canvas = colors.canvas.css(), rail = colors.rail.css(),
-        text = colors.text.css(), muted = colors.text_muted.css(), selected = colors.accent_soft.css(),
+        text = colors.text.css(), muted = colors.text_muted.css(), selected = colors.accent_soft.css(), accent = colors.accent.css(),
     ));
     if high_contrast {
         stylesheet.push_str(

@@ -1,3 +1,22 @@
+# GTK4 Workspace creation — ready for review
+
+Gate 6.593, improve/user-experience. New Workspace, Isolation/shares and
+Capabilities now use GTK4. Profile choices are wrapping selectable tiles as
+requested. Root is on Capabilities; only verified OS/container controls are shown.
+Missing enforcement and the Host Access persistent-storage defect are tracked in
+docs/WORKSPACE-CAPABILITIES.md, without expanding this implementation scope.
+
+Evidence: 55 Shell tests pass plus the real pointer/keyboard wizard test, including
+release cancellation, selection, page persistence and launch-error recovery.
+Default/compact tile captures inspected; compact content scrolls with actions fixed.
+Strict Shell, compositor and Workspace Clippy pass. Compositor suite: 241 pass,
+13 opt-in ignored; latest submission validation test passes after rollback fix.
+Workspace suite: 33 pass, 2 opt-in ignored; six private namespace OS probes pass.
+Not deployed to the running session. Rename/context/close and notifications remain
+for subsequent migration slices. Next: owner visual review and requested deployment.
+No push, merge or gate closure. Active skill .agents/skills/hdae-development/SKILL.md;
+reload after context shifts.
+
 # GTK4 checkpoint 1 — deployed to local VM
 
 Owner requested deployment. b02e877 compositor and Shell release binaries are
