@@ -1376,3 +1376,18 @@ no unrelated style changes made. VM logs /tmp/outpost-login-hover-{check,final,f
 Next: requested deployment and owner visual review. No deployment or push this
 pass; installed VM remains 9b5bcd0. Active skill .agents/skills/hdae-development/SKILL.md;
 reload after context shifts. Gate remains open.
+
+## Neutral background palette correction
+
+Gate 6.593. Owner reported Graphite Current turning green. Shared compositor
+sampler discarded neutral pixels and returned the fixed green fallback. It now
+retains neutral sample luminance and returns gray when no eligible chromatic
+samples exist, including black/white artwork. Transparent/unreadable input still
+uses fallback; RGB24 is treated as opaque. Overview/Global Settings and Workspace
+updates both use this sampler; no separate palette path was added.
+Three focused Rocky regressions passed: actual Graphite Current with neutral
+light/dark surfaces/accent/focus, imported gray/black/white/transparent handling,
+and colored bundled pixel sampling. Strict all-target Clippy and format/diff
+checks passed. VM log /tmp/outpost-neutral-tint.log. No deployment or push.
+Next: requested deployment and owner visual review in both Settings scopes.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
