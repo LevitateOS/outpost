@@ -751,18 +751,9 @@ impl Gpu {
         self.vector("camera_up", cam.up);
         self.vector("camera_forward", cam.forward);
         self.vector("sunlight", shading.sunlight);
-        let axis = opening_direction();
-        self.vector("sun_side", V::new(-axis.y, axis.x, 0.0));
         self.scalar("zoom", cam.zoom);
         self.scalar("spin", body.spin);
-        self.scalar(
-            "base_lod",
-            if body.map == SUN_MAP {
-                0.0
-            } else {
-                shading.lod - first as f64
-            },
-        );
+        self.scalar("base_lod", shading.lod - first as f64);
         self.scalar("night_lod", shading.night_lod - self.night_first as f64);
         self.scalar("pixel_footprint", shading.pixel_footprint);
         self.scalar(

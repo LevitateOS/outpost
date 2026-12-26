@@ -51,7 +51,9 @@ framebuffer registration; implicit layout is reserved for drivers without
 explicit render modifiers. Software GL, allocation/import failures
 or runtime rendering errors select the retained CPU path; recovery clears the
 output and damages every Workspace before resuming. Screenshots alone read back
-pixels. This does not change the screensaver child or its bounded pixel IPC.
+pixels. Screensaver uploads retain one memory render buffer and texture identity,
+update only for a new worker frame, and release the cache when the cover closes.
+This does not change the screensaver child or its bounded pixel IPC.
 Optional KMS cursor-plane support moves Outpost-owned cursor shapes without
 repainting the primary plane. Client-provided cursors and unsupported hardware
 retain software composition; seat pause and screensaver covers hide the plane.
@@ -268,3 +270,11 @@ Exact dependency, protocol, renderer, shell-contract, and QEMU-budget decisions
 belong to Gate 3. Workspace-container and sharing decisions belong to Gate 6;
 hardware budgets and multi-monitor return to Gate 8. None may be selected
 silently during implementation.
+
+Solar frame production is requested before presentation/page-flip deferral, with
+one pending/latest request per scene and a 16 ms minimum production interval.
+Reduced-motion requests use a stable zero timestamp. Animation deadlines use
+render start, so draw time is included in the frame budget. CPU/GPU Sun shading
+shares three smoothly blended, world-fixed photographic projections to avoid
+edge-on strip stretching; this is a reconstruction from the credited disc,
+not a complete observational map. The flight path is unchanged.

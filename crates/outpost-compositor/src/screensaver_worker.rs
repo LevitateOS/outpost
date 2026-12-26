@@ -266,6 +266,13 @@ impl Drop for Worker {
         let _ = self.child.wait();
     }
 }
+fn request_due(latest: Option<Request>, next: Request) -> bool {
+    latest.is_none_or(|old| {
+        old.key() != next.key()
+            || (old != next && (next.millis < old.millis || next.millis - old.millis >= 16))
+    })
+}
+
 #[derive(Default)]
 struct Client {
     worker: Option<Worker>,
@@ -295,7 +302,11 @@ impl Client {
             _ => false,
         }
     }
-    fn request(&mut self, r: Request) -> Option<Rc<Vec<u8>>> {
+    fn request(&mut self, mut r: Request) -> Option<Rc<Vec<u8>>> {
+        // Reduced-motion frames are still images; polling must not animate them.
+        if r.reduced {
+            r.millis = 0;
+        }
         if r.size().is_err() {
             return None;
         }
@@ -304,7 +315,15 @@ impl Client {
             .iter()
             .find(|(old, _)| old.key() == r.key())
             .cloned();
-        if !self.failed && !cached.as_ref().is_some_and(|(old, _)| *old == r) {
+        // Keep at most one pending/latest request per scene and cap production
+        // near 60 Hz even when presentation polls the child every two milliseconds.
+        let latest = self
+            .worker
+            .as_ref()
+            .and_then(|w| w.pending.map(|p| p.0))
+            .filter(|old| old.key() == r.key())
+            .or_else(|| cached.as_ref().map(|(old, _)| *old));
+        if !self.failed && request_due(latest, r) {
             self.queue.retain(|old| old.key() != r.key());
             if self.queue.len() < 7 {
                 self.queue.push_back(r);
@@ -404,6 +423,51 @@ mod tests {
             reduced: false,
         }
     }
+    #[test]
+    fn animation_requests_coalesce_without_replaying_pending_frames() {
+        let old = request();
+        assert!(request_due(None, old));
+        assert!(!request_due(Some(old), old));
+        for delta in 1..16 {
+            assert!(!request_due(
+                Some(old),
+                Request {
+                    millis: old.millis + delta,
+                    ..old
+                }
+            ));
+        }
+        assert!(request_due(
+            Some(old),
+            Request {
+                millis: old.millis + 16,
+                ..old
+            }
+        ));
+        assert!(request_due(Some(old), Request { millis: 0, ..old }));
+        assert!(request_due(Some(old), Request { width: 64, ..old }));
+    }
+
+    #[test]
+    fn reduced_motion_reuses_still_without_starting_worker() {
+        let r = Request {
+            millis: 0,
+            reduced: true,
+            ..request()
+        };
+        let pixels = Rc::new(vec![255; r.size().unwrap()]);
+        let mut client = Client::default();
+        client.cache.push_back((r, pixels.clone()));
+        for millis in [10, 1000, 90000] {
+            assert!(Rc::ptr_eq(
+                &client.request(Request { millis, ..r }).unwrap(),
+                &pixels
+            ));
+        }
+        assert!(client.worker.is_none());
+        assert!(client.queue.is_empty());
+    }
+
     fn shell(script: &str) -> Worker {
         let mut c = Command::new("/bin/sh");
         c.args(["-c", script]);

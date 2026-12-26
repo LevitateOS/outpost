@@ -241,3 +241,46 @@ Reproduce allocation check using the release test executable with
 `OUTPOST_DRM_PRIMARY_NODE=/dev/dri/card1 <test-executable>
 desktop_gpu::tests::scanout_buffers_render_and_read_back --ignored --nocapture`
 (with device access), and parity using `desktop_gpu::tests::shared_scene_and_overview_match_cpu`.
+
+### Sun surface and post-GPU motion follow-up
+Owner reports jumping during Sun approach/orbit despite successful GPU startup,
+and supplies two screenshots showing severe central photographic stretching.
+Live host runs db1f83a; journal confirms GPU desktop and Solar shading enabled.
+Read-only five-second sample: 211 submitted frames (~42/s), 2,667,723 us draw
+work (~12.64 ms/frame), 47 frames over 16 ms, none over 33 ms. These counters are
+not unique Solar-frame or presentation-timestamp measurements.
+
+Implemented in the same branch, no camera/route or resolution change:
+- Request renderer work before scanout/presentation deferral; coalesce pending
+  requests, cap production at approximately 60 Hz, preserve reduced-motion idle.
+- Reuse one memory/texture upload identity, update only changed frames, clear
+  it when leaving the cover. Size changes recreate the allocation safely.
+- Derive the next presentation deadline from draw start instead of completion;
+  drawing across a clock boundary no longer automatically skips another slot.
+- Replace single flat Sun projection (which folds/stretches edge-on) with three
+  world-fixed blended photographic projections. Use proper filtering levels in
+  both shaders. Keep the credited photo and documented reconstruction limit.
+
+Verification: Rocky release suite227 passed / 12 opt-in ignored, strict all-target
+Clippy passed. Subsequent reduced-motion idle test and worker suite8 passed / 1 ignored
+passed. Projection continuity, stable upload identity/new-frame damage/resize,
+existing wake/lock, child failure and route regressions passed. RTX offscreen
+Sun render/readback: 2880x1800 mean6.819 ms, 4K 10.174 ms (90 warm frames).
+RTX upload benchmark including sample-vector preparation: recreate/reuse
+6.504/5.281 ms native and 11.730/9.037 ms at 4K. These are isolated component
+measurements, not live 60 fps proof. Eight Sun orbit views exported offscreen;
+visual inspection removed the broad streaks, with projection orientations then
+adjusted to reduce mirrored photographic detail at blend boundaries.
+
+Final revised-orientation RTX rendering passed: native 7.743 ms / 4K 11.643 ms
+per Sun frame including readback. This replaces the preliminary shader timing.
+
+Remaining: hardware-agent deployment,
+live frame-presentation/unique-frame timing and owner visual review. No installed
+RPM, session restart, display mode, flight route, speed or resolution changed.
+No push. Gate remains open.
+
+Final visual inspection of opposite-side GPU views confirms no broad stretched
+strips or sharp joins. PNGs retained locally in /tmp/outpost-sun-evidence-final;
+reproduce with the opt-in sun_projection_gpu_evidence test. Final projection
+continuity test and strict Clippy passed after orientation adjustment.

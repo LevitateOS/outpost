@@ -303,6 +303,44 @@ mod tests {
         }
         panic!("EGL device required for explicit GPU parity test");
     }
+    #[test]
+    #[ignore = "offscreen EGL upload performance evidence"]
+    fn screensaver_upload_benchmark() {
+        let mut gpu = test_renderer();
+        for (w, h) in [(2880, 1800), (3840, 2160)] {
+            let data = std::rc::Rc::new(vec![255; w * h * 4]);
+            let size = (w as i32, h as i32).into();
+            let mut upload = ScreensaverUpload::new(size, data.clone());
+            for reuse in [false, true] {
+                let start = Instant::now();
+                for i in 0..90 {
+                    let mut pixels = (*data).clone();
+                    pixels[0] = i as u8;
+                    let pixels = std::rc::Rc::new(pixels);
+                    if reuse {
+                        upload.update(size, pixels);
+                    } else {
+                        upload = ScreensaverUpload::new(size, pixels);
+                    }
+                    let _element = MemoryRenderBufferRenderElement::from_buffer(
+                        &mut gpu,
+                        (0.0, 0.0),
+                        &upload.buffer,
+                        None,
+                        None,
+                        None,
+                        Kind::Unspecified,
+                    )
+                    .unwrap();
+                }
+                eprintln!(
+                    "upload {w}x{h} reuse={reuse}: {} us/frame",
+                    start.elapsed().as_micros() / 90
+                );
+            }
+        }
+    }
+
     fn pixels(
         renderer: &mut GlesRenderer,
         texture: &GlesTexture,

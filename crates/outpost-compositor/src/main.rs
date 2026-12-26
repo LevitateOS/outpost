@@ -7417,8 +7417,25 @@ impl State {
 
     fn render_frame_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.sync_hardware_cursor();
+        // Keep the isolated renderer working while a previous frame awaits scanout.
+        // Rendering the next scene must not wait for the desktop's page flip.
+        if self.output.device.is_active()
+            && let Some(started) = self
+                .screensaver_preview
+                .map(|p| p.started_at)
+                .or_else(|| self.screensaver.active_started_at())
+        {
+            let _ = screensaver_pixels(
+                self.output.physical_size,
+                self.screensaver_preview
+                    .map_or(self.active_screensaver, |p| p.kind),
+                Instant::now().saturating_duration_since(started),
+                self.preferences.reduced_motion,
+            );
+        }
         if self.screensaver_preview.is_none() && !self.screensaver.is_covering() {
             screensaver_worker::reset();
+            SCREENSAVER_UPLOAD.with(|cache| *cache.borrow_mut() = None);
         } else if screensaver_worker::poll() {
             // A completed animation frame is not urgent input. Present it on the
             // animation cadence; the screensaver cover already damages the output.
@@ -7593,7 +7610,10 @@ impl State {
                 .map(|preview| preview.started_at)
                 .or_else(|| self.screensaver.active_started_at())
                 .map_or(animation_now + CONTENT_FRAME_INTERVAL, |started| {
-                    next_screensaver_frame(started, Instant::now())
+                    // Draw time belongs inside this frame's budget, not after it.
+                    // Basing this on completion skips a slot whenever rendering
+                    // crosses the clock boundary, causing 16/33 ms judder.
+                    next_screensaver_frame(started, animation_now)
                 });
             self.cursor_damage.clear();
             if let CursorImageStatus::Surface(surface) = &self.cursor_image {
@@ -13243,6 +13263,50 @@ fn screensaver_pixels(
         reduced,
     })
 }
+// Keep one renderer-owned upload allocation. Cloning MemoryRenderBuffer shares
+// its texture cache; repeated presentation of the same frame requires no upload.
+struct ScreensaverUpload {
+    size: Size<i32, Physical>,
+    pixels: std::rc::Rc<Vec<u8>>,
+    buffer: MemoryRenderBuffer,
+}
+impl ScreensaverUpload {
+    fn new(size: Size<i32, Physical>, pixels: std::rc::Rc<Vec<u8>>) -> Self {
+        let buffer = MemoryRenderBuffer::from_slice(
+            &pixels,
+            Fourcc::Argb8888,
+            (size.w, size.h),
+            1,
+            Transform::Normal,
+            Some(vec![Rectangle::from_size((size.w, size.h).into())]),
+        );
+        Self {
+            size,
+            pixels,
+            buffer,
+        }
+    }
+    fn update(&mut self, size: Size<i32, Physical>, pixels: std::rc::Rc<Vec<u8>>) {
+        if self.size != size {
+            *self = Self::new(size, pixels);
+        } else if !std::rc::Rc::ptr_eq(&self.pixels, &pixels) {
+            self.buffer
+                .render()
+                .draw(|data| {
+                    data.copy_from_slice(&pixels);
+                    Ok::<_, std::convert::Infallible>(vec![Rectangle::from_size(
+                        (size.w, size.h).into(),
+                    )])
+                })
+                .unwrap();
+            self.pixels = pixels;
+        }
+    }
+}
+thread_local! {
+    static SCREENSAVER_UPLOAD: std::cell::RefCell<Option<ScreensaverUpload>> = const { std::cell::RefCell::new(None) };
+}
+
 fn create_screensaver_buffer(
     size: Size<i32, Physical>,
     kind: ScreensaverKind,
@@ -13250,14 +13314,14 @@ fn create_screensaver_buffer(
     reduced: bool,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
     if let Some(pixels) = screensaver_pixels(size, kind, elapsed, reduced) {
-        return Ok(MemoryRenderBuffer::from_slice(
-            &pixels,
-            Fourcc::Argb8888,
-            (size.w, size.h),
-            1,
-            Transform::Normal,
-            Some(vec![Rectangle::from_size((size.w, size.h).into())]),
-        ));
+        return Ok(SCREENSAVER_UPLOAD.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            match cache.as_mut() {
+                Some(upload) => upload.update(size, pixels),
+                None => *cache = Some(ScreensaverUpload::new(size, pixels)),
+            }
+            cache.as_ref().unwrap().buffer.clone()
+        }));
     }
     // This cover is compositor-owned: renderer failure never exposes a locked Workspace.
     create_session_transition_overlay(size)
@@ -16665,6 +16729,37 @@ mod tests {
                 outpost_tokens::RAIL_WIDTH,
             ),
         ]
+    }
+
+    #[test]
+    fn screensaver_upload_reuses_identity_and_only_damages_new_pixels() {
+        use smithay::backend::renderer::element::Element;
+        let mut renderer = PixmanRenderer::new().unwrap();
+        let pixels = std::rc::Rc::new(vec![255; 8 * 8 * 4]);
+        let size = (8, 8).into();
+        let mut upload = ScreensaverUpload::new(size, pixels.clone());
+        let mut identity = |buffer: &MemoryRenderBuffer| {
+            let element = MemoryRenderBufferRenderElement::from_buffer(
+                &mut renderer,
+                (0.0, 0.0),
+                buffer,
+                None,
+                None,
+                None,
+                Kind::Unspecified,
+            )
+            .unwrap();
+            (element.id().clone(), element.current_commit())
+        };
+        let initial = identity(&upload.buffer);
+        upload.update(size, pixels);
+        assert_eq!(identity(&upload.buffer), initial);
+        upload.update(size, std::rc::Rc::new(vec![128; 8 * 8 * 4]));
+        let changed = identity(&upload.buffer);
+        assert_eq!(changed.0, initial.0);
+        assert_ne!(changed.1, initial.1);
+        upload.update((4, 4).into(), std::rc::Rc::new(vec![255; 4 * 4 * 4]));
+        assert_ne!(identity(&upload.buffer).0, initial.0);
     }
 
     #[test]

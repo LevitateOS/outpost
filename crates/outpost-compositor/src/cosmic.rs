@@ -627,9 +627,6 @@ fn smooth(t: f64) -> f64 {
 }
 const SUN_MAP: usize = usize::MAX;
 // One cached flight plan serves rendering, labels and the speed readout.
-fn opening_direction() -> V {
-    V::new(0.25, -0.90, 0.0).unit()
-}
 const MOON_VISUAL_SCALE: f64 = 1.0;
 const SUN_RADIUS: f64 = 695700.0 / AU_KM * BODY_SCALE;
 #[path = "solar_flight.rs"]
@@ -1260,6 +1257,38 @@ fn solar_bodies_at(time: f64, day: f64) -> Vec<SolarBody> {
     }
     bodies
 }
+// Blend three world-fixed photographic projections. A single disc projection
+// collapses to a line when viewed edge-on, stretching spots into a mirrored band.
+// Weight only face-on projections; central crops never sample the photo's limb.
+fn sun_surface_sample(texture: &SurfaceTexture, n: V, lod: f64) -> u32 {
+    let weights = [n.x.powi(8), n.y.powi(8), n.z.powi(8)];
+    let total = weights.iter().sum::<f64>();
+    let samples = [
+        texture.sample(0.5 + 0.32 * n.y, 0.5 - 0.32 * n.z, lod),
+        texture.sample(
+            0.5 + 0.32 * (0.8 * n.x + 0.6 * n.z),
+            0.5 - 0.32 * (-0.6 * n.x + 0.8 * n.z),
+            lod,
+        ),
+        texture.sample(
+            0.5 + 0.32 * (0.6 * n.x - 0.8 * n.y),
+            0.5 - 0.32 * (0.8 * n.x + 0.6 * n.y),
+            lod,
+        ),
+    ];
+    let mut rgb = 0;
+    for shift in [0, 8, 16] {
+        let value = samples
+            .iter()
+            .zip(weights)
+            .map(|(p, weight)| ((p >> shift) & 255) as f64 * weight)
+            .sum::<f64>()
+            / total;
+        rgb |= (value.round() as u32) << shift;
+    }
+    rgb
+}
+
 struct BodyShading<'a> {
     assets: &'a SolarAssets,
     body: &'a SolarBody,
@@ -1283,7 +1312,13 @@ impl<'a> BodyShading<'a> {
             assets,
             body,
             texture,
-            lod: texture.lod(size),
+            lod: if body.map == SUN_MAP {
+                (texture.levels[0].width as f64 * 0.64 / size.max(1) as f64)
+                    .log2()
+                    .clamp(0.0, (texture.levels.len() - 1) as f64)
+            } else {
+                texture.lod(size)
+            },
             night_lod: assets.night.lod(size),
             pixel_footprint: 2.0 / size as f64,
             sunlight: body.p.mul(-1.0).unit(),
@@ -1322,11 +1357,7 @@ impl<'a> BodyShading<'a> {
         let u = longitude / TAU + 0.5 + body.spin;
         let v = 0.5 - latitude / PI;
         let rgb = if body.map == SUN_MAP {
-            // Reproject a real, flattened SDO white-light disc onto the sphere.
-            // The world-fixed patch moves with the surface, not with the camera.
-            let axis = opening_direction();
-            let side = V::new(-axis.y, axis.x, 0.0);
-            texture.sample(0.5 + 0.452 * n.dot(side), 0.5 - 0.452 * nz, lod)
+            sun_surface_sample(texture, n, lod)
         } else {
             texture.sample(u, v, lod)
         };
@@ -2288,6 +2319,72 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sun_projection_is_continuous_across_all_axes() {
+        let texture = SurfaceTexture::new(Texture {
+            width: 64,
+            height: 64,
+            pixels: (0..64 * 64)
+                .map(|i| ((i % 64 * 4) << 16) | ((i / 64 * 4) << 8))
+                .collect(),
+        });
+        for i in 0..720 {
+            let angle = i as f64 * TAU / 720.0;
+            let sample =
+                |a: f64| sun_surface_sample(&texture, V::new(a.cos(), a.sin(), 0.2).unit(), 0.0);
+            let a = sample(angle - 1e-5);
+            let b = sample(angle + 1e-5);
+            for shift in [0, 8, 16] {
+                assert!((((a >> shift) & 255) as i32 - ((b >> shift) & 255) as i32).abs() <= 1);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "offscreen photographic Sun evidence; requires OUTPOST_SOLAR_EVIDENCE_DIR and hardware GPU"]
+    fn sun_projection_gpu_evidence() {
+        let path = std::path::PathBuf::from(std::env::var("OUTPOST_SOLAR_EVIDENCE_DIR").unwrap());
+        std::fs::create_dir_all(&path).unwrap();
+        let assets = SolarAssets::load().unwrap();
+        let body = solar_bodies_at(0.0, 2451545.0)
+            .into_iter()
+            .find(|b| b.map == SUN_MAP)
+            .unwrap();
+        for i in 0..8 {
+            let angle = i as f64 * TAU / 8.0;
+            let camera = Camera::new(
+                V::new(angle.cos(), angle.sin(), 0.15)
+                    .unit()
+                    .mul(body.radius * 2.4),
+                V::default(),
+            );
+            let (image, _, _) =
+                gpu::shade(&assets, &body, camera, 960, 960).expect("hardware GPU required");
+            image
+                .write_to_png(
+                    &mut std::fs::File::create(path.join(format!("sun-{i}.png"))).unwrap(),
+                )
+                .unwrap();
+        }
+        for (w, h) in [(2880, 1800), (3840, 2160)] {
+            let start = std::time::Instant::now();
+            for i in 0..90 {
+                let angle = i as f64 * 0.001;
+                let camera = Camera::new(
+                    V::new(angle.cos(), angle.sin(), 0.15)
+                        .unit()
+                        .mul(body.radius * 2.4),
+                    V::default(),
+                );
+                gpu::shade(&assets, &body, camera, w, h).unwrap();
+            }
+            println!(
+                "Sun {w}x{h}: {} us/frame including readback",
+                start.elapsed().as_micros() / 90
+            );
+        }
+    }
 
     #[test]
     fn perspective_bounds_include_every_visible_sphere_pixel() {

@@ -1,3 +1,21 @@
+# Solar motion and Sun surface follow-up
+
+Active gate: [6.593](gates-todo/6.593-user-experience/GATE.md), branch
+improve/user-experience. Active skill .agents/skills/hdae-development/SKILL.md;
+reload complete skill, reference and authoritative project/gate after context shift.
+Owner confirms GPU initialized but Sun motion jerks; supplied images expose flat
+photo projection stretching. db1f83a deployed by hardware agent, journal confirms
+both GPU rendering paths active; live sample ~42 submitted fps (not unique scene updates).
+
+Implemented reusable screensaver texture upload, render requests before pageflip
+wait, coalesced production and reduced-motion idle, render-start frame deadlines,
+and blended world-fixed photographic Sun projections/filtering. No flight,
+resolution or isolation change. Release tests: 227 passed / 12 ignored, additional worker suite
+8 passed / 1 ignored and strict Clippy passed. RTX final offscreen Sun ~7.7 ms native / ~11.6 ms at 4K;
+upload reuse saves ~19-23 percent in isolated test. Final projection-orientation GPU check passed. No deployment/restart/push.
+Next: hardware agent deploys the signed branch commit for live pacing and owner
+review. The offscreen checks do not establish live presentation smoothness.
+
 # User experience optimization — RTX buffer import
 
 Active gate: [6.593](gates-todo/6.593-user-experience/GATE.md), branch

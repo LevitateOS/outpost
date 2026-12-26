@@ -3,7 +3,7 @@ precision highp float;
 precision highp int;
 uniform sampler2D surface_map, night_map, ring_map;
 uniform vec2 viewport, tilt, max_lod;
-uniform vec3 eye, camera_right, camera_up, camera_forward, sunlight, sun_side;
+uniform vec3 eye, camera_right, camera_up, camera_forward, sunlight;
 uniform float zoom, spin, base_lod, night_lod, pixel_footprint, edge_band;
 uniform int body_map;
 out vec4 result;
@@ -23,6 +23,13 @@ vec3 sample_map(sampler2D tex, vec2 uv, float lod, float max_level) {
     lod=clamp(lod,0.0,max_level);int lo=int(floor(lod));int hi=min(lo+1,int(max_level));
     return floor(mix(level_sample(tex,uv,lo),level_sample(tex,uv,hi),fract(lod))+0.5);
 }
+vec3 sun_sample(vec3 n) {
+    vec3 weights=pow(abs(n),vec3(8.0));weights/=weights.x+weights.y+weights.z;
+    vec3 a=sample_map(surface_map,vec2(0.5+0.32*n.y,0.5-0.32*n.z),base_lod,max_lod.x);
+    vec3 b=sample_map(surface_map,vec2(0.5+0.32*(0.8*n.x+0.6*n.z),0.5-0.32*(-0.6*n.x+0.8*n.z)),base_lod,max_lod.x);
+    vec3 c=sample_map(surface_map,vec2(0.5+0.32*(0.6*n.x-0.8*n.y),0.5-0.32*(0.8*n.x+0.6*n.y)),base_lod,max_lod.x);
+    return floor(a*weights.x+b*weights.y+c*weights.z+0.5);
+}
 vec3 ray_at(vec2 p) {
     vec2 f=vec2((p.x/viewport.x-0.5)*viewport.x/viewport.y,0.5-p.y/viewport.y)/(0.95*zoom);
     return normalize(camera_right*f.x+camera_up*f.y+camera_forward);
@@ -35,7 +42,7 @@ vec4 shade(vec3 ray) {
     vec2 uv=vec2(atan(ny,n.x)/(2.0*PI)+0.5+spin,0.5-asin(clamp(nz,-1.0,1.0))/PI);
     float footprint=body_map==0 ? -log2(max(limb,0.05))*0.5 : 0.0;
     bool sun=body_map==-1;
-    vec3 rgb=sample_map(surface_map,sun ? vec2(0.5+0.452*dot(n,sun_side),0.5-0.452*nz) : uv,base_lod+footprint,max_lod.x);
+    vec3 rgb=sun ? sun_sample(n) : sample_map(surface_map,uv,base_lod+footprint,max_lod.x);
     float diffuse=sun ? 1.0 : max(dot(n,sunlight),0.0);
     if(body_map==3) {
         vec3 axis=vec3(0,-tilt.x,tilt.y);float denominator=dot(sunlight,axis);
