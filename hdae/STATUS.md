@@ -1,3 +1,22 @@
+# Matte desktop panels and persistence — ready for review
+
+Active gate 6.593, branch improve/user-experience. Owner approved the smooth Ember
+matte mockup plus larger resizable panels and Files/Settings navigation persistence.
+Implemented shared matte materials, quieter grouped Settings, larger still previews,
+Workspace framing/captions, capped screen-aware panels and saved sizes. Files restores
+folder/sort/selection/scroll with missing-folder fallback; Workspace Settings is
+scoped, Global Settings shared. Explicit page links still work. No transient actions
+are restored. Native resize remains anchored to the rail/center.
+
+32 Tokens, 20 Core, 54 Shell and 237 Compositor tests pass; strict Shell/Compositor
+Clippy passes. Private Weston page walks pass compact/standard/2x/managed layouts,
+including native reconstruction and resize regressions. Screenshots inspected; see
+gates-todo/6.593-user-experience/GATE.md and docs/DESIGN-SYSTEM.md. Review artifacts
+are reproducible with tools/test-settings-ui.sh. Installed VM/host unchanged.
+Next: owner visual review and requested deployment; live Outpost pointer-drag review
+pending. No push/merge or gate closure. One coherent signed UI commit includes the
+checkpoint. Active skill .agents/skills/hdae-development/SKILL.md; reload on resume.
+
 # Lock-to-sleep fade — ready for deployment
 
 Active gate 6.593, branch improve/user-experience. Owner reports deployed fb10ada

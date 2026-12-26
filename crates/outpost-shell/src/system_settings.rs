@@ -63,7 +63,7 @@ pub fn present(app: &Application) {
         .ok()
         .and_then(|v| v.parse::<i32>().ok())
         .unwrap_or(700);
-    surface.set_size_request(width, height);
+
     let (panel, select_page) = settings_panel_for(1, true);
     let request =
         gtk::gio::File::for_path(outpost_tokens::runtime_path("outpost-system-settings-page"));
@@ -102,6 +102,14 @@ pub fn present(app: &Application) {
     });
     overlay.add_overlay(&close);
     surface.append(&overlay);
+    ui::resizable_surface(
+        &surface,
+        &overlay,
+        0,
+        "global-settings",
+        false,
+        (width, height),
+    );
     let center = GtkBox::new(Orientation::Horizontal, 0);
     center.set_hexpand(true);
     center.set_vexpand(true);
@@ -209,7 +217,7 @@ pub fn screen_lock_page() -> GtkBox {
     let grid = gtk::FlowBox::new();
     grid.set_selection_mode(gtk::SelectionMode::None);
     grid.set_min_children_per_line(2);
-    grid.set_max_children_per_line(3);
+    grid.set_max_children_per_line(2);
     grid.set_homogeneous(true);
     grid.set_column_spacing(8);
     grid.set_row_spacing(8);
@@ -222,10 +230,11 @@ pub fn screen_lock_page() -> GtkBox {
         button.set_sensitive(allowed.split(',').any(|v| v == id));
         let content = GtkBox::new(Orientation::Vertical, 6);
         let picture = Picture::for_resource(&format!("/org/resf/outpost/screensavers/{id}.png"));
-        picture.set_size_request(180, 104);
+        picture.set_hexpand(true);
         picture.set_alternative_text(Some(&format!("{name} screensaver preview")));
         picture.set_keep_aspect_ratio(true);
         picture.set_can_shrink(true);
+        picture.set_size_request(180, 180);
         content.append(&picture);
         content.append(&Label::new(Some(name)));
         button.set_child(Some(&content));

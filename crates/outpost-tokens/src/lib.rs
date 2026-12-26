@@ -644,9 +644,32 @@ pub const STATUS_CONTROL_TARGET: i32 = 28;
 pub const STATUS_ICON_SIZE: i32 = 20;
 pub const STATUS_CLUSTER_SPACING: i32 = 2;
 pub const STATUS_POPUP_MIN_WIDTH: i32 = 264;
-pub const PANEL_WIDTH: i32 = 853;
-pub const PANEL_HEIGHT: i32 = 638;
-pub const PANEL_OUTPUT_PERCENT: i32 = 80;
+pub const PANEL_WIDTH: i32 = 1120;
+pub const PANEL_HEIGHT: i32 = 780;
+pub const PANEL_OUTPUT_PERCENT: i32 = 90;
+pub const PANEL_MAX_WIDTH: i32 = 1440;
+pub const PANEL_MAX_HEIGHT: i32 = 1000;
+pub const PANEL_MIN_WIDTH: i32 = 600;
+pub const PANEL_MIN_HEIGHT: i32 = 380;
+
+/// Logical dimensions: keep margins at every scale and bound large displays.
+pub fn panel_size(output: (i32, i32), requested: (i32, i32), compact: bool) -> (i32, i32) {
+    let max_w =
+        (output.0 - 48 - RAIL_WIDTH)
+            .max(1)
+            .min(if compact { 560 } else { PANEL_MAX_WIDTH });
+    let max_h = workflow_panel_height(output.1).min((output.1 - 48).max(1));
+    (
+        requested.0.clamp(
+            if compact { 320 } else { PANEL_MIN_WIDTH }.min(max_w),
+            max_w,
+        ),
+        requested.1.clamp(
+            if compact { 180 } else { PANEL_MIN_HEIGHT }.min(max_h),
+            max_h,
+        ),
+    )
+}
 pub const PANEL_RAIL_GAP: i32 = 8;
 pub const PANEL_PADDING: i32 = 36;
 pub const STROKE_SELECTION: i32 = 2;
@@ -685,7 +708,7 @@ pub fn alert_stylesheet() -> String {
 
 pub const fn workflow_panel_height(output_height: i32) -> i32 {
     let output_limit = output_height.saturating_mul(PANEL_OUTPUT_PERCENT) / 100;
-    let pixel_limit = PANEL_HEIGHT + 2;
+    let pixel_limit = PANEL_MAX_HEIGHT;
     if output_limit < pixel_limit {
         if output_limit < 1 { 1 } else { output_limit }
     } else {
@@ -786,7 +809,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-panel-content.outpost-date-panel {{ padding-left: 28px; padding-right: 28px; }}\n\
          .outpost-date-panel .outpost-panel-title {{ font-size: 24px; }}\n\
          .outpost-date-panel .outpost-section-title {{ font-size: 20px; }}\n\
-         .outpost-panel-title {{ color: {}; font-size: 40px; font-weight: 700; letter-spacing: 0.2px; }}\n\
+         .outpost-panel-title {{ color: {}; font-size: 28px; font-weight: 650; letter-spacing: 0.1px; }}\n\
          .outpost-panel-subtitle {{ color: {}; font-size: 13px; }}\n\
          .outpost-section-title {{ color: {}; font-size: 16px; font-weight: 700; }}\n\
          button.outpost-card {{ background-color: {}; background-image: none; border: 1px solid {}; border-radius: {}px; padding: {}px; }}\n\
@@ -844,7 +867,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-settings-panel .error {{ color: #ffb4ab; }}\n\
          .outpost-settings-status .outpost-status-header {{ margin-bottom: 8px; }}\n\
          .outpost-settings-status .outpost-status-title {{ font-size: 18px; font-weight: 700; }}\n\
-         .outpost-setting-row {{ min-height: 68px; padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.17); }}\n\
+         .outpost-setting-row {{ min-height: 68px; padding: 12px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 9px; }}\n\
          .outpost-background-catalog {{ padding: 2px 0 6px; }}\n\
          button.outpost-background-back {{ min-height: 34px; padding: 0 10px 0 7px; background: transparent; border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 7px; box-shadow: none; }}\n\
          button.outpost-background-back:hover {{ color: #f7af47; border-color: rgba(247, 175, 71, 0.58); background: rgba(247, 175, 71, 0.10); }}\n\
@@ -1016,6 +1039,23 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
         accent = colors.accent.css(),
         selected = colors.accent_soft.css(),
         focus = colors.focus.css(),
+    ));
+    // A quiet matte finish: broad tonal shading, never tiled noise or moving grain.
+    // Every color goes through the existing background palette replacement path.
+    stylesheet.push_str(&format!(
+        "\n.outpost-panel-surface, .outpost-status-surface {{ background-color: {surface}; background-image: linear-gradient(145deg, alpha({text}, 0.025), alpha({canvas}, 0.08)); border-color: alpha({muted}, 0.24); box-shadow: 0 8px 20px rgba(0,0,0,0.18); }}
+        .outpost-rail {{ background-color: {rail}; background-image: linear-gradient(100deg, alpha({text}, 0.018), transparent); border-right-color: alpha({muted}, 0.18); }}
+        .outpost-rail button.outpost-panel-control.active {{ background: {selected}; color: {text};  }}
+        .outpost-setting-row {{ background: alpha({text}, 0.025); border-color: alpha({muted}, 0.13); }}
+        .outpost-files-list, columnview.outpost-files-column-view, columnview.outpost-files-column-view listview {{ background: transparent; }}
+        .outpost-files-toolbar, .outpost-files-footer {{ background: alpha({text}, 0.018); }}
+        .outpost-files-panel button.outpost-file-row, .outpost-files-panel .outpost-file-name {{ color: {text}; }}
+        .outpost-files-footer button {{ color: {text}; background: alpha({text}, 0.04); border-color: alpha({muted}, 0.20); }}
+        .outpost-files-sidebar {{ background: alpha({canvas}, 0.30); }}
+        button.outpost-background-tile {{ box-shadow: none; }}
+\n",
+        surface = colors.surface.css(), canvas = colors.canvas.css(), rail = colors.rail.css(),
+        text = colors.text.css(), muted = colors.text_muted.css(), selected = colors.accent_soft.css(),
     ));
     if high_contrast {
         stylesheet.push_str(
@@ -1320,6 +1360,19 @@ mod tests {
     use std::ffi::OsString;
 
     #[test]
+    fn panels_fit_small_outputs_and_cap_large_outputs() {
+        for output in [(640, 480), (800, 600), (1280, 800), (3840, 2160)] {
+            for requested in [(1, 1), (1120, 780), (i32::MAX, i32::MAX)] {
+                let (w, h) = panel_size(output, requested, false);
+                assert!(w > 0 && w <= output.0 - RAIL_WIDTH - 48 && w <= PANEL_MAX_WIDTH);
+                assert!(h > 0 && h <= output.1 - 48 && h <= PANEL_MAX_HEIGHT);
+            }
+        }
+        assert_eq!(panel_size((3840, 2160), (1120, 780), false), (1120, 780));
+        assert_eq!(panel_size((3840, 2160), (4000, 3000), false), (1440, 1000));
+    }
+
+    #[test]
     fn stylesheet_resolves_semantic_tokens() {
         let css = shell_stylesheet();
         assert!(css.contains(&SURFACE.css()));
@@ -1368,10 +1421,10 @@ mod tests {
         assert_eq!(STATUS_ICON_SIZE, 20);
         assert_eq!(STATUS_CLUSTER_SPACING, 2);
         assert_eq!(PANEL_RAIL_GAP, SPACE_2);
-        assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 925);
-        assert_eq!(workflow_panel_height(800), 640);
-        assert_eq!(workflow_panel_height(600), 480);
-        assert_eq!(workflow_panel_height(1200), 640);
+        assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 1192);
+        assert_eq!(workflow_panel_height(800), 720);
+        assert_eq!(workflow_panel_height(600), 540);
+        assert_eq!(workflow_panel_height(1200), 1000);
     }
 
     #[test]

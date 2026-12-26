@@ -29,6 +29,7 @@ use system_status::{BatteryState, parse_audio_state, parse_network_state, read_b
 
 mod file_client;
 mod idle_settings;
+mod panel_state;
 mod shortcuts;
 mod system_settings;
 mod system_status;
@@ -88,16 +89,25 @@ struct BackgroundSummary {
 struct SettingsNavigator {
     stack: gtk::Stack,
     adjustment: gtk::Adjustment,
+    state: Rc<std::cell::RefCell<panel_state::PanelState>>,
 }
 
 impl SettingsNavigator {
     fn show(&self, page: &str) {
+        if let Some(previous) = self.stack.visible_child_name() {
+            self.state
+                .borrow_mut()
+                .set(&format!("scroll-{previous}"), self.adjustment.value());
+        }
         self.stack.set_visible_child_name(page);
-        self.adjustment.set_value(self.adjustment.lower());
+        self.state.borrow_mut().set("page", page);
+        self.restore_scroll(page);
+    }
+
+    fn restore_scroll(&self, page: &str) {
+        let value = self.state.borrow().number(&format!("scroll-{page}"));
         let adjustment = self.adjustment.clone();
-        glib::idle_add_local_once(move || {
-            adjustment.set_value(adjustment.lower());
-        });
+        glib::idle_add_local_once(move || adjustment.set_value(value));
     }
 }
 
@@ -526,10 +536,15 @@ fn build_ui(application: &Application, workspace: usize) {
     });
     rail.append(&overview);
     let (settings_content, select_setting) = settings_panel(workspace);
-    let settings_button =
-        ui::panel_button("outpost-settings-symbolic", "Settings", &settings_content);
+    let settings_button = ui::panel_button(
+        workspace,
+        "outpost-settings-symbolic",
+        "Settings",
+        &settings_content,
+    );
     let (files_content, files_location, files_suggestions, refresh_files) = files_panel(workspace);
-    let files_button = ui::panel_button("outpost-files-symbolic", "Files", &files_content);
+    let files_button =
+        ui::panel_button(workspace, "outpost-files-symbolic", "Files", &files_content);
     let files_popover = files_button.popover();
     files_popover.connect_map(move |_| refresh_files());
     let location_keys = gtk::EventControllerKey::new();
@@ -553,14 +568,16 @@ fn build_ui(application: &Application, workspace: usize) {
     });
     files_location.add_controller(location_keys);
     let search_button = ui::panel_button(
+        workspace,
         "outpost-search-symbolic",
         "Search",
         &search_panel(workspace, &files_button, &settings_button, select_setting),
     );
-    let date_button = ui::date_panel_button("Date and time", &date_panel());
+    let date_button = ui::date_panel_button(workspace, "Date and time", &date_panel());
     let (applications_content, refresh_applications) =
         applications_panel(workspace, &files_button, &settings_button, &date_button);
     let applications_button = ui::panel_button(
+        workspace,
         "outpost-applications-symbolic",
         "Applications",
         &applications_content,
@@ -592,6 +609,7 @@ fn build_ui(application: &Application, workspace: usize) {
     status_tray.set_halign(Align::Center);
     let (clipboard_content, clipboard_history) = clipboard_panel(workspace);
     let clipboard_button = ui::status_panel_button(
+        workspace,
         "outpost-clipboard-symbolic",
         "Clipboard history",
         &clipboard_content,
@@ -601,16 +619,22 @@ fn build_ui(application: &Application, workspace: usize) {
         .connect_map(move |_| refresh_clipboard_history(workspace, &clipboard_history));
     status_tray.append(clipboard_button.widget());
     let (audio_content, refresh_audio) = audio_panel();
-    let audio_button = ui::status_panel_button("outpost-audio-symbolic", "Audio", &audio_content);
+    let audio_button =
+        ui::status_panel_button(workspace, "outpost-audio-symbolic", "Audio", &audio_content);
     audio_button.popover().connect_map(move |_| refresh_audio());
     status_tray.append(audio_button.widget());
     let (wifi_content, refresh_wifi) = wifi_panel();
-    let wifi_button = ui::status_panel_button("outpost-wifi-symbolic", "Wi-Fi", &wifi_content);
+    let wifi_button =
+        ui::status_panel_button(workspace, "outpost-wifi-symbolic", "Wi-Fi", &wifi_content);
     wifi_button.popover().connect_map(move |_| refresh_wifi());
     status_tray.append(wifi_button.widget());
     let (battery_content, refresh_battery) = battery_panel();
-    let battery_button =
-        ui::status_panel_button("outpost-battery-symbolic", "Battery", &battery_content);
+    let battery_button = ui::status_panel_button(
+        workspace,
+        "outpost-battery-symbolic",
+        "Battery",
+        &battery_content,
+    );
     battery_button
         .popover()
         .connect_map(move |_| refresh_battery());
@@ -1476,12 +1500,17 @@ fn install_applications_drag_hover(button: &ui::PanelButton) {
 }
 
 fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) {
+    let saved = Rc::new(std::cell::RefCell::new(panel_state::PanelState::load(
+        workspace,
+        "files-navigation",
+    )));
+    let restoring = Rc::new(Cell::new(true));
     let panel = GtkBox::new(Orientation::Vertical, 0);
     panel.add_css_class("outpost-panel-content");
     panel.add_css_class("outpost-wide-panel");
     panel.add_css_class("outpost-files-panel");
     panel.add_css_class("outpost-fixed-panel");
-    panel.set_size_request(outpost_tokens::PANEL_WIDTH, outpost_tokens::PANEL_HEIGHT);
+    panel.set_size_request(0, 0);
     let tools = GtkBox::new(Orientation::Horizontal, 4);
     tools.add_css_class("outpost-files-toolbar");
     let title = Label::new(Some("Files"));
@@ -1493,7 +1522,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
     let location = Entry::new();
     location.set_placeholder_text(Some("Enter a Workspace path"));
     location.add_css_class("outpost-path");
-    location.set_size_request(300, 24);
+    location.set_size_request(120, 24);
     location.set_hexpand(true);
     let search = ui::search_field("Search files");
     search.add_css_class("outpost-files-search");
@@ -1556,12 +1585,60 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
     file_view.set_vexpand(true);
     for column in file_columns() {
         file_view.append_column(&column);
+        if column.title().as_deref() == saved.borrow().get("sort") {
+            file_view.sort_by_column(
+                Some(&column),
+                if saved.borrow().get("descending") == Some("true") {
+                    gtk::SortType::Descending
+                } else {
+                    gtk::SortType::Ascending
+                },
+            );
+        }
     }
     file_sort_model.set_sorter(file_view.sorter().as_ref());
     let results_scroll = ScrolledWindow::new();
-    results_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    results_scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
     results_scroll.set_vexpand(true);
     results_scroll.set_child(Some(&file_view));
+    panel.connect_unmap({
+        let saved = Rc::clone(&saved);
+        let file_view = file_view.clone();
+        let selection = file_selection.clone();
+        let scroll = results_scroll.vadjustment();
+        move |_| {
+            let mut state = saved.borrow_mut();
+            state.set("scroll", scroll.value());
+            if let Some(object) = selection
+                .selected_item()
+                .and_downcast::<glib::BoxedAnyObject>()
+            {
+                state.set(
+                    "selected",
+                    object.borrow::<FileListItem>().entry.path.to_string_lossy(),
+                );
+            } else {
+                state.values.remove("selected");
+            }
+            if let Some(sorter) = file_view
+                .sorter()
+                .filter(|s| s.find_property("primary-sort-column").is_some())
+                && let Some(column) =
+                    sorter.property::<Option<ColumnViewColumn>>("primary-sort-column")
+            {
+                state.set("sort", column.title().unwrap_or_default());
+                state.set(
+                    "descending",
+                    sorter.property::<gtk::SortType>("primary-sort-order")
+                        == gtk::SortType::Descending,
+                );
+            } else {
+                state.values.remove("sort");
+                state.values.remove("descending");
+            }
+            state.save();
+        }
+    });
     results.append(&results_scroll);
     body.append(&locations);
     body.append(&results);
@@ -1595,7 +1672,9 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
     let file_clipboard = Rc::new(std::cell::RefCell::new(
         None::<(FileClipboardOperation, PathBuf)>,
     ));
-    let current = Rc::new(std::cell::RefCell::new(None::<PathBuf>));
+    let current = Rc::new(std::cell::RefCell::new(
+        saved.borrow().get("folder").map(PathBuf::from),
+    ));
     let history = Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
     let place_rows = Rc::new(std::cell::RefCell::new(Vec::<(PathBuf, Button)>::new()));
     let listed_entries = Rc::new(std::cell::RefCell::new(Vec::<FileListItem>::new()));
@@ -1673,6 +1752,11 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
         let place_rows = Rc::clone(&place_rows);
         let listed_entries = Rc::clone(&listed_entries);
         let file_store = file_store.clone();
+        let saved = Rc::clone(&saved);
+        let restoring = Rc::clone(&restoring);
+        let selection = file_selection.clone();
+        let sorted = file_sort_model.clone();
+        let scroll = results_scroll.vadjustment();
         let file_clipboard = Rc::clone(&file_clipboard);
         let start_query = Rc::clone(&start_query);
         let location_rows = location_rows.clone();
@@ -1805,7 +1889,27 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
                         FileBrowserRequest::List(path),
                         Ok(Some(file_client::Response::Entries(items))),
                     ) => {
+                        let same_folder = current.borrow().as_ref() == Some(&path);
+                        let scroll_value = if restoring.get() {
+                            saved.borrow().number("scroll")
+                        } else if same_folder {
+                            scroll.value()
+                        } else {
+                            0.0
+                        };
+                        let selected_path = if restoring.get() {
+                            saved.borrow().get("selected").map(PathBuf::from)
+                        } else if same_folder {
+                            selection
+                                .selected_item()
+                                .and_downcast::<glib::BoxedAnyObject>()
+                                .map(|o| o.borrow::<FileListItem>().entry.path.clone())
+                        } else {
+                            None
+                        };
                         *current.borrow_mut() = Some(path.clone());
+                        saved.borrow_mut().set("folder", path.to_string_lossy());
+                        restoring.set(false);
                         for (place, row) in place_rows.borrow().iter() {
                             if *place == path {
                                 row.add_css_class("active");
@@ -1909,6 +2013,18 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
                             }
                             status.set_visible(false);
                         }
+                        for index in 0..sorted.n_items() {
+                            if let Some(object) =
+                                sorted.item(index).and_downcast::<glib::BoxedAnyObject>()
+                                && selected_path.as_ref()
+                                    == Some(&object.borrow::<FileListItem>().entry.path)
+                            {
+                                selection.set_selected(index);
+                                break;
+                            }
+                        }
+                        let scroll = scroll.clone();
+                        glib::idle_add_local_once(move || scroll.set_value(scroll_value));
                         if location_focused.get() {
                             render_path_suggestions(
                                 &suggestions,
@@ -1944,6 +2060,13 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
                     }
                     (_, Ok(_)) => status.set_text("The Workspace file response did not match."),
                     (request, Err(message)) => {
+                        if restoring.replace(false)
+                            && matches!(request, FileBrowserRequest::List(_))
+                        {
+                            *current.borrow_mut() = None;
+                            saved.borrow_mut().values.remove("folder");
+                            start_query(FileBrowserRequest::Locations(None));
+                        }
                         if let Some(command) =
                             file_operation_error_notification(workspace, &request, &message)
                         {
@@ -2183,6 +2306,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
         }
     });
     let refresh: Rc<dyn Fn()> = {
+        let current = Rc::clone(&current);
         let start_query = Rc::clone(&start_query);
         let opening_file = Rc::clone(&opening_file);
         let status = status.clone();
@@ -2190,7 +2314,7 @@ fn files_panel(workspace: usize) -> (GtkBox, Entry, gtk::Popover, Rc<dyn Fn()>) 
             finish_file_open(&opening_file);
             status.set_text("Loading Workspace locations…");
             status.set_visible(true);
-            start_query(FileBrowserRequest::Locations(None));
+            start_query(FileBrowserRequest::Locations(current.borrow().clone()));
         })
     };
     (panel, location, suggestions_popover, refresh)
@@ -3132,6 +3256,10 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
 }
 
 fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelector) {
+    let navigation_state = Rc::new(std::cell::RefCell::new(panel_state::PanelState::load(
+        if system { 0 } else { workspace },
+        "settings-navigation",
+    )));
     let panel = ui::large_panel(
         if system {
             "Global Settings"
@@ -3197,6 +3325,7 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
     let settings_navigator = SettingsNavigator {
         stack: stack.clone(),
         adjustment: detail_adjustment.clone(),
+        state: Rc::clone(&navigation_state),
     };
 
     let appearance_page = settings_page(
@@ -3509,8 +3638,45 @@ fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelect
         stack.add_named(&workspace_page, Some("workspace"));
         stack.add_named(&privacy_page, Some("privacy"));
     }
-    let initial_page = if system { "about" } else { "appearance" };
+    let saved_page = navigation_state
+        .borrow()
+        .get("page")
+        .unwrap_or("")
+        .to_owned();
+    if system
+        && system_settings::NAVIGATION
+            .iter()
+            .any(|(_, _, name)| *name == saved_page)
+    {
+        system_settings::ensure_page(&stack, &saved_page);
+    }
+    let initial_page = if stack.child_by_name(&saved_page).is_some() {
+        saved_page.as_str()
+    } else if system {
+        "about"
+    } else {
+        "appearance"
+    };
     stack.set_visible_child_name(initial_page);
+    panel.connect_map({
+        let navigator = settings_navigator.clone();
+        move |_| {
+            if let Some(page) = navigator.stack.visible_child_name() {
+                navigator.restore_scroll(&page);
+            }
+        }
+    });
+    panel.connect_unmap({
+        let navigator = settings_navigator.clone();
+        move |_| {
+            if let Some(page) = navigator.stack.visible_child_name() {
+                let mut state = navigator.state.borrow_mut();
+                state.set("page", &page);
+                state.set(&format!("scroll-{page}"), navigator.adjustment.value());
+                state.save();
+            }
+        }
+    });
 
     let navigation_items = Rc::new(std::cell::RefCell::new(Vec::<(&'static str, Button)>::new()));
     let navigation_entries = if system {
@@ -5831,22 +5997,6 @@ mod tests {
             source.contains("target == \"workspace-background\" && !background.default_eligible")
         );
         assert!(source.contains("if target != \"workspace-background\""));
-        let show = source
-            .split_once("impl SettingsNavigator")
-            .expect("settings navigator exists")
-            .1
-            .split_once("#[derive(Clone)]")
-            .expect("settings navigator implementation is bounded")
-            .0;
-        let switch = show
-            .find("self.stack.set_visible_child_name(page);")
-            .expect("settings navigation switches pages");
-        let immediate_reset = show
-            .find("self.adjustment.set_value(self.adjustment.lower());")
-            .expect("settings navigation resets after switching pages");
-        assert!(switch < immediate_reset);
-        assert!(show.contains("glib::idle_add_local_once(move ||"));
-        assert!(show.contains("adjustment.set_value(adjustment.lower());"));
     }
 
     #[test]
@@ -5914,7 +6064,7 @@ mod tests {
                 has_close_control: false,
                 rail_adjacent: true,
                 top_aligned: true,
-                has_backdrop: true,
+                has_backdrop: false,
                 max_output_percent: outpost_tokens::PANEL_OUTPUT_PERCENT,
                 scrolls_vertically: true,
             }
@@ -6045,3 +6195,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod panel_tests;

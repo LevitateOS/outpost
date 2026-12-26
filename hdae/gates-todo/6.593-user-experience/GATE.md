@@ -418,3 +418,55 @@ draw the same full-screen black overlay. Wait for black-frame presentation befor
 requesting suspend. Input cancels; failure clears the overlay; reduced motion
 presents black without animation. Six idle tests and strict release Clippy pass.
 Signed follow-up commit ready for deployment and human transition review.
+
+## Approved matte desktop and panel continuity
+Owner approved the smooth Ember-like matte mockup (no visible fiber/grain), shared
+rail/sidebar materials, quieter Settings grouping and larger screensaver stills,
+Workspace framing and persistent captions. Retain floating Overview actions: the
+alternative action strip was only a comparison, not a selected replacement.
+Owner also approved larger screen-aware panels, user resizing with remembered
+sizes, Files folder/sort/selection/scroll restoration and Settings page/scroll
+restoration across reopening and process restarts. Files and Workspace Settings
+are scoped per Workspace; Global Settings is shared. Transient dialogs and
+shortcut capture are not restored. Continue improve/user-experience; no deployment
+or push implied. Preserve the one native styling/render/input path.
+
+Planned coherent signed commits: (1) persistent panel navigation, (2) responsive
+resizing and matte visual treatment. Verify state round trips, scope separation,
+invalid/missing state fallback, compact/large bounds, and native GTK page walks
+at compact/standard/HiDPI sizes. Capture final native screenshots for owner review.
+Gate stays open; subjective visual acceptance remains with the owner.
+
+### Matte implementation evidence
+Implemented shared smooth matte surfaces, smaller Settings headings, grouped
+controls, larger still previews, thin Workspace framing and persistent name/profile
+captions. Floating Overview actions retained. Native panels use bounded sizes,
+edge/corner dragging, saved preferences and monitor-geometry bounds. Resize stays
+anchored to the existing rail/center position; it does not introduce free dragging.
+Files no longer returns to Home on every open; restored paths still go through the
+existing Workspace file service. Settings navigation is scoped and explicit links
+still override the remembered page. No transient action is replayed.
+
+Verification:
+- Tokens: 32 tests pass, including compact/large sizing and shared-theme geometry.
+- Core: 20 tests pass; Overview grid reserves room between captioned rows.
+- Shell: 54 regular tests pass; 7 native tests are separately opt-in.
+- Compositor: 237 release tests pass, 13 existing opt-in tests not run. Final
+  caption-render test passes against immutable wallpaper pixels.
+- Strict all-target Shell and release Compositor Clippy pass; format/diff checks pass.
+- `tools/test-settings-ui.sh` passes on a private Rocky/Weston display: acknowledged
+  settings saves, shortcut capture, mocked audio/network, reconstructed Settings
+  page/scroll, Files folder/sort/selection/scroll, missing-folder fallback, cleared
+  selection/sorting, resize persistence and interior-drag exclusion; all twelve
+  Settings pages at 800x600, 1000x700, 2x scale and managed limits.
+- Native screenshots inspected. Visual review corrected undersized stills and a
+  low-contrast Files button inherited from GTK. Captures are reproducible at
+  /tmp/outpost-matte-captures-final in the review VM; source/test build is isolated
+  at /tmp/outpost-matte-review. No GTK warnings in the final page-walk log.
+
+The initially planned split is delivered as one coherent signed UI commit because
+panel layout, saved size, styling and their native validation are coupled. Production
+VM/hardware install, real pointer-drag review in Outpost, and owner visual acceptance
+remain pending. No deployment, push, merge or gate closure. Next: owner reviews the
+screenshots/build and chooses deployment. Active skill remains
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.

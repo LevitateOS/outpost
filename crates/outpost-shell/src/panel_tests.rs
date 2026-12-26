@@ -1,0 +1,316 @@
+//! Native state restoration checks, run only on the isolated test display.
+use super::*;
+
+fn settle() {
+    let until = std::time::Instant::now() + Duration::from_millis(350);
+    while std::time::Instant::now() < until {
+        while glib::MainContext::default().iteration(false) {}
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+fn descendants(widget: &gtk::Widget) -> Vec<gtk::Widget> {
+    let mut all = vec![widget.clone()];
+    let mut child = widget.first_child();
+    while let Some(item) = child {
+        all.extend(descendants(&item));
+        child = item.next_sibling();
+    }
+    all
+}
+fn show(panel: &GtkBox) -> gtk::Window {
+    let provider = gtk::CssProvider::new();
+    provider.load_from_data(&outpost_tokens::shell_stylesheet_for(Appearance::Dark));
+    gtk::style_context_add_provider_for_display(
+        &gdk::Display::default().unwrap(),
+        &provider,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    panel.add_css_class("outpost-panel-surface");
+    let window = gtk::Window::builder()
+        .default_width(1000)
+        .default_height(650)
+        .child(panel)
+        .build();
+    window.present();
+    settle();
+    window
+}
+fn detail_scroll(panel: &GtkBox) -> gtk::Adjustment {
+    let stack = descendants(panel.upcast_ref())
+        .into_iter()
+        .find_map(|w| w.downcast::<gtk::Stack>().ok())
+        .unwrap();
+    stack
+        .ancestor(ScrolledWindow::static_type())
+        .unwrap()
+        .downcast::<ScrolledWindow>()
+        .unwrap()
+        .vadjustment()
+}
+#[test]
+#[ignore = "requires isolated native GTK display and config"]
+fn settings_restore_page_and_scroll_after_reconstruction() {
+    assert_eq!(env::var("OUTPOST_SETTINGS_TEST").as_deref(), Ok("1"));
+    gtk::init().unwrap();
+    let (panel, select) = settings_panel_for(901, true);
+    let window = show(&panel);
+    select("input");
+    settle();
+    let scroll = detail_scroll(&panel);
+    scroll.set_value(160.0);
+    settle();
+    let expected = scroll.value();
+    assert!(expected > 20.0);
+    select("about");
+    settle();
+    select("input");
+    settle();
+    assert!(
+        (scroll.value() - expected).abs() < 1.0,
+        "page switch lost scroll"
+    );
+    window.close();
+    settle();
+    let (panel, _) = settings_panel_for(902, true);
+    let window = show(&panel);
+    let stack = descendants(panel.upcast_ref())
+        .into_iter()
+        .find_map(|w| w.downcast::<gtk::Stack>().ok())
+        .unwrap();
+    assert_eq!(stack.visible_child_name().as_deref(), Some("input"));
+    assert!(
+        (detail_scroll(&panel).value() - expected).abs() < 1.0,
+        "reopen lost scroll"
+    );
+    window.close();
+    settle();
+    let (workspace_panel, _) = settings_panel_for(902, false);
+    let stack = descendants(workspace_panel.upcast_ref())
+        .into_iter()
+        .find_map(|w| w.downcast::<gtk::Stack>().ok())
+        .unwrap();
+    assert_eq!(stack.visible_child_name().as_deref(), Some("appearance"));
+}
+
+#[test]
+#[ignore = "requires isolated native GTK display and mock file service"]
+fn files_restore_folder_sort_selection_and_scroll() {
+    use std::os::unix::net::UnixListener;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    assert_eq!(env::var("OUTPOST_SETTINGS_TEST").as_deref(), Ok("1"));
+    gtk::init().unwrap();
+    let socket = outpost_tokens::runtime_path(CONTROL_SOCKET_FILE);
+    assert!(!socket.exists());
+    let listener = UnixListener::bind(&socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let stopped = done.clone();
+    let server = std::thread::spawn(move || {
+        while !stopped.load(Ordering::Relaxed) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            };
+            let mut command = String::new();
+            stream.read_to_string(&mut command).unwrap();
+            let response = if command.contains(" locations ") {
+                format!(
+                    "ok\nlocation\t{}\t{}\tsystem\tdirectory\n",
+                    file_client::drag_token(OsStr::new("Home")),
+                    file_client::drag_token(OsStr::new("/home/test"))
+                )
+            } else if command.contains("2f676f6e65") {
+                "error\tmissing\t4d697373696e67\n".to_owned()
+            } else {
+                let mut response = String::from("ok\n");
+                for i in 0..80 {
+                    response.push_str(&format!(
+                        "entry\tfile\t{}\t{}\t{}\t0\t0\t420\t746578742f706c61696e\n",
+                        file_client::drag_token(OsStr::new(&format!(
+                            "/home/test/Documents/file-{i:02}"
+                        ))),
+                        file_client::drag_token(OsStr::new(&format!("file-{i:02}"))),
+                        i
+                    ));
+                }
+                response
+            };
+            stream.write_all(response.as_bytes()).unwrap();
+        }
+    });
+    let mut saved = panel_state::PanelState::load(903, "files-navigation");
+    saved.set("folder", "/home/test/Documents");
+    saved.save();
+    let (panel, location, _, refresh) = files_panel(903);
+    let window = show(&panel);
+    refresh();
+    settle();
+    assert_eq!(location.text(), "/home/test/Documents");
+    let view = descendants(panel.upcast_ref())
+        .into_iter()
+        .find_map(|w| w.downcast::<ColumnView>().ok())
+        .unwrap();
+    let column = view
+        .columns()
+        .item(2)
+        .unwrap()
+        .downcast::<ColumnViewColumn>()
+        .unwrap();
+    view.sort_by_column(Some(&column), gtk::SortType::Descending);
+    settle();
+    let selection = view.model().unwrap().downcast::<SingleSelection>().unwrap();
+    selection.set_selected(10);
+    let selected = selection
+        .selected_item()
+        .unwrap()
+        .downcast::<glib::BoxedAnyObject>()
+        .unwrap()
+        .borrow::<FileListItem>()
+        .entry
+        .path
+        .clone();
+    let scroll = view
+        .ancestor(ScrolledWindow::static_type())
+        .unwrap()
+        .downcast::<ScrolledWindow>()
+        .unwrap()
+        .vadjustment();
+    scroll.set_value(200.0);
+    settle();
+    let expected = scroll.value();
+    assert!(expected > 0.0);
+    window.close();
+    settle();
+    let (panel, location, _, refresh) = files_panel(903);
+    let window = show(&panel);
+    refresh();
+    settle();
+    assert_eq!(location.text(), "/home/test/Documents");
+    let view = descendants(panel.upcast_ref())
+        .into_iter()
+        .find_map(|w| w.downcast::<ColumnView>().ok())
+        .unwrap();
+    let selection = view.model().unwrap().downcast::<SingleSelection>().unwrap();
+    assert_eq!(
+        selection
+            .selected_item()
+            .unwrap()
+            .downcast::<glib::BoxedAnyObject>()
+            .unwrap()
+            .borrow::<FileListItem>()
+            .entry
+            .path,
+        selected
+    );
+    let sorter = view.sorter().unwrap();
+    assert_eq!(
+        sorter.property::<gtk::SortType>("primary-sort-order"),
+        gtk::SortType::Descending
+    );
+    let scroll = view
+        .ancestor(ScrolledWindow::static_type())
+        .unwrap()
+        .downcast::<ScrolledWindow>()
+        .unwrap()
+        .vadjustment();
+    assert!(
+        (scroll.value() - expected).abs() < 1.0,
+        "reopen lost file scroll: {} != {expected}",
+        scroll.value()
+    );
+    refresh();
+    settle();
+    assert_eq!(location.text(), "/home/test/Documents");
+    if let Some(directory) = env::var_os("OUTPOST_UI_REVIEW_DIR") {
+        fs::create_dir_all(&directory).unwrap();
+        let snapshot = gtk::Snapshot::new();
+        let paintable = gtk::WidgetPaintable::new(Some(&window));
+        paintable.snapshot(
+            &snapshot,
+            f64::from(window.width()),
+            f64::from(window.height()),
+        );
+        window
+            .renderer()
+            .unwrap()
+            .render_texture(snapshot.to_node().unwrap(), None)
+            .save_to_png(PathBuf::from(directory).join("native-files-restored.png"))
+            .unwrap();
+    }
+    view.sort_by_column(None::<&ColumnViewColumn>, gtk::SortType::Ascending);
+    selection.unselect_all();
+    window.close();
+    settle();
+    let state = panel_state::PanelState::load(903, "files-navigation");
+    assert!(state.get("sort").is_none());
+    assert!(state.get("selected").is_none());
+    let mut missing = panel_state::PanelState::load(905, "files-navigation");
+    missing.set("folder", "/gone");
+    missing.save();
+    let (panel, location, _, refresh) = files_panel(905);
+    let window = show(&panel);
+    refresh();
+    settle();
+    settle();
+    assert_eq!(
+        location.text(),
+        "/home/test",
+        "missing folder must fall back to Home"
+    );
+    window.close();
+    settle();
+    done.store(true, Ordering::Relaxed);
+    server.join().unwrap();
+    fs::remove_file(socket).unwrap();
+}
+
+#[test]
+#[ignore = "requires isolated native GTK display and config"]
+fn panel_resize_remembers_size_and_ignores_interior_drags() {
+    assert_eq!(env::var("OUTPOST_SETTINGS_TEST").as_deref(), Ok("1"));
+    gtk::init().unwrap();
+    let make = || {
+        let surface = GtkBox::new(Orientation::Vertical, 0);
+        let content = ScrolledWindow::new();
+        content.set_child(Some(&Label::new(Some("Panel size review"))));
+        surface.append(&content);
+        ui::resizable_surface(&surface, &content, 904, "resize-test", false, (1120, 780));
+        let window = show(&surface);
+        (surface, content, window)
+    };
+    let (surface, content, window) = make();
+    let controllers = surface.observe_controllers();
+    let gesture = (0..controllers.n_items())
+        .find_map(|i| controllers.item(i).and_downcast::<gtk::GestureDrag>())
+        .unwrap();
+    let before = (content.width(), content.height());
+    gesture.emit_by_name::<()>("drag-begin", &[&100.0_f64, &100.0_f64]);
+    gesture.emit_by_name::<()>("drag-update", &[&-200.0_f64, &-100.0_f64]);
+    gesture.emit_by_name::<()>("drag-end", &[&-200.0_f64, &-100.0_f64]);
+    settle();
+    assert_eq!((content.width(), content.height()), before);
+    gesture.emit_by_name::<()>(
+        "drag-begin",
+        &[
+            &f64::from(surface.width() - 1),
+            &f64::from(surface.height() - 1),
+        ],
+    );
+    gesture.emit_by_name::<()>("drag-update", &[&-200.0_f64, &-100.0_f64]);
+    gesture.emit_by_name::<()>("drag-end", &[&-200.0_f64, &-100.0_f64]);
+    settle();
+    let saved = panel_state::PanelState::load(904, "size-resize-test");
+    assert_eq!(saved.number("width"), f64::from(before.0 - 200));
+    assert_eq!(saved.number("height"), f64::from(before.1 - 100));
+    window.close();
+    settle();
+    let (_, content, window) = make();
+    // This test window's own default size may be larger; the requested panel size is exact.
+    assert_eq!(content.width_request(), before.0 - 200);
+    assert_eq!(content.height_request(), before.1 - 100);
+    window.close();
+    settle();
+}

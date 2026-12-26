@@ -62,3 +62,29 @@ Every first-party surface must prove:
   applicable; and
 - a human visual checkpoint compares the live Rocky QEMU result with the
   accepted reference.
+
+## Matte panels and continuity
+
+The approved material reference is the smooth, flat part of Ember Reach: quiet
+matte shading, not fibers, leather, noise or animated grain. Rail, Files, Settings
+and status panels share the existing background-derived palette and a very faint
+broad gradient. Settings controls sit on shallow grouped surfaces; screensaver
+stills fill proportional preview frames. Overview keeps floating actions, adds a
+thin matte frame and a persistent Workspace name/profile caption below each live
+view. The live Workspace is never replaced with a screenshot.
+
+Workflow panels default to 1120×780 logical pixels, capped at 1440×1000, with
+screen-relative height and space outside the rail. Small outputs constrain those
+sizes; compact status panels default to 380×360 and cap their width at 560.
+Dragging a panel edge or corner changes its size around its existing rail/center
+anchor. Each panel remembers the chosen size; temporarily clamping it on a smaller
+display does not replace the saved preference. Monitor geometry changes reapply
+bounds. No dimming is added around sidebar panels.
+
+Files restores folder, sort, selection and scroll; a missing or inaccessible saved
+folder falls back to available Workspace locations through the same file service.
+Workspace Settings restores its page and scroll per Workspace. Global Settings
+restores shared navigation, while explicit search links still open their requested
+page. The native controls remain authoritative; restoration never replays commands,
+opens a confirmation, or resumes shortcut capture. State lives in private atomic
+files beneath `$XDG_CONFIG_HOME/outpost/panels` (or `~/.config/outpost/panels`).

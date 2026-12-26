@@ -1889,7 +1889,7 @@ const OVERVIEW_HOVER_SCRIM_ALPHA: f64 = 0.46;
 const FLOATING_RESIZE_MARGIN: i32 = 10;
 const FLOATING_TOP_SNAP_MARGIN: i32 = 16;
 const FLOATING_SIDE_SNAP_MARGIN: i32 = 24;
-const OVERVIEW_CARD_INSET: i32 = 0;
+const OVERVIEW_CARD_INSET: i32 = 3;
 const DEFAULT_FLOATING_WIDTH: i32 = 912;
 const DEFAULT_FLOATING_HEIGHT: i32 = 600;
 const DEFAULT_FLOATING_MARGIN: i32 = 32;
@@ -2565,6 +2565,7 @@ struct DirectOutput {
     overview_wallpaper: cairo::ImageSurface,
     overview_chrome: MemoryRenderBuffer,
     overview_chrome_state: OverviewChromeState,
+    overview_captions: Vec<(String, String)>,
     overview_hover_overlay: Option<MemoryRenderBuffer>,
     overview_hover_state: (Vec<bool>, Option<OverviewHoverFrame>),
     overview_menu_buffer: Option<MemoryRenderBuffer>,
@@ -2683,6 +2684,7 @@ enum WorkspaceCreationAction {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct OverviewChromeState {
+    captions: Vec<(String, String)>,
     active: Vec<bool>,
     hovered: Option<usize>,
     hovered_action: Option<OverviewFooterAction>,
@@ -3639,6 +3641,7 @@ impl DirectOutput {
         R::TextureId: Clone + Send + 'static,
     {
         let chrome_state = OverviewChromeState {
+            captions: self.overview_captions.clone(),
             active: workspace_active.to_vec(),
             hovered: overview_hover.as_ref().map(|frame| frame.summary.workspace),
             hovered_action: (view_mode == ViewMode::Overview
@@ -7678,6 +7681,15 @@ impl State {
             } else {
                 Vec::new()
             };
+            self.output.overview_captions = self
+                .workspace_active
+                .iter()
+                .enumerate()
+                .map(|(index, _)| {
+                    let summary = self.overview_workspace_summary(index);
+                    (summary.title.clone(), summary.profile_label().to_owned())
+                })
+                .collect();
             self.output.render(
                 &mut self.renderer,
                 &self.workspace_buffers,
@@ -13245,6 +13257,7 @@ fn create_direct_output(
     ))?;
     let output_size = (i32::from(width), i32::from(height)).into();
     let overview_chrome_state = OverviewChromeState {
+        captions: Vec::new(),
         active: vec![true, true],
         hovered: None,
         hovered_action: None,
@@ -13282,6 +13295,7 @@ fn create_direct_output(
             overview_wallpaper,
             overview_chrome,
             overview_chrome_state,
+            overview_captions: Vec::new(),
             overview_hover_overlay: None,
             overview_hover_state: (vec![true, true], None),
             overview_menu_buffer: None,
@@ -13352,6 +13366,9 @@ fn create_overview_chrome(
                 overview_card_frame(*view),
                 state.hovered == Some(*workspace),
             )?;
+            if let Some((title, profile)) = state.captions.get(*workspace) {
+                draw_overview_caption(&context, *view, title, profile)?;
+            }
         }
 
         draw_overview_actions(&context, size, state.hovered_action)?;
@@ -15271,6 +15288,36 @@ fn draw_overview_card(
     context.stroke()
 }
 
+fn draw_overview_caption(
+    context: &cairo::Context,
+    viewport: CoreRect,
+    title: &str,
+    profile: &str,
+) -> Result<(), cairo::Error> {
+    context.save()?;
+    context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+    context.set_font_size(13.0);
+    let mut label = format!("{title}  ·  {profile}");
+    while context.text_extents(&label)?.width() > f64::from(viewport.width.saturating_sub(16))
+        && label.chars().count() > 2
+    {
+        label.pop();
+        label.pop();
+        label.push('…');
+    }
+    let extents = context.text_extents(&label)?;
+    let x = f64::from(viewport.x) + (f64::from(viewport.width) - extents.width()) / 2.0
+        - extents.x_bearing();
+    let y = f64::from(viewport.y + viewport.height + 20);
+    context.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+    context.move_to(x, y + 1.0);
+    context.show_text(&label)?;
+    context.set_source_rgba(0.98, 0.96, 0.92, 0.94);
+    context.move_to(x, y);
+    context.show_text(&label)?;
+    context.restore()
+}
+
 fn draw_close_control(context: &cairo::Context, button: CoreRect) -> Result<(), cairo::Error> {
     let x = f64::from(button.x) + f64::from(button.width) / 2.0;
     let y = f64::from(button.y) + f64::from(button.height) / 2.0;
@@ -16869,12 +16916,12 @@ fn rail_panel_geometry(
     let width = requested_local
         .size
         .w
-        .min(work_area.width.saturating_sub(gap));
+        .min(work_area.width.saturating_sub(gap * 2));
     let height = requested_local
         .size
         .h
         .min(outpost_tokens::workflow_panel_height(work_area.height))
-        .min(work_area.height.saturating_sub(gap));
+        .min(work_area.height.saturating_sub(gap * 2));
     let rendered = CoreRect::new(work_area.x + gap, work_area.y + gap, width, height);
     let configured_local = Rectangle::new(
         (
@@ -16896,11 +16943,11 @@ fn rail_status_popup_geometry(
     let width = requested_local
         .size
         .w
-        .min(work_area.width.saturating_sub(gap));
+        .min(work_area.width.saturating_sub(gap * 2));
     let height = requested_local
         .size
         .h
-        .min(work_area.height.saturating_sub(gap));
+        .min(work_area.height.saturating_sub(gap * 2));
     let rendered = CoreRect::new(
         work_area.x + gap,
         work_area.y + work_area.height - gap - height,
@@ -16926,8 +16973,8 @@ fn is_workflow_panel(
 ) -> bool {
     role == PopupRole::Overlay
         && parent_is_rail
-        && requested_width >= outpost_tokens::PANEL_WIDTH
-        && requested_height >= outpost_tokens::PANEL_HEIGHT
+        && requested_width >= outpost_tokens::PANEL_MIN_WIDTH
+        && requested_height >= outpost_tokens::PANEL_MIN_HEIGHT
 }
 
 fn is_status_popup(
@@ -16938,7 +16985,7 @@ fn is_status_popup(
 ) -> bool {
     role == PopupRole::Overlay
         && parent_is_rail
-        && (outpost_tokens::STATUS_POPUP_MIN_WIDTH..outpost_tokens::PANEL_WIDTH)
+        && (outpost_tokens::STATUS_POPUP_MIN_WIDTH..outpost_tokens::PANEL_MIN_WIDTH)
             .contains(&requested_width)
         && requested_height > outpost_tokens::STATUS_CONTROL_TARGET
 }
@@ -17168,7 +17215,7 @@ mod tests {
             requested,
             CoreRect::new(64, 0, 1216, 600),
         );
-        assert_eq!(compact, CoreRect::new(72, 8, 855, 480));
+        assert_eq!(compact, CoreRect::new(72, 8, 855, 540));
     }
 
     #[test]
@@ -17503,6 +17550,10 @@ mod tests {
                 1.0,
                 &wallpaper,
                 OverviewChromeState {
+                    captions: vec![
+                        ("Workspace A".into(), "Host Access".into()),
+                        ("Workspace B".into(), "Sandboxed".into()),
+                    ],
                     active: vec![true, true],
                     hovered,
                     hovered_action: None,
@@ -17797,7 +17848,7 @@ mod tests {
         };
         assert!((fade_out.opacity_at(now + OVERVIEW_HOVER_FADE_DURATION / 2) - 0.5).abs() < 0.001);
         assert_eq!(OVERVIEW_HOVER_SCRIM_ALPHA, 0.46);
-        assert_eq!(OVERVIEW_CARD_INSET, 0);
+        assert_eq!(OVERVIEW_CARD_INSET, 3);
         assert_eq!(frame.x, viewport.x - OVERVIEW_CARD_INSET);
         assert_eq!(frame.y, viewport.y - OVERVIEW_CARD_INSET);
         assert_eq!(frame.width, viewport.width + OVERVIEW_CARD_INSET * 2);

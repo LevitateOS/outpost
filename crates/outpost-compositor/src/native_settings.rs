@@ -40,10 +40,10 @@ impl State {
             && self.session_lock.is_none()
     }
     pub fn open_native_settings(&mut self) -> Result<(), String> {
-        self.open_native_settings_page("about")
+        self.open_native_settings_page("")
     }
     pub fn open_native_settings_page(&mut self, page: &str) -> Result<(), String> {
-        if !outpost_tokens::GLOBAL_SETTINGS_PAGES.contains(&page) {
+        if !page.is_empty() && !outpost_tokens::GLOBAL_SETTINGS_PAGES.contains(&page) {
             return Err("That global settings page is unavailable.".into());
         }
         fs::write(
@@ -80,11 +80,15 @@ impl State {
                 command
                     .env(
                         "OUTPOST_SETTINGS_WIDTH",
-                        (self.output.size.w - 64).clamp(1, 1000).to_string(),
+                        (self.output.size.w - 64)
+                            .clamp(1, outpost_tokens::PANEL_WIDTH)
+                            .to_string(),
                     )
                     .env(
                         "OUTPOST_SETTINGS_HEIGHT",
-                        (self.output.size.h - 64).clamp(1, 700).to_string(),
+                        (self.output.size.h - 64)
+                            .clamp(1, outpost_tokens::PANEL_HEIGHT)
+                            .to_string(),
                     )
                     .spawn()
             })
