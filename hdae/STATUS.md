@@ -1,3 +1,15 @@
+# GTK4 control consolidation — audit ready for alignment
+
+Owner requested standard GTK4 primitives throughout desktop controls. Audit and
+proposed migration/checkpoint groups are recorded in Gate 6.593. Current Settings,
+sidebar apps and greeter are already native GTK4. Remaining custom widgets are
+Overview footer/Power, Workspace creation/rename/context/close controls and
+interactive notification toasts. Reuse the existing authenticated native shell
+surface path; compositor retains scene and policy authority. Next: owner confirms
+checkpoint plan before migration implementation. Continue improve/user-experience;
+no deployment while login transitions are under review. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Overview footer click behavior — ready for review
 
 Gate 6.593, improve/user-experience. Footer controls now depress only while the

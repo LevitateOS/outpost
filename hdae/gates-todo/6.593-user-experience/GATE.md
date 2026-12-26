@@ -680,3 +680,54 @@ No deployment or desktop restart while the owner tests login transitions. Native
 pointer review remains pending. Footer is still compositor-drawn; owner asked
 about GTK controls and a migration was explained but is not implemented here.
 No push, merge or gate closure.
+
+### GTK4 control consolidation — scope audit and proposed checkpoints
+Owner requested that all standard interactive desktop controls use GTK4
+primitives, removing duplicated widget drawing and input handling. Continue
+improve/user-experience. Architecture/checkpoint alignment is pending; the audit
+is complete, migration implementation has not started. Do not redeploy during
+current owner login-transition testing.
+
+Current native controls: Global and Workspace Settings, Files, Applications,
+Search, rail/status panels, login and lock forms. Global Settings already uses
+shared Shell widgets/CSS and authenticated compositor-spawned Wayland surfaces
+(native_settings.rs); do not create another overlay protocol/rendering path.
+
+Remaining custom control inventory in compositor main.rs:
+- Overview footer: draw_overview_actions and FooterInteraction.
+- Power dialog: create_overview_power_panel, OverviewInteraction and keyboard/input dispatch.
+- Workspace creation: create_workspace_creation/isolation/capabilities, manual
+  fields, option controls and wizard action hit testing.
+- Workspace title editor: WorkspaceTitleEdit, custom caret/selection drawing,
+  pointer-to-text positions and keyboard editing.
+- Workspace context menu and close button/confirmation: custom Cairo controls
+  and action rectangles.
+- Notification toasts: compositor-drawn dismissal/expansion and click handling.
+
+Proposed coherent implementation/checkpoint groups:
+1. Generalize the existing authenticated native Overview surface host and migrate
+   footer plus Power to GTK Button/actions using shared matte CSS. Present VM
+   evidence for pointer release/cancel, Tab/Space/Enter/Escape, focus restoration,
+   transparent input regions, resize/zoom and child failure recovery.
+2. Migrate Workspace creation, rename, context menu and close/confirmation using
+   Entry, Button, CheckButton/DropDown, Stack and PopoverMenu as appropriate.
+   Keep compositor/supervisor policy, persistence and sealed-boundary authority;
+   validate every request, including stale Workspace identities and denied policy.
+   Verify UTF-8 selection/clipboard, wizard navigation, cancellation, close safety,
+   responsive layout and unchanged saved configuration.
+3. Migrate interactive notifications through the same native shell integration;
+   preserve notification service semantics, timeouts and lock privacy. Remove
+   obsolete custom render/hit/input implementations and their duplicate geometry.
+   Audit existing GTK controls for nonstandard press handlers; retain only actual
+   gestures (context menus, selection, resizing), never activate normal buttons
+   from press callbacks. Run full affected suites, strict Clippy and native UI
+   interaction/capture checks at compact, standard and HiDPI layouts.
+
+GTK owns widgets, text editing, accessibility semantics and widget focus/input.
+The compositor retains live Workspace composition, animations, window placement,
+security and policy. No GTK replacement for the compositor or screensaver scene
+renderer. Keep current appearance and behavior, with pressed styling on :active
+rather than :hover. No legacy custom-widget fallback alongside migrated controls.
+Use signed commits per coherent group. Proposed owner review after group 1 and
+final review after groups 2–3; gate remains open. Existing a73d375 release-behavior
+fix is tested but not deployed. No push, merge or deployment implied by this plan.
