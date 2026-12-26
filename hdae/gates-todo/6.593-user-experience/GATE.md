@@ -369,3 +369,21 @@ session 301 retained deleted compositor/Shell executables across OLM restart;
 explicitly terminated and cleaned that stale scope. Remaining live compositor
 uses the installed path. This lifecycle issue requires separate follow-up; no
 service lifecycle code changed here. Physical host not deployed.
+
+## Global Settings controls follow-up
+Owner requested Global Settings naming, a compact shortcut table with Set/reset,
+Screen Saver naming plus display-sleep timeout, four configurable dwell hot corners
+(default two seconds), and separate plugged-in/battery system-sleep timeouts.
+Use Keyboard & Input for hot corners. Remain on improve/user-experience.
+- Completed UI: visible naming and compact shortcut grid; clicking binding records
+  and auto-saves, reset icon disabled at default, Escape cancels and Backspace clears.
+- Pending decisions: inhibitors last only while pointer stays in corner, or toggle
+  until activated again; new sleep timers disabled initially or suggested timeouts.
+- Pending implementation: sleep capability/backend, persisted timer choices, corner
+  selection/dwell/inhibitors/actions. Preserve manual locking and administrator
+  policy; no automatic physical-host deployment. Behavior tests must exercise dwell
+  cancellation/rearming, limits/persistence, AC/battery choice, wake and fallback.
+- UI evidence: 51 regular Shell tests, strict Clippy, native recorder and page walk
+  at compact/standard/2x sizes. Final recorder also verifies cancel/conflict rollback.
+UI work is independent of unanswered policy choices; do not implement dependent
+power/corner behavior until answers arrive. No gate closure or push.

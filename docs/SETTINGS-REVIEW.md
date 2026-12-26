@@ -18,7 +18,7 @@ association editor or biometric controls. Ownership remains in [SETTINGS-SCOPE.m
 | Power | Shared page typography, current power state refreshed on entry; configuration limitation explicit. | Battery present/absent fixture tests and native layout. |
 | Notifications | Choice acknowledgement and nonblocking test action; existing location/duration behavior retained. | Shared control tests, notification preference regression, native layout. |
 | Accessibility | Switch rollback with recursion guard; navigation switches pages immediately without overlapping crossfades. | Switch rejection test, shared layout checks, existing preference tests. |
-| Screen Lock | Six packaged stills; explicit selected border; Random/pool and single selection serialized; disabled timing displays effective policy values and explanation; live Preview remains explicit. | All six resources decode at 640×360; selection/Random rejection; pool/policy persistence regressions; gallery and bottom controls captured. |
+| Screen Saver | Six packaged stills; explicit selected border; Random/pool and single selection serialized; disabled timing displays effective policy values and explanation; live Preview remains explicit. | All six resources decode at 640×360; selection/Random rejection; pool/policy persistence regressions; gallery and bottom controls captured. |
 | Applications | Informational integrations, no implication of an implemented association editor. | Native page walk and existing ownership tests. |
 
 Shared fixes: background I/O and preference socket waits leave GTK responsive;
@@ -43,7 +43,7 @@ The script uses a private Wayland display, runtime/config/data directories,
 control socket and fake wpctl/nmcli commands. It never changes real volume,
 Wi-Fi, compositor preferences or the installed session. It walks every page at
 800×600 and 1000×700 logical sizes and repeats at 2× scale. Optional screenshots
-include the bottom of long Screen Lock and Keyboard pages. Hardware service
+include the bottom of long Screen Saver and Keyboard pages. Hardware service
 actuation and subjective visual acceptance remain separate owner checks.
 
 ## Screensaver stills
@@ -77,3 +77,17 @@ all-target release Clippy and QEMU harness checks passed. The explicit
 `desktop_gpu::tests::overlapping_settings_redraws_keep_background_brightness`
 test passed on the physical test host without changing its installed session.
 Live scroll-boundary acceptance remains an owner check after deployment.
+
+## Compact Global Settings follow-up
+
+The visible window/page title is Global Settings, and Screen Lock is now named
+Screen Saver. Internal page IDs remain stable. Keyboard shortcuts use a shared
+three-column grid: Action, clickable current binding, and a compact reset icon.
+Capture saves after releasing the compositor recording lease; Escape cancels,
+Backspace clears, and rejected assignments restore the accepted binding. Reset
+is disabled when already at the default. No separate Save or Clear button group.
+
+Native tests cover capture/save, clear, cancel, conflict rejection and reset.
+Display sleep, separate plugged-in/battery suspend timers and hot corners are
+requested follow-up work, pending the owner's inhibitor-lifetime and timer-default
+choices; these controls are not implemented by this UI-only commit.

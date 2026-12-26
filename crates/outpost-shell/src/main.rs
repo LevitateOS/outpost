@@ -3133,7 +3133,7 @@ fn settings_panel(workspace: usize) -> (GtkBox, SettingsSelector) {
 fn settings_panel_for(workspace: usize, system: bool) -> (GtkBox, SettingsSelector) {
     let panel = ui::large_panel(
         if system {
-            "System Settings"
+            "Global Settings"
         } else {
             "Settings"
         },
@@ -5518,7 +5518,7 @@ mod tests {
         assert!(
             !SETTINGS_NAVIGATION
                 .iter()
-                .any(|(_, title, _)| *title == "Screen Lock")
+                .any(|(_, title, _)| *title == "Screen Saver")
         );
         assert!(
             SETTINGS_NAVIGATION

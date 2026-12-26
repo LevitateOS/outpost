@@ -1,3 +1,19 @@
+# Global Settings expansion — UI ready, behavior choices pending
+
+Active gate 6.593, branch improve/user-experience. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+Owner requested Global Settings naming, compact shortcuts, Screen Saver naming
+with display sleep, four dwell hot corners, and separate AC/battery system sleep.
+Implemented the independent naming and shortcut grid; tested capture/save, clear,
+cancel, rejected assignment rollback and default reset on private GTK display.
+51 Shell tests and strict Clippy pass; compact/standard/2x page walk passes.
+No installed desktop changed. Remaining implementation depends on pending answers:
+1. Inhibit only while pointer stays in corner, or toggle until activated again?
+2. New sleep timers initially disabled, or display 10min / battery 30min / AC never?
+Next: collect those choices, implement persisted timing/corner behavior with power
+capability handling and deterministic tests. Hot corners belong under Keyboard &
+Input, with 2-second default dwell. Existing locking/policy boundaries remain.
+
 # Settings scrolling — deployed to local VM
 
 Active gate 6.593, branch improve/user-experience. Active skill

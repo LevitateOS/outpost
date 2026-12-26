@@ -24,7 +24,7 @@ pub const NAVIGATION: &[(&str, &str, &str)] = &[
         "Accessibility",
         "accessibility",
     ),
-    ("outpost-privacy-symbolic", "Screen Lock", "screen-lock"),
+    ("outpost-privacy-symbolic", "Screen Saver", "screen-lock"),
     (
         "outpost-applications-symbolic",
         "Applications",
@@ -35,7 +35,7 @@ pub const NAVIGATION: &[(&str, &str, &str)] = &[
 pub fn present(app: &Application) {
     let window = ApplicationWindow::builder()
         .application(app)
-        .title("Outpost System Settings")
+        .title("Outpost Global Settings")
         .decorated(false)
         .build();
     window.add_css_class("outpost-system-settings-window");
@@ -179,7 +179,7 @@ fn timing_value(saved: &str, key: &str, environment: &str, locked: &str) -> Opti
 
 pub fn screen_lock_page() -> GtkBox {
     let page = settings_page(
-        "Screen Lock",
+        "Screen Saver",
         "Choose an idle scene and when your session requires unlocking.",
     );
     let saved = fs::read_to_string(preferences_path()).unwrap_or_default();
