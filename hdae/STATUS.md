@@ -1,3 +1,14 @@
+# Settings scrolling — local VM deployment pending
+
+Active gate 6.593, branch improve/user-experience. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+Corrected natural-scroll inversion, seeded macOS QEMU guests disabled, and
+partitioned scanout damage to prevent repeated alpha blending while scrolling.
+229 compositor tests, strict Clippy, QEMU harness and physical offscreen GPU
+brightness regression passed. No physical session changes. Next: deploy signed
+fix to local VM and disable its natural-scroll preference after the update;
+owner checks live About scrolling. See docs/SETTINGS-REVIEW.md.
+
 # Existing Settings review — ready for owner review
 
 Active gate: [6.593](gates-todo/6.593-user-experience/GATE.md), branch

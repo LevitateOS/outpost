@@ -351,3 +351,14 @@ the capture/save/clear/default and delayed-save/system-service tests passed agai
 Final screenshots inspected, including small-layout bottom controls and calendar
 accent. Delivery: one coherent signed Settings repair commit with this checkpoint.
 Owner visual acceptance and real hardware actuation remain pending.
+
+## Settings scroll follow-up
+Owner authorized fixing scroll-boundary flashing and disabling natural scrolling
+for the macOS VM. Corrected the inverted libinput setting; macOS QEMU seeds the
+editable guest preference disabled. Partition accumulated scanout damage before
+rendering so translucent pixels are blended once. No upstream changes or
+suppression of kinetic scrolling. Regression: 229 compositor tests pass,
+13 ignored; strict release Clippy and QEMU harness pass. Offscreen physical-host
+GPU test reproduces the raw-overlap brightness bug and verifies the fix exactly.
+Physical installed session unchanged; live visual acceptance remains pending.
+See docs/SETTINGS-REVIEW.md for reproduction and limits.

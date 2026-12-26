@@ -55,3 +55,25 @@ rebuild Shell. GResource embeds them in the binary/RPM. Settings does not spawn
 renderers or poll for thumbnail files; Preview alone runs a live scene.
 Images retain the source scenes' artwork/photo attribution. These are illustrative
 stills, not snapshots of the user's desktop or promises of current planet dates.
+
+## Scroll direction and boundary redraw regression
+
+Natural scrolling now maps directly to libinput's natural-scroll switch. The
+macOS QEMU harness seeds `natural-scroll=disabled`, because Cocoa receives
+host-interpreted scrolling. Linux hosts retain the product default. This is an
+editable guest preference, not VM detection in the compositor; existing guests
+should disable it after upgrading to the corrected build.
+
+Consecutive Settings commits can accumulate overlapping damage in each scanout.
+GLES draws every region independently, so translucent pixels were blended more
+than once, producing brightness changes during scrolling. Scanout damage is now
+clipped and partitioned into non-overlapping regions before either renderer draws.
+Kinetic scrolling remains enabled. The regression checks exact pixel coverage,
+clipping and idempotence; the offscreen EGL test reproduces the old brightness
+change and verifies byte-identical output after normalization.
+
+Validation: 229 compositor tests passed, 13 explicit/manual tests ignored; strict
+all-target release Clippy and QEMU harness checks passed. The explicit
+`desktop_gpu::tests::overlapping_settings_redraws_keep_background_brightness`
+test passed on the physical test host without changing its installed session.
+Live scroll-boundary acceptance remains an owner check after deployment.

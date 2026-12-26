@@ -617,7 +617,7 @@ impl NotificationDuration {
 }
 
 const fn libinput_natural_scroll_enabled(natural_scroll: bool) -> bool {
-    !natural_scroll
+    natural_scroll
 }
 
 const WHEEL_NOTCH_PIXELS: f64 = 30.0;
@@ -3641,7 +3641,10 @@ impl DirectOutput {
             }
         }
         let back = 1 - self.front;
-        let damage = std::mem::take(&mut self.pending_damage[back]);
+        let damage = disjoint_output_damage(
+            std::mem::take(&mut self.pending_damage[back]),
+            self.physical_size,
+        );
         if chrome_changed {
             self.overview_chrome = create_overview_chrome(
                 self.physical_size,
@@ -16506,6 +16509,25 @@ fn draw_overview_actions(
     context.stroke()
 }
 
+// GPU renderers draw each damage rectangle independently. Overlapping regions
+// would alpha-blend the same scene repeatedly, unlike Pixman's region clipping.
+// In particular, consecutive full Settings redraws accumulate in both scanouts.
+fn disjoint_output_damage(
+    damage: Vec<Rectangle<i32, Physical>>,
+    size: Size<i32, Physical>,
+) -> Vec<Rectangle<i32, Physical>> {
+    let bounds = Rectangle::from_size(size);
+    let mut regions = Vec::new();
+    for rect in damage
+        .into_iter()
+        .filter_map(|rect| rect.intersection(bounds))
+    {
+        let uncovered = rect.subtract_rects(regions.iter().copied());
+        regions.extend(uncovered);
+    }
+    regions
+}
+
 fn copy_scanout_damage(
     pixels: &[u8],
     scanout: &mut [u8],
@@ -17090,6 +17112,35 @@ mod tests {
         assert!(!defer_screensaver_frame(
             next, next, true, false, false, false,
         ));
+    }
+
+    #[test]
+    fn repeated_settings_damage_blends_every_pixel_once() {
+        let size = Size::from((12, 10));
+        let full = Rectangle::from_size(size);
+        let frames = [
+            vec![full, full, Rectangle::new((2, 2).into(), (5, 5).into())],
+            vec![
+                Rectangle::new((-2, -1).into(), (7, 6).into()),
+                Rectangle::new((3, 3).into(), (6, 5).into()),
+                Rectangle::new((7, 0).into(), (7, 10).into()),
+                Rectangle::new((30, 30).into(), (2, 2).into()),
+            ],
+            vec![],
+        ];
+        for input in frames {
+            let output = disjoint_output_damage(input.clone(), size);
+            for y in 0..size.h {
+                for x in 0..size.w {
+                    let point = Point::from((x, y));
+                    let expected = usize::from(input.iter().any(|r| r.contains(point)));
+                    let actual = output.iter().filter(|r| r.contains(point)).count();
+                    assert_eq!(actual, expected, "pixel {x},{y}: {output:?}");
+                }
+            }
+            assert!(output.iter().all(|r| r.intersection(full) == Some(*r)));
+            assert_eq!(disjoint_output_damage(output.clone(), size), output);
+        }
     }
 
     #[test]
@@ -19248,8 +19299,8 @@ mod tests {
         assert_eq!(preferences.focus, vec![FocusPolicy::Pointer]);
         assert_eq!(preferences.placements, vec![NewWindowPlacement::Efficient]);
         assert!(preferences.natural_scroll);
-        assert!(!libinput_natural_scroll_enabled(preferences.natural_scroll));
-        assert!(libinput_natural_scroll_enabled(false));
+        assert!(libinput_natural_scroll_enabled(preferences.natural_scroll));
+        assert!(!libinput_natural_scroll_enabled(false));
     }
 
     #[test]

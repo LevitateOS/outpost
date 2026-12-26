@@ -356,6 +356,40 @@ mod tests {
         renderer.map_texture(&mapping).unwrap().to_vec()
     }
 
+    #[test]
+    #[ignore = "requires EGL; regression for overlapping scanout damage alpha blending"]
+    fn overlapping_settings_redraws_keep_background_brightness() {
+        let mut gpu = test_renderer();
+        let size: Size<i32, Physical> = (32, 24).into();
+        let full = Rectangle::from_size(size);
+        let overlapping = vec![full, full, Rectangle::new((3, 4).into(), (12, 10).into())];
+        let normalized = disjoint_output_damage(overlapping.clone(), size);
+        let mut images = Vec::new();
+        for damage in [vec![full], overlapping, normalized] {
+            let mut texture = gpu
+                .create_buffer(Fourcc::Argb8888, (32, 24).into())
+                .unwrap();
+            {
+                let mut target = gpu.bind(&mut texture).unwrap();
+                let mut frame = gpu.render(&mut target, size, Transform::Normal).unwrap();
+                frame.clear(Color32F::BLACK, &[full]).unwrap();
+                let element = solid_color_rect_element(core_rect(size), 1.0, [0.2, 0.4, 0.6, 0.5]);
+                draw_render_elements::<GlesRenderer, _, _>(&mut frame, 1.0, &[element], &damage)
+                    .unwrap();
+                frame.finish().unwrap().wait().unwrap();
+            }
+            images.push(pixels(&mut gpu, &texture, size));
+        }
+        assert_ne!(
+            images[0], images[1],
+            "raw overlap must reproduce the brightness bug"
+        );
+        assert_eq!(
+            images[0], images[2],
+            "normalized damage must blend exactly once"
+        );
+    }
+
     fn compare(a: &[u8], b: &[u8], name: &str) {
         assert_eq!(a.len(), b.len());
         let mut total = 0u64;
