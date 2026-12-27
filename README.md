@@ -110,6 +110,23 @@ properties, not an assurance that the codebase contains no exploitable defects.
 
 ## Build and evaluate
 
+From the repository root on Rocky Linux 10:
+
+```sh
+sudo dnf install rpm-build dnf-plugins-core
+sudo dnf builddep packaging/outpost.spec
+make rpm       # binary RPM + vendored source RPM
+# Or, to prepare sources without compiling the desktop:
+make srpm      # vendored source RPM only
+```
+
+Use a clean, committed checkout and Rust/Cargo 1.92 or newer. Both targets
+write RPMs to the repository root; neither installs Outpost. Initial source
+vendoring needs network access. See [RPM prerequisites and offline
+rebuilds](packaging/README.md) for repository setup and source-only requirements.
+On macOS, use `make qemu-rpm` to build in a Rocky Linux VM.
+Run `make help` for the packaging commands and documentation links.
+
 The cleanest end-to-end evaluation builds an RPM, installs it into a fresh Rocky
 Linux 10 virtual machine, boots the Outpost Login Manager, authenticates, and
 checks the live desktop:
@@ -122,14 +139,6 @@ For a bounded headless startup check:
 
 ```sh
 OUTPOST_QEMU_RPM_TEST_HEADLESS=1 make qemu-rpm-test
-```
-
-Build a development RPM directly on Rocky Linux 10 with:
-
-```sh
-sudo dnf install rpm-build dnf-plugins-core
-sudo dnf builddep packaging/outpost.spec
-make rpm
 ```
 
 Read [Building Outpost RPMs](packaging/README.md) before installing a local

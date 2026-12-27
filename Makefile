@@ -54,3 +54,17 @@ qemu-rpm-verify:
 .PHONY: qemu-rpm-test
 qemu-rpm-test:
 	./tools/qemu/qemu-test.sh rpm-test
+
+.PHONY: help
+help:
+	@printf '%s\n' \
+	  'Outpost build targets (run from the repository root):' \
+	  '  make rpm            Build binary + vendored source RPMs on Linux' \
+	  '  make srpm           Build only the vendored source RPM on Linux' \
+	  '  make qemu-rpm       Build both RPMs in an isolated Rocky Linux VM' \
+	  '  make rpm-check      Check package staging and build entry points' \
+	  '  make qemu-rpm-test  Build and test installation in a clean VM' \
+	  '' \
+	  'Package builds use committed sources and write RPMs to the repository root.' \
+	  'Prerequisites and offline rebuilds: packaging/README.md' \
+	  'Development and testing: docs/DEVELOPING-OUTPOST.md'
