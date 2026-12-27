@@ -353,7 +353,7 @@ fn rail_buttons_open_and_switch_popovers() {
     let files = ui::panel_button(905, "folder-symbolic", "Files", &content);
     let status = ui::status_panel_button(
         905,
-        "audio-volume-high-symbolic",
+        "outpost-audio-volume-high-symbolic",
         "Audio",
         &Label::new(Some("Audio controls")),
     );

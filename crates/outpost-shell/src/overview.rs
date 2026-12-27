@@ -90,7 +90,7 @@ fn present_status(app: &Application) {
     network.popover().connect_map(move |_| refresh());
     let (bluetooth, refresh) = bluetooth_panel();
     let bluetooth =
-        ui::overview_status_button("bluetooth-active-symbolic", "Bluetooth", &bluetooth);
+        ui::overview_status_button("outpost-bluetooth-symbolic", "Bluetooth", &bluetooth);
     bluetooth.popover().connect_map(move |_| refresh());
     let (audio, refresh) = audio_panel();
     let audio = ui::overview_status_button("outpost-audio-symbolic", "Audio", &audio);

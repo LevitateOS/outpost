@@ -240,9 +240,9 @@ mod tests {
         let button = ui::icon_button("outpost-battery-symbolic", "Battery");
         let image = button.child().and_downcast::<Image>().unwrap();
         for (percent, status, icon) in [
-            (12, "Discharging", "battery-level-10-symbolic"),
-            (62, "Charging", "battery-level-60-charging-symbolic"),
-            (100, "Full", "battery-level-100-charged-symbolic"),
+            (12, "Discharging", "outpost-battery-level-10-symbolic"),
+            (62, "Charging", "outpost-battery-level-60-charging-symbolic"),
+            (100, "Full", "outpost-battery-level-100-charged-symbolic"),
         ] {
             fs::write(battery.join("capacity"), percent.to_string()).unwrap();
             fs::write(battery.join("status"), status).unwrap();
@@ -257,12 +257,15 @@ mod tests {
         }
         fs::remove_dir_all(&battery).unwrap();
         refresh_battery_icon(&button, &root);
-        assert_eq!(image.icon_name().as_deref(), Some("ac-adapter-symbolic"));
+        assert_eq!(
+            image.icon_name().as_deref(),
+            Some("outpost-ac-adapter-symbolic")
+        );
         fs::remove_dir_all(&root).unwrap();
         refresh_battery_icon(&button, &root);
         assert_eq!(
             image.icon_name().as_deref(),
-            Some("battery-missing-symbolic")
+            Some("outpost-battery-missing-symbolic")
         );
         assert_eq!(
             button.tooltip_text().as_deref(),
@@ -279,11 +282,14 @@ mod tests {
         let image = button.child().and_downcast::<Image>().unwrap();
         let path = outpost_tokens::runtime_path("outpost-audio-state");
         for (state, icon) in [
-            ("Volume: 0.20", "audio-volume-low-symbolic"),
-            ("Volume: 0.50", "audio-volume-medium-symbolic"),
-            ("Volume: 0.90", "audio-volume-high-symbolic"),
-            ("Volume: 0.90 [MUTED]", "audio-volume-muted-symbolic"),
-            ("Volume: 0.00", "audio-volume-zero-symbolic"),
+            ("Volume: 0.20", "outpost-audio-volume-low-symbolic"),
+            ("Volume: 0.50", "outpost-audio-volume-medium-symbolic"),
+            ("Volume: 0.90", "outpost-audio-volume-high-symbolic"),
+            (
+                "Volume: 0.90 [MUTED]",
+                "outpost-audio-volume-muted-symbolic",
+            ),
+            ("Volume: 0.00", "outpost-audio-volume-zero-symbolic"),
         ] {
             fs::write(&path, state).unwrap();
             settle();

@@ -1569,3 +1569,15 @@ Native pointer-driven popup and geometry checks passed before deployment;
 physical Bluetooth operation and owner visual acceptance remain unverified.
 No push; gate 6.593 remains open. Active skill
 .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+## Consistent outline status icons
+
+Owner reports thick Overview battery/Bluetooth/audio icons compared with Wi-Fi.
+Cause: status updates selected filled system-theme icons, replacing the initial
+Outpost outline artwork. Added bundled 24px precision-outline status SVGs with
+Wi-Fi's 1.4px stroke for every volume/mute and battery/charging/full/missing/AC
+state, plus Bluetooth. Updated shared rail/Overview state names and native test
+expectations; Wi-Fi unchanged. Six standalone system-status tests pass; all
+resource paths and SVG XML verified, diff check clean. Not deployed; installed
+VM remains 7b03075. Gate 6.593 remains open. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.

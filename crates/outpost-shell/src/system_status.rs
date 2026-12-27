@@ -9,13 +9,13 @@ pub struct AudioState {
 impl AudioState {
     pub fn icon_name(&self) -> &'static str {
         if self.muted {
-            "audio-volume-muted-symbolic"
+            "outpost-audio-volume-muted-symbolic"
         } else {
             match self.percent {
-                0 => "audio-volume-zero-symbolic",
-                1..=33 => "audio-volume-low-symbolic",
-                34..=66 => "audio-volume-medium-symbolic",
-                _ => "audio-volume-high-symbolic",
+                0 => "outpost-audio-volume-zero-symbolic",
+                1..=33 => "outpost-audio-volume-low-symbolic",
+                34..=66 => "outpost-audio-volume-medium-symbolic",
+                _ => "outpost-audio-volume-high-symbolic",
             }
         }
     }
@@ -37,16 +37,16 @@ pub enum BatteryState {
 impl BatteryState {
     pub fn icon_name(&self) -> String {
         match self {
-            Self::NotPresent => "ac-adapter-symbolic".into(),
+            Self::NotPresent => "outpost-ac-adapter-symbolic".into(),
             Self::Present { percent, status } => {
                 if status == "Full" {
-                    return "battery-level-100-charged-symbolic".into();
+                    return "outpost-battery-level-100-charged-symbolic".into();
                 }
                 let charging = status == "Charging";
-                // Adwaita has charging levels 0..90 and a separate fully charged icon.
+                // Outline charging levels share the same geometry as the full-charge icon.
                 let level = (percent.min(&100) / 10 * 10).min(if charging { 90 } else { 100 });
                 format!(
-                    "battery-level-{level}{}-symbolic",
+                    "outpost-battery-level-{level}{}-symbolic",
                     if charging { "-charging" } else { "" }
                 )
             }
@@ -143,21 +143,24 @@ mod tests {
                     status: status.into(),
                 };
                 let expected = if status == "Full" {
-                    "battery-level-100-charged-symbolic".into()
+                    "outpost-battery-level-100-charged-symbolic".into()
                 } else if status == "Charging" {
                     format!(
-                        "battery-level-{}-charging-symbolic",
+                        "outpost-battery-level-{}-charging-symbolic",
                         (percent / 10 * 10).min(90)
                     )
                 } else {
-                    format!("battery-level-{}-symbolic", percent / 10 * 10)
+                    format!("outpost-battery-level-{}-symbolic", percent / 10 * 10)
                 };
                 assert_eq!(state.icon_name(), expected);
                 assert!(state.tooltip().contains(&format!("{percent}%")));
                 assert!(state.tooltip().contains(status));
             }
         }
-        assert_eq!(BatteryState::NotPresent.icon_name(), "ac-adapter-symbolic");
+        assert_eq!(
+            BatteryState::NotPresent.icon_name(),
+            "outpost-ac-adapter-symbolic"
+        );
         assert_eq!(
             BatteryState::NotPresent.tooltip(),
             "External power · No battery"
@@ -182,7 +185,7 @@ mod tests {
                     muted: false
                 }
                 .icon_name(),
-                format!("audio-volume-{expected}-symbolic")
+                format!("outpost-audio-volume-{expected}-symbolic")
             );
             assert_eq!(
                 AudioState {
@@ -190,7 +193,7 @@ mod tests {
                     muted: true
                 }
                 .icon_name(),
-                "audio-volume-muted-symbolic"
+                "outpost-audio-volume-muted-symbolic"
             );
         }
     }

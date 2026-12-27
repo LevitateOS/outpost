@@ -5492,7 +5492,7 @@ fn refresh_battery_icon(button: &Button, root: &Path) {
     let (icon, tooltip) = match read_battery_state(root) {
         Ok(state) => (state.icon_name(), state.tooltip()),
         Err(_) => (
-            "battery-missing-symbolic".into(),
+            "outpost-battery-missing-symbolic".into(),
             "Battery information unavailable".into(),
         ),
     };
