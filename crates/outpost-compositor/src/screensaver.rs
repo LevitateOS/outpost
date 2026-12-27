@@ -101,6 +101,16 @@ impl Controller {
         }
     }
 
+    pub fn activate(&mut self, now: Instant) {
+        if self.phase == Phase::Awake {
+            self.phase = Phase::Active { started_at: now };
+        }
+    }
+
+    pub fn reset_idle(&mut self, now: Instant) {
+        self.last_activity = now;
+    }
+
     pub fn lock(&mut self) {
         self.phase = Phase::Locked;
     }
@@ -122,6 +132,26 @@ mod tests {
             idle_seconds: 60,
             lock_delay_seconds,
         }
+    }
+
+    #[test]
+    fn explicit_activation_wakes_without_unlocking_and_never_restarts_an_active_scene() {
+        let t = Instant::now();
+        let mut c = Controller::new(t);
+        c.activate(t);
+        c.activate(t + Duration::from_secs(5));
+        assert_eq!(c.active_started_at(), Some(t));
+        assert_eq!(
+            c.input(t + Duration::from_secs(6), settings(Some(0))),
+            InputDisposition::ConsumeAndLock
+        );
+        c.activate(t + Duration::from_secs(7));
+        assert_eq!(c.phase(), Phase::Locked);
+        assert_eq!(
+            c.input(t + Duration::from_secs(8), settings(None)),
+            InputDisposition::Deliver
+        );
+        assert_eq!(c.phase(), Phase::Locked);
     }
 
     #[test]

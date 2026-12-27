@@ -17,6 +17,20 @@ for script in tools/qemu/qemu-test.sh tools/qemu/provision-base.sh \
     sh -n "$script" || fail "$script has invalid shell syntax"
 done
 
+# Exercise preference seeding without SSH or writing a guest's config.
+prepare_function=$(sed -n '/^prepare_verification_workspaces() {/,/^}/p' tools/qemu/qemu-test.sh)
+for host in Darwin Linux; do
+    seeded=$(
+        uname() { printf '%s\n' "$host"; }
+        ssh_desktop_guest() { printf '%s\n' "$1"; }
+        eval "$prepare_function"
+        prepare_verification_workspaces
+    )
+    case "$host" in Darwin) expected=disabled ;; Linux) expected=enabled ;; esac
+    printf '%s\n' "$seeded" | grep -Fq "natural-scroll=$expected" ||
+        fail "$host guest has incorrect natural scrolling default"
+done
+
 grep -Eq '^qemu-test:' Makefile || fail 'Makefile lacks qemu-test target'
 grep -Fq './tools/qemu/qemu-test.sh test' Makefile ||
     fail 'qemu-test does not call the VM harness'

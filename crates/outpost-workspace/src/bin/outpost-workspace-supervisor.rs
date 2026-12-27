@@ -359,7 +359,6 @@ fn spawn_application(
     if application == ApplicationLaunch::Browser {
         prepare_firefox_profile(
             &firefox_profile(workspace, private_runtime, preferences.sequence),
-            preferences.scale_percent,
             preferences.appearance,
         )?;
     }
@@ -479,7 +478,7 @@ fn spawn_path_with(
         ApplicationLaunch::TextEditor => path_command_for(PathApplication::Editor, path),
         ApplicationLaunch::Browser => {
             let profile = firefox_profile(workspace, private_runtime, preferences.sequence);
-            prepare_firefox_profile(&profile, preferences.scale_percent, preferences.appearance)?;
+            prepare_firefox_profile(&profile, preferences.appearance)?;
             let mut command = Command::new("firefox");
             command.args(["--profile", &profile, "--new-window"]);
             command.arg(path);
@@ -789,16 +788,9 @@ fn firefox_profile(workspace: u32, private_runtime: bool, launch_sequence: u64) 
     }
 }
 
-fn prepare_firefox_profile(
-    profile: &str,
-    application_scale_percent: u16,
-    appearance: ApplicationAppearance,
-) -> io::Result<()> {
+fn prepare_firefox_profile(profile: &str, appearance: ApplicationAppearance) -> io::Result<()> {
     std::fs::create_dir_all(profile)?;
-    std::fs::write(
-        format!("{profile}/user.js"),
-        firefox_user_js(application_scale_percent, appearance),
-    )?;
+    std::fs::write(format!("{profile}/user.js"), firefox_user_js(appearance))?;
     let chrome = format!("{profile}/chrome");
     std::fs::create_dir_all(&chrome)?;
     std::fs::write(
@@ -810,26 +802,16 @@ fn prepare_firefox_profile(
     )
 }
 
-fn firefox_user_js(application_scale_percent: u16, appearance: ApplicationAppearance) -> String {
-    let whole = application_scale_percent / 100;
-    let fraction = application_scale_percent % 100;
-    let scale = if fraction == 0 {
-        format!("{whole}.0")
-    } else if fraction.is_multiple_of(10) {
-        format!("{whole}.{}", fraction / 10)
-    } else {
-        format!("{whole}.{fraction:02}")
-    };
+fn firefox_user_js(appearance: ApplicationAppearance) -> String {
     let dark = u8::from(appearance == ApplicationAppearance::Dark);
     format!(
-        "user_pref(\"browser.uidensity\", 1);\n\
-         user_pref(\"browser.compactmode.show\", true);\n\
+        "{}\
          user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n\
          user_pref(\"widget.gtk.titlebar-button-layout\", \":minimize,maximize,close\");\n\
          user_pref(\"ui.systemUsesDarkTheme\", {dark});\n\
          user_pref(\"mousewheel.default.delta_multiplier_x\", 25);\n\
-         user_pref(\"mousewheel.default.delta_multiplier_y\", 25);\n\
-         user_pref(\"layout.css.devPixelsPerPx\", \"{scale}\");\n"
+         user_pref(\"mousewheel.default.delta_multiplier_y\", 25);\n",
+        outpost_tokens::FIREFOX_DISPLAY_PREFERENCES
     )
 }
 
@@ -1152,19 +1134,13 @@ Recommended applications:\n\
     }
 
     #[test]
-    fn private_firefox_profile_uses_the_requested_application_scale() {
-        assert!(
-            firefox_user_js(85, ApplicationAppearance::Dark)
-                .contains("layout.css.devPixelsPerPx\", \"0.85\"")
-        );
-        assert!(
-            firefox_user_js(100, ApplicationAppearance::Dark)
-                .contains("layout.css.devPixelsPerPx\", \"1.0\"")
-        );
-        assert!(
-            firefox_user_js(115, ApplicationAppearance::Light)
-                .contains("layout.css.devPixelsPerPx\", \"1.15\"")
-        );
+    fn private_firefox_profile_inherits_display_scale_and_normal_density() {
+        for appearance in [ApplicationAppearance::Dark, ApplicationAppearance::Light] {
+            let preferences = firefox_user_js(appearance);
+            assert!(preferences.contains("layout.css.devPixelsPerPx\", \"-1.0\""));
+            assert!(preferences.contains("browser.uidensity\", 0"));
+            assert!(!preferences.contains("browser.compactmode.show"));
+        }
     }
 
     #[test]
@@ -1172,27 +1148,25 @@ Recommended applications:\n\
         assert_eq!(firefox_profile(2, false, 7), firefox_profile(2, false, 8));
         assert_ne!(firefox_profile(2, true, 7), firefox_profile(2, true, 8));
         assert!(
-            firefox_user_js(100, ApplicationAppearance::Dark)
-                .contains("ui.systemUsesDarkTheme\", 1")
+            firefox_user_js(ApplicationAppearance::Dark).contains("ui.systemUsesDarkTheme\", 1")
         );
         assert!(
-            firefox_user_js(100, ApplicationAppearance::Light)
-                .contains("ui.systemUsesDarkTheme\", 0")
+            firefox_user_js(ApplicationAppearance::Light).contains("ui.systemUsesDarkTheme\", 0")
         );
         assert!(
-            firefox_user_js(100, ApplicationAppearance::Dark)
+            firefox_user_js(ApplicationAppearance::Dark)
                 .contains("toolkit.legacyUserProfileCustomizations.stylesheets\", true")
         );
         assert!(
-            firefox_user_js(100, ApplicationAppearance::Dark)
+            firefox_user_js(ApplicationAppearance::Dark)
                 .contains("widget.gtk.titlebar-button-layout\", \":minimize,maximize,close\"")
         );
         assert!(
-            firefox_user_js(100, ApplicationAppearance::Dark)
+            firefox_user_js(ApplicationAppearance::Dark)
                 .contains("mousewheel.default.delta_multiplier_x\", 25")
         );
         assert!(
-            firefox_user_js(100, ApplicationAppearance::Dark)
+            firefox_user_js(ApplicationAppearance::Dark)
                 .contains("mousewheel.default.delta_multiplier_y\", 25")
         );
     }

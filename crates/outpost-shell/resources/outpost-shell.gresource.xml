@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
   <gresource prefix="/org/resf/outpost">
+    <file>screensavers/outpost-drift.png</file>
+    <file>screensavers/outpost-tide.png</file>
+    <file>screensavers/outpost-aurora.png</file>
+    <file>screensavers/outpost-relay.png</file>
+    <file>screensavers/ember-field.png</file>
+    <file>screensavers/orbit-garden.png</file>
+
     <file>icons/scalable/apps/outpost-editor.svg</file>
     <file>icons/scalable/apps/outpost-minesweeper.svg</file>
     <file>icons/scalable/apps/outpost-solitaire.svg</file>
@@ -8,6 +15,36 @@
     <file>icons/scalable/apps/outpost-browser.svg</file>
     <file>icons/scalable/apps/outpost-terminal.svg</file>
     <file>icons/scalable/actions/outpost-applications-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-audio-volume-zero-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-audio-volume-low-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-audio-volume-medium-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-audio-volume-high-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-audio-volume-muted-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-0-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-0-charging-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-10-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-10-charging-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-20-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-20-charging-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-30-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-30-charging-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-40-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-40-charging-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-50-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-50-charging-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-60-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-60-charging-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-70-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-70-charging-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-80-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-80-charging-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-90-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-90-charging-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-100-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-level-100-charged-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-battery-missing-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-ac-adapter-symbolic.svg</file>
+    <file>icons/scalable/actions/outpost-bluetooth-symbolic.svg</file>
     <file>icons/scalable/actions/outpost-audio-symbolic.svg</file>
     <file>icons/scalable/actions/outpost-battery-symbolic.svg</file>
     <file>icons/scalable/actions/outpost-clipboard-symbolic.svg</file>

@@ -1,7 +1,9 @@
-//! CPU-only solar travel and softened Newtonian gravity, shared by previews and output.
+//! Solar travel and softened Newtonian gravity, shared by previews and output.
 use cairo::{Context, Error, Format, ImageSurface};
 #[path = "solar_ephemeris.rs"]
 mod ephemeris;
+#[path = "solar_gpu.rs"]
+mod gpu;
 use std::{
     cell::RefCell,
     f64::consts::{PI, TAU},
@@ -625,9 +627,6 @@ fn smooth(t: f64) -> f64 {
 }
 const SUN_MAP: usize = usize::MAX;
 // One cached flight plan serves rendering, labels and the speed readout.
-fn opening_direction() -> V {
-    V::new(0.25, -0.90, 0.0).unit()
-}
 const MOON_VISUAL_SCALE: f64 = 1.0;
 const SUN_RADIUS: f64 = 695700.0 / AU_KM * BODY_SCALE;
 #[path = "solar_flight.rs"]
@@ -931,6 +930,20 @@ fn draw_peripheral_flow(c: &Context, w: f64, h: f64, time: f64, speed: f64) -> R
     c.restore()
 }
 fn sky_view(
+    c: &Context,
+    w: f64,
+    h: f64,
+    camera: Camera,
+    assets: &SolarAssets,
+    bend: f64,
+) -> Result<(), Error> {
+    if let Some(image) = gpu::sky(assets, camera, w as usize, h as usize, bend) {
+        c.set_source_surface(&image, 0.0, 0.0)?;
+        return c.paint();
+    }
+    sky_view_cpu(c, w, h, camera, assets, bend)
+}
+fn sky_view_cpu(
     c: &Context,
     w: f64,
     h: f64,
@@ -1244,6 +1257,38 @@ fn solar_bodies_at(time: f64, day: f64) -> Vec<SolarBody> {
     }
     bodies
 }
+// Blend three world-fixed photographic projections. A single disc projection
+// collapses to a line when viewed edge-on, stretching spots into a mirrored band.
+// Weight only face-on projections; central crops never sample the photo's limb.
+fn sun_surface_sample(texture: &SurfaceTexture, n: V, lod: f64) -> u32 {
+    let weights = [n.x.powi(8), n.y.powi(8), n.z.powi(8)];
+    let total = weights.iter().sum::<f64>();
+    let samples = [
+        texture.sample(0.5 + 0.32 * n.y, 0.5 - 0.32 * n.z, lod),
+        texture.sample(
+            0.5 + 0.32 * (0.8 * n.x + 0.6 * n.z),
+            0.5 - 0.32 * (-0.6 * n.x + 0.8 * n.z),
+            lod,
+        ),
+        texture.sample(
+            0.5 + 0.32 * (0.6 * n.x - 0.8 * n.y),
+            0.5 - 0.32 * (0.8 * n.x + 0.6 * n.y),
+            lod,
+        ),
+    ];
+    let mut rgb = 0;
+    for shift in [0, 8, 16] {
+        let value = samples
+            .iter()
+            .zip(weights)
+            .map(|(p, weight)| ((p >> shift) & 255) as f64 * weight)
+            .sum::<f64>()
+            / total;
+        rgb |= (value.round() as u32) << shift;
+    }
+    rgb
+}
+
 struct BodyShading<'a> {
     assets: &'a SolarAssets,
     body: &'a SolarBody,
@@ -1267,7 +1312,13 @@ impl<'a> BodyShading<'a> {
             assets,
             body,
             texture,
-            lod: texture.lod(size),
+            lod: if body.map == SUN_MAP {
+                (texture.levels[0].width as f64 * 0.64 / size.max(1) as f64)
+                    .log2()
+                    .clamp(0.0, (texture.levels.len() - 1) as f64)
+            } else {
+                texture.lod(size)
+            },
             night_lod: assets.night.lod(size),
             pixel_footprint: 2.0 / size as f64,
             sunlight: body.p.mul(-1.0).unit(),
@@ -1306,11 +1357,7 @@ impl<'a> BodyShading<'a> {
         let u = longitude / TAU + 0.5 + body.spin;
         let v = 0.5 - latitude / PI;
         let rgb = if body.map == SUN_MAP {
-            // Reproject a real, flattened SDO white-light disc onto the sphere.
-            // The world-fixed patch moves with the surface, not with the camera.
-            let axis = opening_direction();
-            let side = V::new(-axis.y, axis.x, 0.0);
-            texture.sample(0.5 + 0.452 * n.dot(side), 0.5 - 0.452 * nz, lod)
+            sun_surface_sample(texture, n, lod)
         } else {
             texture.sample(u, v, lod)
         };
@@ -1425,7 +1472,7 @@ fn photo_sphere(
     image.mark_dirty();
     Ok(image)
 }
-fn viewport_rays(sw: usize, sh: usize, aspect: f64, zoom: f64) -> std::rc::Rc<Vec<V>> {
+fn viewport_rays(sw: usize, sh: usize, aspect: f64, zoom: f64) -> Option<std::rc::Rc<Vec<V>>> {
     type Rays = Option<((usize, usize, u64, u64), std::rc::Rc<Vec<V>>)>;
     thread_local! {static RAYS:RefCell<Rays>=const {RefCell::new(None)};}
     RAYS.with(|cache| {
@@ -1434,25 +1481,29 @@ fn viewport_rays(sw: usize, sh: usize, aspect: f64, zoom: f64) -> std::rc::Rc<Ve
         if let Some((old, rays)) = cache.as_ref()
             && *old == key
         {
-            return rays.clone();
+            return Some(rays.clone());
         }
-        let rays = std::rc::Rc::new(
-            (0..sh)
-                .flat_map(|y| {
-                    (0..sw).map(move |x| {
-                        V::new(
-                            ((x as f64 + 0.5) / sw as f64 - 0.5) * aspect / (0.95 * zoom),
-                            (0.5 - (y as f64 + 0.5) / sh as f64) / (0.95 * zoom),
-                            1.0,
-                        )
-                        .unit()
-                    })
-                })
-                .collect(),
-        );
+        *cache = None;
+        let count = sw.checked_mul(sh)?;
+        let mut storage = Vec::new();
+        storage.try_reserve_exact(count).ok()?;
+        for y in 0..sh {
+            for x in 0..sw {
+                storage.push(viewport_ray(x, y, sw, sh, aspect, zoom));
+            }
+        }
+        let rays = std::rc::Rc::new(storage);
         *cache = Some((key, std::rc::Rc::clone(&rays)));
-        rays
+        Some(rays)
     })
+}
+fn viewport_ray(x: usize, y: usize, sw: usize, sh: usize, aspect: f64, zoom: f64) -> V {
+    V::new(
+        ((x as f64 + 0.5) / sw as f64 - 0.5) * aspect / (0.95 * zoom),
+        (0.5 - (y as f64 + 0.5) / sh as f64) / (0.95 * zoom),
+        1.0,
+    )
+    .unit()
 }
 fn uses_viewport_projection(body: &SolarBody, cam: Camera) -> bool {
     let delta = body.p.sub(cam.eye);
@@ -1461,9 +1512,60 @@ fn uses_viewport_projection(body: &SolarBody, cam: Camera) -> bool {
     // a large disc moves off-axis, before the old near-plane handoff triggers.
     delta.length() < body.radius * 64.0 || delta.dot(cam.forward) <= body.radius * 1.1
 }
+// Conservative perspective bounds of the sphere, including limb antialiasing.
+// A sphere crossing the camera plane deliberately falls back to the full view.
+fn sphere_pixel_bounds(center: V, w: usize, h: usize, zoom: f64) -> (usize, usize, usize, usize) {
+    if center.z <= 1.0 {
+        return (0, w, 0, h);
+    }
+    let extent = |v: f64| {
+        let root = (v * v + center.z * center.z - 1.0).sqrt();
+        let divisor = center.z * center.z - 1.0;
+        (
+            (v * center.z - root) / divisor,
+            (v * center.z + root) / divisor,
+        )
+    };
+    let (left, right) = extent(center.x);
+    let (bottom, top) = extent(center.y);
+    let f = h as f64 * 0.95 * zoom;
+    let x0 = (w as f64 * 0.5 + f * left - 2.0)
+        .floor()
+        .clamp(0.0, w as f64) as usize;
+    let x1 = (w as f64 * 0.5 + f * right + 2.0)
+        .ceil()
+        .clamp(0.0, w as f64) as usize;
+    let y0 = (h as f64 * 0.5 - f * top - 2.0)
+        .floor()
+        .clamp(0.0, h as f64) as usize;
+    let y1 = (h as f64 * 0.5 - f * bottom + 2.0)
+        .ceil()
+        .clamp(0.0, h as f64) as usize;
+    (x0, x1, y0, y1)
+}
+fn solar_row_workers(pixels: usize) -> usize {
+    if pixels < 160_000 {
+        return 1;
+    }
+    std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
+}
 // The same surface shader on viewport rays handles near/off-axis horizons.
 // A projected circular sprite cannot represent a limb crossing the camera plane.
 fn draw_close_body(
+    c: &Context,
+    assets: &SolarAssets,
+    body: &SolarBody,
+    cam: Camera,
+    w: f64,
+    h: f64,
+) -> Result<(), Error> {
+    if let Some((image, x, y)) = gpu::shade(assets, body, cam, w as usize, h as usize) {
+        c.set_source_surface(&image, x as f64, y as f64)?;
+        return c.paint();
+    }
+    draw_close_body_cpu(c, assets, body, cam, w, h)
+}
+fn draw_close_body_cpu(
     c: &Context,
     assets: &SolarAssets,
     body: &SolarBody,
@@ -1477,12 +1579,17 @@ fn draw_close_body(
     let stride = image.stride() as usize;
     let eye = cam.eye.sub(body.p).mul(1.0 / body.radius);
     let ray_storage = viewport_rays(sw, sh, w / h, cam.zoom);
-    let rays = ray_storage.as_slice();
+    let rays = ray_storage.as_deref();
     let apparent =
         (sh as f64 * 1.9 * cam.zoom / (eye.dot(eye) - 1.0).max(1e-12).sqrt()).ceil() as usize;
     let mut shading = BodyShading::new(assets, body, apparent.max(1));
     if body.map == SUN_MAP {
         shading.lod = 0.0;
+    }
+    let center = V::new(-eye.dot(cam.right), -eye.dot(cam.up), -eye.dot(cam.forward));
+    let (x0, x1, y0, y1) = sphere_pixel_bounds(center, sw, sh, cam.zoom);
+    if x0 >= x1 || y0 >= y1 {
+        return Ok(());
     }
     let eye_squared = eye.dot(eye);
     let edge_band = 3.0 * eye_squared.sqrt() / (sh as f64 * 0.95 * cam.zoom);
@@ -1491,8 +1598,11 @@ fn draw_close_body(
         let render_rows = |data: &mut [u8], first_row: usize| {
             for (row, bytes) in data.chunks_mut(stride).enumerate() {
                 let y = first_row + row;
-                for x in 0..sw {
-                    let local = rays[y * sw + x];
+                for x in x0..x1 {
+                    let local = rays.map_or_else(
+                        || viewport_ray(x, y, sw, sh, w / h, cam.zoom),
+                        |r| r[y * sw + x],
+                    );
                     let ray = cam
                         .right
                         .mul(local.x)
@@ -1551,16 +1661,18 @@ fn draw_close_body(
         };
         // Bounded independent row stripes share the same shader and immutable
         // texture data. Cairo access stays on the renderer child’s main thread.
-        if sw > 640 {
-            let rows = sh.div_ceil(4);
+        let workers = solar_row_workers((x1 - x0) * (y1 - y0));
+        let data = &mut data[y0 * stride..y1 * stride];
+        if workers > 1 {
+            let rows = (y1 - y0).div_ceil(workers);
             std::thread::scope(|scope| {
                 for (i, stripe) in data.chunks_mut(rows * stride).enumerate() {
                     let render_rows = &render_rows;
-                    scope.spawn(move || render_rows(stripe, i * rows));
+                    scope.spawn(move || render_rows(stripe, y0 + i * rows));
                 }
             });
         } else {
-            render_rows(&mut data, 0);
+            render_rows(data, y0);
         }
     }
 
@@ -1587,14 +1699,7 @@ fn ring_intersection(eye: V, axis: V, ray: V) -> Option<f64> {
 fn shadow_coverage(signed_distance: f64, footprint: f64) -> f64 {
     1.0 - smooth((0.5 + signed_distance / footprint).clamp(0.0, 1.0))
 }
-fn saturn_rings(
-    c: &Context,
-    body: &SolarBody,
-    cam: Camera,
-    w: f64,
-    h: f64,
-    texture: &Texture,
-) -> Result<(), Error> {
+fn saturn_ring_view(body: &SolarBody, cam: Camera, w: f64, h: f64) -> Option<gpu::RingView> {
     let axis = V::new(0.0, -body.tilt.sin(), body.tilt.cos());
     let u = V::new(1.0, 0.0, 0.0);
     let v = axis.cross(u);
@@ -1622,11 +1727,46 @@ fn saturn_rings(
     let width = right - left;
     let height = bottom - top;
     if width < 1.0 || height < 1.0 {
-        return Ok(());
+        return None;
     }
     let factor = (640.0 / width.max(height)).min(1.0);
     let sw = (width * factor).ceil() as usize;
     let sh = (height * factor).ceil() as usize;
+    Some(gpu::RingView {
+        left,
+        top,
+        width,
+        height,
+        sw,
+        sh,
+        viewport: (w, h),
+    })
+}
+fn saturn_rings(
+    c: &Context,
+    body: &SolarBody,
+    cam: Camera,
+    w: f64,
+    h: f64,
+    texture: &Texture,
+) -> Result<(), Error> {
+    let Some(view) = saturn_ring_view(body, cam, w, h) else {
+        return Ok(());
+    };
+    let gpu::RingView {
+        left,
+        top,
+        width,
+        height,
+        sw,
+        sh,
+        ..
+    } = view;
+    if let Some((image, x, y)) = gpu::rings(texture, body, cam, view) {
+        c.set_source_surface(&image, x as f64, y as f64)?;
+        return c.paint();
+    }
+    let axis = V::new(0.0, -body.tilt.sin(), body.tilt.cos());
     let mut image = ImageSurface::create(Format::ARgb32, sw as i32, sh as i32)?;
     let stride = image.stride() as usize;
     // Work in planet radii to avoid subtracting nearly equal AU coordinates.
@@ -2076,7 +2216,7 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
             draw_peripheral_flow(c, w, h, time, speed)?;
 
             let scene_bodies = solar_bodies_at(time, day);
-            let mut bodies = solar_bodies_at(time, day);
+            let mut bodies = scene_bodies.iter().collect::<Vec<_>>();
             bodies.sort_by(|a, b| {
                 b.p.sub(cam.eye)
                     .length()
@@ -2085,14 +2225,14 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
             for body in bodies {
                 if !cam.sphere_visible(body.p, body.radius, w, h) {
                     if body.map == 3 && cam.sphere_visible(body.p, body.radius * 2.33, w, h) {
-                        saturn_rings(c, &body, cam, w, h, &assets.rings)?;
+                        saturn_rings(c, body, cam, w, h, &assets.rings)?;
                     }
                     continue;
                 }
-                if uses_viewport_projection(&body, cam) {
-                    draw_close_body(c, assets, &body, cam, w, h)?;
+                if uses_viewport_projection(body, cam) {
+                    draw_close_body(c, assets, body, cam, w, h)?;
                     if body.map == 3 {
-                        saturn_rings(c, &body, cam, w, h, &assets.rings)?;
+                        saturn_rings(c, body, cam, w, h, &assets.rings)?;
                     }
                     continue;
                 }
@@ -2123,9 +2263,9 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
                 // at a time. No large discrete detail jumps during approach.
                 let size = (2.0 * r).ceil().clamp(32.0, 2048.0) as usize;
                 let image = if size == 448 {
-                    photo_sphere(assets, big, size, &body, cam)?
+                    photo_sphere(assets, big, size, body, cam)?
                 } else {
-                    photo_sphere(assets, &sphere_geometry(size), size, &body, cam)?
+                    photo_sphere(assets, &sphere_geometry(size), size, body, cam)?
                 };
                 let size = image.width() as usize;
                 if body.map == SUN_MAP {
@@ -2166,7 +2306,7 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
                 c.paint()?;
                 c.restore()?;
                 if body.map == 3 {
-                    saturn_rings(c, &body, cam, w, h, &assets.rings)?;
+                    saturn_rings(c, body, cam, w, h, &assets.rings)?;
                 }
             }
             draw_navigation(c, w, h, time, cam, &scene_bodies)?;
@@ -2179,6 +2319,108 @@ pub fn draw_solar(c: &Context, w: f64, h: f64, time: f64) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sun_projection_is_continuous_across_all_axes() {
+        let texture = SurfaceTexture::new(Texture {
+            width: 64,
+            height: 64,
+            pixels: (0..64 * 64)
+                .map(|i| ((i % 64 * 4) << 16) | ((i / 64 * 4) << 8))
+                .collect(),
+        });
+        for i in 0..720 {
+            let angle = i as f64 * TAU / 720.0;
+            let sample =
+                |a: f64| sun_surface_sample(&texture, V::new(a.cos(), a.sin(), 0.2).unit(), 0.0);
+            let a = sample(angle - 1e-5);
+            let b = sample(angle + 1e-5);
+            for shift in [0, 8, 16] {
+                assert!((((a >> shift) & 255) as i32 - ((b >> shift) & 255) as i32).abs() <= 1);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "offscreen photographic Sun evidence; requires OUTPOST_SOLAR_EVIDENCE_DIR and hardware GPU"]
+    fn sun_projection_gpu_evidence() {
+        let path = std::path::PathBuf::from(std::env::var("OUTPOST_SOLAR_EVIDENCE_DIR").unwrap());
+        std::fs::create_dir_all(&path).unwrap();
+        let assets = SolarAssets::load().unwrap();
+        let body = solar_bodies_at(0.0, 2451545.0)
+            .into_iter()
+            .find(|b| b.map == SUN_MAP)
+            .unwrap();
+        for i in 0..8 {
+            let angle = i as f64 * TAU / 8.0;
+            let camera = Camera::new(
+                V::new(angle.cos(), angle.sin(), 0.15)
+                    .unit()
+                    .mul(body.radius * 2.4),
+                V::default(),
+            );
+            let (image, _, _) =
+                gpu::shade(&assets, &body, camera, 960, 960).expect("hardware GPU required");
+            image
+                .write_to_png(
+                    &mut std::fs::File::create(path.join(format!("sun-{i}.png"))).unwrap(),
+                )
+                .unwrap();
+        }
+        for (w, h) in [(2880, 1800), (3840, 2160)] {
+            let start = std::time::Instant::now();
+            for i in 0..90 {
+                let angle = i as f64 * 0.001;
+                let camera = Camera::new(
+                    V::new(angle.cos(), angle.sin(), 0.15)
+                        .unit()
+                        .mul(body.radius * 2.4),
+                    V::default(),
+                );
+                gpu::shade(&assets, &body, camera, w, h).unwrap();
+            }
+            println!(
+                "Sun {w}x{h}: {} us/frame including readback",
+                start.elapsed().as_micros() / 90
+            );
+        }
+    }
+
+    #[test]
+    fn perspective_bounds_include_every_visible_sphere_pixel() {
+        let w = 320;
+        let h = 180;
+        for center in [
+            V::new(0.0, 0.0, 3.0),
+            V::new(3.0, -1.0, 4.0),
+            V::new(-4.0, 2.0, 3.0),
+            V::new(0.0, 0.0, 0.5),
+            V::new(0.0, 0.0, 64.0),
+        ] {
+            for zoom in [0.5, 1.0, 2.0] {
+                let (x0, x1, y0, y1) = sphere_pixel_bounds(center, w, h, zoom);
+                for y in 0..h {
+                    for x in 0..w {
+                        let ray = V::new(
+                            (x as f64 + 0.5 - w as f64 * 0.5) / (h as f64 * 0.95 * zoom),
+                            (h as f64 * 0.5 - y as f64 - 0.5) / (h as f64 * 0.95 * zoom),
+                            1.0,
+                        )
+                        .unit();
+                        let along = center.dot(ray);
+                        if along > 0.0 && along * along - center.dot(center) + 1.0 >= 0.0 {
+                            assert!(
+                                x >= x0 && x < x1 && y >= y0 && y < y1,
+                                "lost limb at {x},{y}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let (x0, x1, y0, y1) = sphere_pixel_bounds(V::new(0.0, 0.0, 32.0), w, h, 1.0);
+        assert!((x1 - x0) * (y1 - y0) < w * h / 100);
+    }
 
     #[test]
     fn epoch_preserves_time_and_refreshes_only_at_loop_or_reset() {
@@ -2366,7 +2608,8 @@ mod tests {
     fn natural_bodies_only_and_close_ray_cache_preserve_scene_geometry() {
         assert!(flight::BODIES.iter().all(|body| *body < 29));
         assert_eq!(solar_bodies(0.0).len(), 29);
-        let rays = viewport_rays(64, 40, 1.6, 1.0);
+        assert!(viewport_rays(usize::MAX, 2, 1.6, 1.0).is_none());
+        let rays = viewport_rays(64, 40, 1.6, 1.0).unwrap();
         let cam = Camera::new(V::new(1.0, 2.0, 3.0), V::default());
         for y in 0..40 {
             for x in 0..64 {

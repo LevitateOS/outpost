@@ -34,6 +34,17 @@ scene, renderer, input, token, and native toolkit paths. OLM also supervises
 narrow privileged children such as the Workspace network broker; they are not
 separate systemd services. No desktop process runs as root.
 
+Login branding uses the native greeter widget as its sole rendering source. After
+accepted authentication, OLM copies its bounded, owner-checked, branding-only PNG
+into a root-owned runtime file. OLM reserves a free VT for the authenticated
+session, sets graphics mode before activation, and activates the greeter's VT on
+return. Separate logind sessions cannot overlap on the same VT. The authenticated
+compositor primes its initial
+scanouts and existing fade overlay with that frame. OLM retains the seat-paused
+greeter until a per-login readiness token acknowledges desktop presentation, with
+a ten-second bound. Login forms, credentials and Workspace pixels are not
+transferred across identities. Missing/corrupt artwork uses an opaque black cover.
+
 Every Workspace owns one complete ordered scene and one complete live
 framebuffer. Wallpaper, rail, client surfaces, popups, overlays, scrims, and
 modals enter that scene exactly once. Work and Overview sample the same
@@ -41,6 +52,27 @@ framebuffer. While Overview is visible, application changes in every Workspace
 remain live in its view; Overview never substitutes a screenshot, cached image,
 reconstruction, or independently rendered pseudo-Workspace. Input uses the same
 transforms and ordering used to render it.
+
+Desktop composition executes that same scene through either Smithay GLES or
+Pixman. The optional GLES context uses GBM on the output's own DRM device,
+keeps live Workspace framebuffers as textures, and draws into two scanout-capable
+buffers without per-frame CPU readback. Scanout allocation uses EGL-advertised
+renderable modifiers and preserves them through DMA-BUF export and KMS
+framebuffer registration; implicit layout is reserved for drivers without
+explicit render modifiers. Software GL, allocation/import failures
+or runtime rendering errors select the retained CPU path; recovery clears the
+output and damages every Workspace before resuming. Screenshots alone read back
+pixels. Screensaver uploads retain one memory render buffer and texture identity,
+update only for a new worker frame, and release the cache when the cover closes.
+This does not change the screensaver child or its bounded pixel IPC.
+Optional KMS cursor-plane support moves Outpost-owned cursor shapes without
+repainting the primary plane. Client-provided cursors and unsupported hardware
+retain software composition; seat pause and screensaver covers hide the plane.
+Screenshot capture includes the hardware cursor. Unchanged scenes/cursors remain
+idle. Smithay's existing pinned backend_gbm feature adds pristine gbm/gbm-sys and
+the platform libgbm build dependency, maintained with Smithay; removing the GPU
+backend leaves shared drawing and Pixman intact. Hardware performance and driver
+qualification are recorded in the active gate, not inferred from compilation.
 
 Output zoom follows the Wayland/Mutter logical-monitor model rather than
 bitmap magnification. The compositor retains one physical scanout, derives a
@@ -113,7 +145,10 @@ the compositor exclusively owns lock state, input and the opaque failure cover.
 A monotonic state machine derives inactive, active, lock-pending, and
 locked state from the last accepted user activity, persisted user preferences,
 and a root-owned restrict-only ceiling. While active, a bounded animation
-deadline damages only the output layer; when inactive, no screensaver timer or
+deadline stays anchored to the scene start and damages only the output layer;
+renderer completion is ordinary animation damage rather than urgent input. Late
+frames skip elapsed slots without resetting the clock or catch-up bursts. When
+inactive, no screensaver timer or
 frame loop runs. The first wake event is consumed before ordinary hit testing.
 If locking is due, the existing same-user OLM PAM path remains the sole unlock
 authority and failure keeps Workspace content covered.
@@ -128,17 +163,42 @@ camera corrections. The ephemeris remains frozen for each tour and refreshes
 at the next loop.
 
 Solar Journey contains only natural bodies. Archived spacecraft assets are not
-loaded. The same CPU renderer serves full-screen output and settings thumbnails
+loaded. The same scene renderer serves full-screen output and settings thumbnails
 in the child process. A bounded shared frame and nonblocking reply transfer only
 scene pixels, never Workspace contents. Invalid replies, child exit and timeouts
 retain the last opaque frame or a compositor-owned opaque cover. No automatic
 restart loop runs after failure; closing the preview/session view resets it.
 The child has a 2 GiB address-space limit and no inherited compositor device or
-authentication descriptors. Close Earth views use at most four row workers
-within that child, sharing immutable textures. Large landscape and Gravity frames
+authentication descriptors. Resolved close bodies shade conservative screen bounds with at most eight row
+workers within that child, sharing immutable textures. Worker count is bounded
+by available CPUs; neither display dimensions nor device models are hard-coded. Large landscape and Gravity frames
 use at most eight clipped row workers in the same renderer, retaining native
 resolution. Scene changes release their artwork caches; allocator arenas stay
-bounded under the existing address-space limit. No GPU dependency is introduced.
+bounded under the existing address-space limit. Optional starfield and close-body shading use Smithay's pristine EGL/GLES bindings in that
+same child, with capability detection and CPU fallback. It shares the dated
+scene, camera, prepared photographic maps, compositing and labels. Its GPU context
+is private to the child, separate from desktop composition. The child retains its 2 GiB address-space limit,
+no-new-privileges setting, bounded pixel IPC and existing failure cover. GPU map
+storage is bounded to two close bodies and uploads only mip levels reachable at
+the current viewing distance; photographic source resolution is unchanged.
+NVIDIA and Mesa AMD use the same GLES 3 shader. Device absence, unsupported
+texture limits and GL errors select the CPU shader. The sky retains the original diffuse
+sampling grid and world-space star catalog; point coverage is antialiased. Hardware validation is
+recorded in the active gate; API compatibility alone is not hardware evidence.
+This enables the EGL/GLES feature of the already pinned pristine Smithay 0.7
+package (generated bindings plus dynamic library loading), owned and updated
+with the compositor dependency. Removal consists of disabling that feature and
+removing the optional shader module; scene and CPU rendering remain intact.
+
+Built-in global shortcuts use one catalog and persisted binding format shared
+by the compositor and native Global Settings. The compositor owns dispatch;
+recording temporarily forwards keys to its authenticated settings client under
+a bounded lease. Bindings cannot launch arbitrary commands. A single bounded
+worker invokes existing unprivileged logind/PipeWire controls and writes explicit
+user-requested screenshots from the composed output. Capture is unavailable
+while locked or in the greeter; no second rendering path or privileged broker
+is introduced. Sidebar panels leave the surrounding live Workspace undimmed;
+actual modal and security covers remain separate.
 
 Session-wide controls, including input, audio, host networking, display scaling,
 clock, power, notifications, accessibility, screensaver selection and lock timing,
@@ -148,9 +208,38 @@ in [`../docs/SETTINGS-SCOPE.md`](../docs/SETTINGS-SCOPE.md). Its centered dialog
 client using the same settings widgets and stylesheet as Workspace Settings.
 The compositor identifies its spawned process, composes its Wayland surfaces
 above Overview and routes modal input; it retains preference, policy and lock
-authority. Closing or losing the shell client removes the overlay. Background
-catalogs load lazily, and screensaver thumbnails are generated by a helper using
-the existing bounded scene renderer, outside the compositor event loop.
+authority. The authenticated native Overview host also owns the GTK footer and Power dialog.
+GTK Button supplies press/release, cancellation, keyboard focus and accessibility;
+the compositor validates typed actions and administrator policy. The persistent
+host reuses Settings surfaces and restores Workspace focus on exit. Client failure
+removes stale surfaces and triggers a bounded restart; no custom widget fallback
+is retained. Workspace creation, Isolation/shares and Capabilities use the same
+native host with GTK entries, grouped profile tiles, checkboxes and asynchronous
+submission. The compositor validates draft tokens, administrator ceilings and
+shares before launching. Rename/context/close and notifications retain their
+existing paths pending their migration checkpoints. Background
+catalogs load lazily. Screensaver gallery stills are generated offline using the
+existing bounded scene renderer and embedded as GResources; opening Settings never
+starts a thumbnail renderer. Explicit Preview retains the live renderer path.
+Preference acknowledgements and background imports run off GTK's event loop;
+rejected controls restore their accepted value with visible feedback. Hardware
+commands retain bounded asynchronous subprocesses and refresh after changes.
+Rail placement and logical thickness are per-Workspace preferences. Newly created
+Workspaces start at the bottom, including reused closed slots; explicit saved
+placement survives reload. Horizontal rails show weekday, date and time inline,
+while vertical rails retain the stacked clock. A native separator divides the
+clock from status icons and rotates with the rail. The domain
+model owns rail/work-area rectangles for all four edges; scene drawing and input
+routing consume those same rectangles. GTK observes persisted settings to rotate
+its containers and scale targets, without restarting the Workspace. Thickness
+uses three native GTK choices: Small (44), Medium (56, default), and Large (68).
+Former slider values migrate to the nearest preset. Symbolic icons retain
+readable 24px main / 20px status minima and grow in even-pixel steps. GTK updates
+its preferred window size after changing controls so rapid resizing settles to
+the current preference. Main workflow panels anchor inward at top-left for left/top rails,
+top-right for right rails, and bottom-left for bottom rails. Status panels remain
+near the status/date end. The compositor clamps every popup within the work area.
+
 A Workspace rail may expose only behavior
 scoped to that Workspace; it must not present a second session-lock settings
 path.
@@ -221,3 +310,76 @@ Exact dependency, protocol, renderer, shell-contract, and QEMU-budget decisions
 belong to Gate 3. Workspace-container and sharing decisions belong to Gate 6;
 hardware budgets and multi-monitor return to Gate 8. None may be selected
 silently during implementation.
+
+Solar frame production is requested before presentation/page-flip deferral, with
+one pending/latest request per scene and a 16 ms minimum production interval.
+Reduced-motion requests use a stable zero timestamp. Animation deadlines use
+render start, so draw time is included in the frame budget. CPU/GPU Sun shading
+shares three smoothly blended, world-fixed photographic projections to avoid
+edge-on strip stretching; this is a reconstruction from the credited disc,
+not a complete observational map. The flight path is unchanged.
+
+Focused application rail items use a soft inset glow from the same workspace
+palette focus token as compositor window borders. The compositor publishes focus
+with window state on keyboard-focus changes, resolving the callback surface
+without querying the keyboard under its lock. Unchanged state is not rewritten;
+Shell retains buttons when window identities/order are unchanged and updates
+focus/minimized classes in place. Minimized windows cannot be marked focused.
+
+
+## Native touchscreen input
+The libinput touch stream feeds a Smithay Wayland touch seat. Device-local slots
+map to distinct live seat IDs. Touch uses the same scene hit tests and logical
+output transforms as pointer input, without moving the mouse cursor. GTK and
+application surfaces receive native down/motion/up/frame events so their own
+button, scrolling and gesture handling remains authoritative. Smithay holds a
+multi-contact sequence on its first surface; Outpost retains that same target.
+Compositor-only Overview/notification controls reuse existing actions for a
+single-finger tap released without a drag. Window move/resize requests must match
+a live contact serial and its owning surface before reusing existing interactions.
+
+Lock/unlock, Workspace transitions, disappearing target surfaces, geometry changes,
+seat suspension and device loss cancel active sequences. Consumed wake contacts
+remain ignored until lifted. While locked, only the authenticated locker client
+may receive touch, including the interval before its surface is mapped. The pinned
+Smithay 0.7 cancellation path skips already-framed slots; Outpost resubmits each
+live slot's unchanged position immediately before cancellation, without an up
+or activation and without patching upstream code. Advanced compositor gestures,
+on-screen keyboard and multi-output device mapping are outside this first pass.
+
+Display scale is advertised by the compositor through Wayland output and
+fractional-scale protocols. Toolkit clients render at that density. Firefox
+profiles must retain automatic device-pixel scaling (-1.0), not substitute the
+separate application text-size preference for output scale. Host and private
+Workspace profile generators share these defaults. Explicit normal density and
+automatic scale in user.js reset older Outpost values on the next browser start.
+
+Rail window hover previews live in the existing Workspace scene plan. A separate
+optional preview ID changes only presentation order; committed stack, keyboard
+focus, tiling and minimized state remain intact. GTK enter/leave commands are
+immediate; click uses existing activation. Leaving the rail, changing view/rail,
+locking or removing the target clears previews. No thumbnail or second hit-test
+path is introduced. Inactive borders use muted neutral text color at low opacity;
+focused borders and rail glow retain the shared bright focus token.
+
+Volume feedback reuses the bounded hardware worker and transient notification
+surface. Successful key/panel operations publish sink state for rail icons; visible
+rails also make non-overlapping five-second reads for external mixer changes.
+The standard freedesktop volume tick plays through pw-play with at most one
+bounded playback process; mute and zero volume never trigger playback or unmute.
+The RPM declares the player and sound-theme dependencies.
+
+## Trackpad Overview gestures
+
+Libinput's native three-finger swipe stream drives Overview up / current
+Workspace down on release. A device-bound accumulator requires at least 80
+normalized movement units and vertical travel 1.5 times horizontal travel;
+physical direction is independent of natural-scroll preference and output zoom.
+Only recognized trackpad swipe events participate; touchscreen contacts and
+pointer-axis scrolling keep their existing routes. The existing set_view_mode
+transition owns rendering, focus, timing and reduced-motion behavior. Last-used
+Workspace selection is checked against the live active list before returning.
+Cancellation, consumed wake input, locks, greeter, native Overview modals, scene
+transitions and competing interactions discard the pending sequence. Existing
+touch cancellation lifecycle hooks also cancel trackpad navigation on seat pause,
+device removal and geometry/view changes. No new renderer or gesture dependency.

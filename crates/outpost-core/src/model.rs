@@ -58,12 +58,41 @@ struct Window {
     minimized: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RailEdge {
+    #[default]
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+impl RailEdge {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "left" => Some(Self::Left),
+            "right" => Some(Self::Right),
+            "top" => Some(Self::Top),
+            "bottom" => Some(Self::Bottom),
+            _ => None,
+        }
+    }
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Workspace {
     id: WorkspaceId,
     name: String,
     output: Rect,
     rail_width: i32,
+    rail_edge: RailEdge,
     layout_mode: LayoutMode,
     focus_policy: FocusPolicy,
     new_window_placement: NewWindowPlacement,
@@ -71,6 +100,7 @@ pub struct Workspace {
     stack: Vec<WindowId>,
     tiled: TileTree,
     focused: Option<WindowId>,
+    preview: Option<WindowId>,
     popups: Vec<(SurfaceId, WindowId, Rect)>,
     overlays: Vec<(SurfaceId, Rect)>,
     modal_overlay_owners: BTreeMap<SurfaceId, SurfaceId>,
@@ -87,6 +117,7 @@ impl Workspace {
             name: name.into(),
             output,
             rail_width,
+            rail_edge: RailEdge::Left,
             layout_mode: LayoutMode::Floating,
             focus_policy: FocusPolicy::Pointer,
             new_window_placement: NewWindowPlacement::Efficient,
@@ -94,6 +125,7 @@ impl Workspace {
             stack: Vec::new(),
             tiled: TileTree::default(),
             focused: None,
+            preview: None,
             popups: Vec::new(),
             overlays: Vec::new(),
             modal_overlay_owners: BTreeMap::new(),
@@ -123,27 +155,53 @@ impl Workspace {
         self.output
     }
 
-    pub const fn work_area(&self) -> Rect {
-        Rect::new(
-            self.output.x + self.rail_width,
-            self.output.y,
-            self.output.width - self.rail_width,
-            self.output.height,
-        )
+    pub const fn rail_edge(&self) -> RailEdge {
+        self.rail_edge
     }
-
-    pub fn set_rail_width(&mut self, rail_width: i32) {
-        assert!(rail_width >= 0 && rail_width < self.output.width);
-        if self.rail_width == rail_width {
+    pub fn rail_geometry(&self) -> Rect {
+        let o = self.output;
+        let n = self.rail_width.min(o.width.min(o.height).saturating_sub(1));
+        match self.rail_edge {
+            RailEdge::Left => Rect::new(o.x, o.y, n, o.height),
+            RailEdge::Right => Rect::new(o.x + o.width - n, o.y, n, o.height),
+            RailEdge::Top => Rect::new(o.x, o.y, o.width, n),
+            RailEdge::Bottom => Rect::new(o.x, o.y + o.height - n, o.width, n),
+        }
+    }
+    pub fn work_area(&self) -> Rect {
+        let o = self.output;
+        let r = self.rail_geometry();
+        match self.rail_edge {
+            RailEdge::Left => Rect::new(o.x + r.width, o.y, o.width - r.width, o.height),
+            RailEdge::Right => Rect::new(o.x, o.y, o.width - r.width, o.height),
+            RailEdge::Top => Rect::new(o.x, o.y + r.height, o.width, o.height - r.height),
+            RailEdge::Bottom => Rect::new(o.x, o.y, o.width, o.height - r.height),
+        }
+    }
+    pub fn set_rail_width(&mut self, width: i32) {
+        self.set_rail(self.rail_edge, width);
+    }
+    pub fn set_rail(&mut self, edge: RailEdge, width: i32) {
+        assert!(width >= 0);
+        if self.rail_width == width && self.rail_edge == edge {
             return;
         }
-        self.rail_width = rail_width;
+        self.rail_width = width;
+        self.rail_edge = edge;
+        let work = self.work_area();
+        for window in self.windows.values_mut() {
+            window.floating = match window.placement {
+                FloatingPlacement::Normal => window.floating.clamp_within(work),
+                placement => floating_placement_geometry(work, placement),
+            };
+            window.restore = window.restore.map(|r| r.clamp_within(work));
+        }
         self.bump();
     }
 
     pub fn resize_output(&mut self, output: Rect) {
         assert!(!output.is_empty(), "Workspace output must be nonempty");
-        assert!(self.rail_width >= 0 && self.rail_width < output.width);
+
         if self.output == output {
             return;
         }
@@ -198,6 +256,23 @@ impl Workspace {
         &self.stack
     }
 
+    /// Presentation-only raise: never changes focus, stack, layout or minimized state.
+    pub fn preview_window(&mut self, window: Option<WindowId>) -> Result<bool, WorkspaceError> {
+        if window.is_some_and(|id| !self.windows.contains_key(&id)) {
+            return Err(WorkspaceError::UnknownWindow);
+        }
+        if self.preview == window {
+            return Ok(false);
+        }
+        self.preview = window;
+        self.bump();
+        Ok(true)
+    }
+
+    pub fn previewed_window(&self) -> Option<WindowId> {
+        self.preview
+    }
+
     pub fn map_window(&mut self, id: WindowId, floating: Rect) -> Result<(), WorkspaceError> {
         if self.windows.contains_key(&id) {
             return Err(WorkspaceError::DuplicateWindow);
@@ -230,6 +305,9 @@ impl Workspace {
         }
         self.tiled.remove(id).map_err(map_layout_error)?;
         self.stack.retain(|window| *window != id);
+        if self.preview == Some(id) {
+            self.preview = None;
+        }
         self.popups.retain(|(_, owner, _)| *owner != id);
         if self.focused == Some(id) {
             self.focused = self.stack.last().copied();
@@ -342,7 +420,7 @@ impl Workspace {
     }
 
     pub fn has_visible_windows(&self) -> bool {
-        self.windows.values().any(|window| !window.minimized)
+        self.preview.is_some() || self.windows.values().any(|window| !window.minimized)
     }
 
     pub fn swap_tiled(&mut self, first: WindowId, second: WindowId) -> Result<(), WorkspaceError> {
@@ -355,6 +433,7 @@ impl Workspace {
         if !self.windows.contains_key(&id) {
             return Err(WorkspaceError::UnknownWindow);
         }
+        self.preview = None;
         self.focused = Some(id);
         if self.layout_mode == LayoutMode::Floating {
             self.raise(id);
@@ -471,7 +550,7 @@ impl Workspace {
 
     pub fn window_geometry(&self, id: WindowId) -> Option<Rect> {
         if self.windows.get(&id)?.minimized {
-            return None;
+            return (self.preview == Some(id)).then(|| self.windows[&id].floating);
         }
         match self.layout_mode {
             LayoutMode::Tiled => self

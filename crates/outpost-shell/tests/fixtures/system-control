@@ -1,0 +1,16 @@
+#!/bin/sh
+# Private Settings UI test services. Never contacts PipeWire/NetworkManager.
+set -eu
+: "${OUTPOST_SYSTEM_TEST_DIR:?only run in the isolated UI test}"
+printf '%s %s\n' "${0##*/}" "$*" >> "$OUTPOST_SYSTEM_TEST_DIR/commands"
+case "${0##*/}:$1" in
+ wpctl:get-volume) printf 'Volume: %s %s\n' "$(cat "$OUTPOST_SYSTEM_TEST_DIR/volume")" "$(cat "$OUTPOST_SYSTEM_TEST_DIR/muted")" ;;
+ wpctl:set-volume)
+   if [ -f "$OUTPOST_SYSTEM_TEST_DIR/reject" ]; then echo 'Test denial' >&2; exit 1; fi
+   awk -v p="$3" 'BEGIN {sub(/%/,"",p); print p/100}' > "$OUTPOST_SYSTEM_TEST_DIR/volume" ;;
+ wpctl:set-mute)
+   if [ -s "$OUTPOST_SYSTEM_TEST_DIR/muted" ]; then : > "$OUTPOST_SYSTEM_TEST_DIR/muted"; else echo '[MUTED]' > "$OUTPOST_SYSTEM_TEST_DIR/muted"; fi ;;
+ nmcli:radio) if [ "$3" = on ]; then echo enabled; else echo disabled; fi > "$OUTPOST_SYSTEM_TEST_DIR/wifi" ;;
+ nmcli:-t) if [ "$3" = WIFI ]; then cat "$OUTPOST_SYSTEM_TEST_DIR/wifi"; else echo 'wifi:disconnected:--'; fi ;;
+ *) echo 'Unexpected test command' >&2; exit 1 ;;
+esac

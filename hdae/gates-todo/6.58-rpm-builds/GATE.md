@@ -19,9 +19,12 @@ release publishing, push or PR submission is authorized by this task.
 - Return to owner with artifacts for review; no automatic closure.
 
 ## Checkpoint
-Implementation and build verification passed; awaiting owner review. No project-wide license grant exists; spec records
-LicenseRef-Unspecified. Current /usr/local runtime paths are preserved rather
-than broadening this task to executable relocation. Active skill:
+Implementation and build verification passed; awaiting owner review. A later
+project-wide licensing update applies Apache-2.0 to Outpost's original work,
+preserves third-party terms, and records the complete binary license expression
+in the spec.
+Current /usr/local runtime paths are preserved rather than broadening this task
+to executable relocation. Active skill:
 .agents/skills/hdae-development/SKILL.md; reload after context shifts.
 
 ## Implementation and verification evidence

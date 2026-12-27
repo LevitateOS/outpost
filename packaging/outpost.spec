@@ -3,21 +3,25 @@ Name:           outpost
 Version:        0.1.0
 Release:        %{?outpost_release}%{!?outpost_release:0.1}%{?dist}
 Summary:        Outpost native Wayland desktop and bundled applications
-# No project-wide license grant exists in this checkout. This field does not
-# grant redistribution rights; individual asset/vendor licenses remain intact.
-License:        LicenseRef-Unspecified
+# Outpost's original work is Apache-2.0. The remaining terms cover bundled
+# imagery and statically linked Rust dependencies.
+License:        Apache-2.0 AND MIT AND ISC AND Zlib AND Unicode-3.0 AND (Apache-2.0 WITH LLVM-exception) AND CC-BY-4.0
 URL:            https://github.com/gmkurtzer/outpost
 Source0:        outpost-%{version}.tar.gz
 BuildRequires:  gcc make cargo >= 1.92 rust >= 1.92
 BuildRequires:  pkgconf-pkg-config gtk4-devel libdrm-devel pam-devel
 BuildRequires:  libinput-devel libseat-devel libxkbcommon-devel pixman-devel
-BuildRequires:  systemd-devel wayland-devel
+BuildRequires:  systemd-devel wayland-devel mesa-libgbm-devel
+# Direct resource compiler and linker inputs; do not rely on transitive devel RPMs.
+BuildRequires:  glib2-devel cairo-devel libselinux-devel
+BuildRequires:  coreutils findutils gawk grep tar gzip
 Requires:       systemd shadow-utils pam selinux-policy-devel policycoreutils-python-utils
 Requires:       NetworkManager nftables wireplumber xdg-desktop-portal xdg-desktop-portal-gtk
 Requires:       ptyxis firefox nautilus gnome-software hicolor-icon-theme
 # Commands and dynamically loaded services are not inferred from ELF linkage.
 Requires:       /usr/bin/gtk-launch /usr/bin/gio /usr/bin/gsettings
-Requires:       /usr/bin/xdg-dbus-proxy /usr/sbin/ip /usr/bin/nmcli /usr/bin/wpctl
+Requires:       /usr/bin/xdg-dbus-proxy /usr/sbin/ip /usr/bin/nmcli /usr/bin/wpctl /usr/bin/busctl
+Requires:       /usr/bin/pw-play sound-theme-freedesktop /usr/bin/bluetoothctl
 Requires:       gsettings-desktop-schemas systemd-pam systemd-udev sssd-client
 Requires:       dbus-broker pipewire pipewire-alsa pipewire-pulseaudio NetworkManager-wifi
 Requires:       mesa-libEGL mesa-libGLES mesa-dri-drivers dejavu-sans-fonts
@@ -37,6 +41,8 @@ sessions are not interrupted; the selection takes effect on the next boot.
 %setup -q
 
 %build
+export CARGO_HOME="$PWD/.cargo-home"
+export CARGO_NET_OFFLINE=true
 export CARGO_TARGET_DIR="$PWD/target"
 export CARGO_BUILD_JOBS="%{_smp_build_ncpus}"
 while IFS= read -r manifest; do
@@ -46,6 +52,13 @@ done < tools/rpm/manifests
 %install
 export CARGO_TARGET_DIR="$PWD/target"
 DESTDIR="%{buildroot}" sh tools/rpm/install.sh
+find vendor -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) |
+while IFS= read -r file; do
+    relative=${file#vendor/}
+    destination="%{buildroot}%{_licensedir}/%{name}/vendor/${relative%/*}"
+    install -d "$destination"
+    install -m 0644 "$file" "$destination/${relative##*/}"
+done
 
 %check
 # Verify packaging inputs, not hardware-dependent desktop sessions.
@@ -80,7 +93,9 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 # removing a policy while a session still owns labeled resources is unsafe.
 
 %files
-%doc packaging/README.md design/solar/CREDITS.md
+%license LICENSE NOTICE THIRD-PARTY-NOTICES.md design/solar/CREDITS.md
+%license %{_licensedir}/%{name}/vendor/
+%doc packaging/README.md
 /usr/local/bin/outpost-*
 /usr/local/sbin/outpost-*
 /usr/libexec/outpost-example-extension

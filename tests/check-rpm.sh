@@ -6,7 +6,16 @@ for script in tools/rpm/build.sh tools/rpm/install.sh tools/rpm/verify.sh tools/
 while IFS= read -r manifest; do
     test -f "$manifest"
     test -f "${manifest%Cargo.toml}Cargo.lock"
+    grep -Fxq 'license = "Apache-2.0"' "$manifest"
 done < tools/rpm/manifests
+find applications crates prototypes -type f -name Cargo.toml -print |
+while IFS= read -r manifest; do
+    grep -Fxq 'license = "Apache-2.0"' "$manifest"
+done
+test -f LICENSE
+test -f NOTICE
+test -f THIRD-PARTY-NOTICES.md
+grep -Fxq 'License:        Apache-2.0 AND MIT AND ISC AND Zlib AND Unicode-3.0 AND (Apache-2.0 WITH LLVM-exception) AND CC-BY-4.0' packaging/outpost.spec
 # Exercise real staging with stand-in executables: inventory, modes and config
 # must not depend on installing into the machine's live filesystem.
 work=$(mktemp -d)

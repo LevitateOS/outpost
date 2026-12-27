@@ -13,9 +13,9 @@ fn main() {
 mod linux {
     use std::{
         fs::{self, File, OpenOptions},
-        io::{self, Write},
+        io::{self, Read, Write},
         os::{
-            fd::{FromRawFd, OwnedFd},
+            fd::{AsRawFd, FromRawFd, OwnedFd},
             unix::{
                 fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
                 net::{UnixListener, UnixStream},
@@ -27,6 +27,7 @@ mod linux {
         time::Duration,
     };
 
+    use outpost_login_manager::handoff;
     use outpost_login_manager::{
         AuthenticationBackend, AuthenticationError, AuthenticationResponse, LoginClockFormat,
         LoginManagerRequest, LoginPresentation, ManagedLogin, SecretBytes, Session, SystemAction,
@@ -53,8 +54,10 @@ mod linux {
     const SMART_CARD_PAM_SERVICE: &str = "outpost-smartcard";
     const GREETER_PAM_SERVICE: &str = "outpost-greeter";
     const GREETER_USER: &str = "outpost-greeter";
-    const GREETER_ACCEPTED_TRANSITION_DELAY: Duration = Duration::from_millis(680);
-    const DEFAULT_LOGIN_BACKGROUND_PATH: &str = "/usr/share/outpost/backgrounds/ember-reach.png";
+    const GREETER_ACCEPTED_TRANSITION_DELAY: Duration = Duration::from_millis(
+        outpost_tokens::LOGIN_HANDOFF_ANIMATION_MS + outpost_tokens::LOGIN_HANDOFF_GRACE_MS,
+    );
+    const DEFAULT_LOGIN_BACKGROUND_PATH: &str = "/usr/share/outpost/backgrounds/aurora-fold.png";
     const USER_LOGIN_BACKGROUND_DIRECTORY: &str = "/var/lib/outpost";
     const USER_LOGIN_BACKGROUND_PATH: &str = "/var/lib/outpost/login-background.user.png";
     const USER_LOGIN_PRESENTATION_PATH: &str = "/var/lib/outpost/login-presentation.user.conf";
@@ -77,6 +80,7 @@ mod linux {
             ),
         }
         let configuration = load_trusted_configuration(Path::new(CONFIG_PATH))?;
+        initialize_login_background(&configuration)?;
         if let Some(maximum) = configuration.authentication.maximum_failed_attempts {
             validate_faillock_policy(Path::new(FAILLOCK_CONFIG_PATH), maximum)?;
         }
@@ -113,12 +117,40 @@ mod linux {
         default_session: &str,
         configuration: &LoginManagerConfiguration,
     ) -> io::Result<()> {
+        let reserved_console = reserve_user_console()
+            .map_err(|error| {
+                log_event(
+                    "branding-handoff",
+                    &format!("console=fallback error={error}"),
+                );
+                error
+            })
+            .ok();
+        let user_tty = reserved_console
+            .as_ref()
+            .map(|(_, name)| name.as_str())
+            .unwrap_or("tty1");
+        let handoff_token = format!(
+            "{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        );
+        let _ = fs::remove_file(handoff::IMAGE);
         let empty = SecretBytes::new(Vec::new()).map_err(io::Error::other)?;
         let mut greeter_backend = PamBackend::new(GREETER_PAM_SERVICE, "tty1", "outpost-greeter")
             .map_err(io::Error::other)?;
         let greeter_login = greeter_backend
             .authenticate(GREETER_USER, &empty)
             .map_err(io::Error::other)?;
+        let branding_source = PathBuf::from(format!(
+            "/run/user/{}/{}",
+            greeter_login.identity().uid,
+            handoff::SOURCE_NAME
+        ));
+        let _ = fs::remove_file(&branding_source);
         let socket = bind_socket(greeter_login.identity().uid, greeter_login.identity().gid)?;
         socket.set_nonblocking(true)?;
         let saved_presentation = load_user_login_presentation();
@@ -186,9 +218,20 @@ mod linux {
                 AuthenticationMode::Password => PAM_SERVICE,
                 AuthenticationMode::SmartCardOnly => SMART_CARD_PAM_SERVICE,
             };
-            let mut backend = PamBackend::new(pam_service, "tty1", &session.id)
-                .map_err(io::Error::other)?
-                .with_selinux_transition(configuration.selinux.clone());
+            let mut backend = PamBackend::new(
+                pam_service,
+                if session.id == "outpost" {
+                    user_tty
+                } else {
+                    "tty1"
+                },
+                &session.id,
+            )
+            .map_err(io::Error::other)?
+            .with_selinux_transition(configuration.selinux.clone());
+            if session.id == "outpost" && reserved_console.is_some() {
+                backend = backend.with_session_environment(handoff::TOKEN_ENV, &handoff_token);
+            }
             if let Some(banner) = &configuration.authentication.banner {
                 backend = backend.with_session_environment("OUTPOST_LOGIN_BANNER", banner);
             }
@@ -213,6 +256,12 @@ mod linux {
             }
             if configuration.background_locked {
                 backend = backend.with_session_environment("OUTPOST_LOGIN_BACKGROUND_LOCKED", "1");
+            }
+            if let Some(background) =
+                requested_overview_background(configuration, request.presentation.as_ref())
+            {
+                backend = backend
+                    .with_session_environment("OUTPOST_INITIAL_OVERVIEW_BACKGROUND", background);
             }
             let requested_presentation = request.presentation.clone();
             let login = backend.authenticate(&request.username, &request.password);
@@ -251,13 +300,47 @@ mod linux {
             &format!("uid={} session={}", login.identity().uid, session.id),
         );
         thread::sleep(GREETER_ACCEPTED_TRANSITION_DELAY);
+        // The GTK branding widget publishes its final, opaque frame atomically.
+        // Never capture the login form or a desktop framebuffer across identities.
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let branding = loop {
+            if let Ok(bytes) = handoff::read_image(&branding_source, greeter.uid) {
+                break handoff::publish(&bytes).is_ok();
+            }
+            if std::time::Instant::now() >= deadline {
+                break false;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        log_event(
+            "branding-handoff",
+            if branding {
+                "frame=ready"
+            } else {
+                "frame=unavailable"
+            },
+        );
         drop(stream);
         drop(socket);
         let _ = fs::remove_file(SOCKET_PATH);
-        stop_greeter_worker(greeter)?;
+        // Outpost can acknowledge its first presented desktop frame. Keep the old
+        // compositor alive (but seat-paused) until then, retaining its scanout.
+        let retained_greeter = if session.id == "outpost" && reserved_console.is_some() {
+            Some(greeter)
+        } else {
+            stop_greeter_worker(greeter)?;
+            None
+        };
         let unlock_socket = bind_socket(login.identity().uid, login.identity().gid)?;
         unlock_socket.set_nonblocking(true)?;
-        run_authenticated_session(session, login, unlock_socket, configuration)
+        run_authenticated_session(
+            session,
+            login,
+            unlock_socket,
+            configuration,
+            retained_greeter,
+            &handoff_token,
+        )
     }
 
     struct GreeterWorker {
@@ -319,6 +402,7 @@ mod linux {
     ) -> io::Result<()> {
         use std::io::Read;
         login.open().map_err(io::Error::other)?;
+        let _graphical_console = activate_graphical_session(login)?;
         let mut child = spawn_session(session, login.identity())?;
         let mut byte = [0_u8; 1];
         // The manager closes or writes this pipe only after accepted auth.
@@ -361,6 +445,8 @@ mod linux {
         login: impl ManagedLogin,
         unlock_socket: UnixListener,
         configuration: &LoginManagerConfiguration,
+        mut retained_greeter: Option<GreeterWorker>,
+        handoff_token: &str,
     ) -> io::Result<()> {
         let username = login.identity().username.clone();
         let login_uid = login.identity().uid;
@@ -398,8 +484,26 @@ mod linux {
         // affecting the child session lifecycle.
         drop(login);
 
+        let handoff_deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let ready_path = PathBuf::from(format!("/run/user/{login_uid}/{}", handoff::READY_NAME));
         let mut status = 0;
         loop {
+            if retained_greeter.is_some()
+                && (handoff::is_ready(&ready_path, handoff_token)
+                    || std::time::Instant::now() >= handoff_deadline)
+            {
+                log_event(
+                    "branding-handoff",
+                    if handoff::is_ready(&ready_path, handoff_token) {
+                        "desktop=presented"
+                    } else {
+                        "desktop=timeout"
+                    },
+                );
+                if let Some(greeter) = retained_greeter.take() {
+                    stop_greeter_worker(greeter)?;
+                }
+            }
             // SAFETY: worker_pid is the direct child created above.
             let waited = unsafe { libc::waitpid(worker_pid, &mut status, libc::WNOHANG) };
             if waited == worker_pid {
@@ -421,6 +525,10 @@ mod linux {
                 return Err(error);
             }
         }
+        if let Some(greeter) = retained_greeter.take() {
+            stop_greeter_worker(greeter)?;
+        }
+        let _ = fs::remove_file(handoff::IMAGE);
         drop(unlock_socket);
         remove_socket()?;
         if libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0 {
@@ -520,8 +628,85 @@ mod linux {
         }
     }
 
+    fn reserve_user_console() -> io::Result<(GraphicalConsole, String)> {
+        let console = File::open("/dev/tty0")?;
+        let mut number: libc::c_int = 0;
+        // VT_OPENQRY selects an unused VT; opening it reserves it while both
+        // greeter and authenticated logind sessions coexist.
+        if unsafe { libc::ioctl(console.as_raw_fd(), 0x5600, &mut number) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if !(2..=63).contains(&number) {
+            return Err(io::Error::other("no free login VT"));
+        }
+        let name = format!("tty{number}");
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(format!("/dev/{name}"))?;
+        Ok((GraphicalConsole(file), name))
+    }
+
+    struct GraphicalConsole(File);
+    impl Drop for GraphicalConsole {
+        fn drop(&mut self) {
+            // Restore the reserved terminal on errors and normal session exit.
+            unsafe {
+                libc::ioctl(self.0.as_raw_fd(), 0x4b3a, 0);
+            }
+        }
+    }
+
+    fn activate_graphical_session(
+        login: &impl ManagedLogin,
+    ) -> io::Result<Option<GraphicalConsole>> {
+        let environment = &login.identity().environment;
+        let id = environment
+            .get("XDG_SESSION_ID")
+            .ok_or_else(|| io::Error::other("missing login session ID"))?;
+        let number = environment
+            .get("XDG_VTNR")
+            .and_then(|s| s.parse::<u32>().ok())
+            .filter(|n| (1..=63).contains(n))
+            .ok_or_else(|| io::Error::other("invalid login VT"))?;
+        let console = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(format!("/dev/tty{number}"))?;
+        // Prevent fbcon painting a text console between the two branded scanouts.
+        // The new compositor takes normal logind/libseat ownership immediately.
+        if unsafe { libc::ioctl(console.as_raw_fd(), 0x4b3a, 1) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let console = GraphicalConsole(console);
+        let status = Command::new("loginctl").args(["activate", id]).status()?;
+        if !status.success() {
+            return Err(io::Error::other("could not activate login session"));
+        }
+        Ok(Some(console))
+    }
+
     fn session_worker(session: &Session, login: &mut impl ManagedLogin) -> io::Result<()> {
         login.open().map_err(io::Error::other)?;
+        log_event(
+            "session-seat",
+            &format!(
+                "id={:?} runtime={:?} seat={:?} vt={:?}",
+                login.identity().environment.get("XDG_SESSION_ID"),
+                login.identity().environment.get("XDG_RUNTIME_DIR"),
+                login.identity().environment.get("XDG_SEAT"),
+                login.identity().environment.get("XDG_VTNR")
+            ),
+        );
+        let _graphical_console = if login
+            .identity()
+            .environment
+            .contains_key(handoff::TOKEN_ENV)
+        {
+            activate_graphical_session(login)?
+        } else {
+            None
+        };
         let exec_context = capture_exec_context()?;
         clear_exec_context()?;
         let mut broker = spawn_network_broker(login.identity().uid)?;
@@ -654,6 +839,62 @@ mod linux {
             name: "Outpost Greeter".to_owned(),
             command,
         }
+    }
+
+    fn needs_initial_login_background(
+        configuration: &LoginManagerConfiguration,
+        saved_available: bool,
+    ) -> bool {
+        !saved_available && configuration.background.is_none() && !configuration.background_locked
+    }
+
+    fn initialize_login_background(configuration: &LoginManagerConfiguration) -> io::Result<()> {
+        if !needs_initial_login_background(configuration, trusted_user_background_available()) {
+            return Ok(());
+        }
+        let id = match outpost_tokens::initial_background() {
+            Some(id) => id,
+            None => {
+                let mut random = [0_u8; 1];
+                File::open("/dev/urandom")?.read_exact(&mut random)?;
+                let id = outpost_tokens::INITIAL_BACKGROUNDS[usize::from(random[0]) % 8];
+                fs::create_dir_all(USER_LOGIN_BACKGROUND_DIRECTORY)?;
+                let metadata = fs::symlink_metadata(USER_LOGIN_BACKGROUND_DIRECTORY)?;
+                if !metadata.is_dir() || metadata.uid() != 0 || metadata.mode() & 0o022 != 0 {
+                    return Err(io::Error::other(
+                        "login background directory is not trusted",
+                    ));
+                }
+                let pending = format!("{}.pending", outpost_tokens::INITIAL_BACKGROUND_PATH);
+                let mut file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o644)
+                    .open(&pending)?;
+                file.write_all(id.as_bytes())?;
+                file.set_permissions(fs::Permissions::from_mode(0o644))?;
+                file.sync_all()?;
+                fs::rename(&pending, outpost_tokens::INITIAL_BACKGROUND_PATH)?;
+                File::open(USER_LOGIN_BACKGROUND_DIRECTORY)?.sync_all()?;
+                id.to_owned()
+            }
+        };
+        let png = fs::read(format!("/usr/share/outpost/backgrounds/{id}.png"))?;
+        install_user_login_background(&png)?;
+        log_event("login-background-initialized", &format!("background={id}"));
+        Ok(())
+    }
+
+    fn requested_overview_background(
+        configuration: &LoginManagerConfiguration,
+        presentation: Option<&LoginPresentation>,
+    ) -> Option<&'static str> {
+        if configuration.background_locked {
+            return None;
+        }
+        let id = presentation?.background.as_deref()?;
+        let id = if id == "default" { "aurora-fold" } else { id };
+        outpost_tokens::background(id).map(|background| background.id)
     }
 
     fn effective_login_background(configuration: &LoginManagerConfiguration) -> Option<PathBuf> {
@@ -955,6 +1196,49 @@ mod linux {
         use super::*;
 
         #[test]
+        fn selected_login_artwork_seeds_new_overview_unless_locked() {
+            let mut configuration = LoginManagerConfiguration::default();
+            let mut presentation = LoginPresentation {
+                background: Some("moss-circuit".into()),
+                ..LoginPresentation::default()
+            };
+            assert_eq!(
+                requested_overview_background(&configuration, Some(&presentation)),
+                Some("moss-circuit")
+            );
+            configuration.background_locked = true;
+            assert_eq!(
+                requested_overview_background(&configuration, Some(&presentation)),
+                None
+            );
+            configuration.background_locked = false;
+            presentation.background = Some("unknown".into());
+            assert_eq!(
+                requested_overview_background(&configuration, Some(&presentation)),
+                None
+            );
+            assert_eq!(requested_overview_background(&configuration, None), None);
+        }
+
+        #[test]
+        fn first_run_background_is_abstract_and_preserves_configuration() {
+            let mut configuration = LoginManagerConfiguration::default();
+            assert!(needs_initial_login_background(&configuration, false));
+            assert!(!needs_initial_login_background(&configuration, true));
+            configuration.background = Some(PathBuf::from("/custom.png"));
+            assert!(!needs_initial_login_background(&configuration, false));
+            configuration.background = None;
+            configuration.background_locked = true;
+            assert!(!needs_initial_login_background(&configuration, false));
+            assert_eq!(outpost_tokens::INITIAL_BACKGROUNDS.len(), 8);
+            for id in outpost_tokens::INITIAL_BACKGROUNDS {
+                let background = outpost_tokens::background(id).unwrap();
+                assert!(!background.default_eligible);
+                assert_ne!(id, "summary-wallpaper");
+            }
+        }
+
+        #[test]
         fn saved_login_presentation_is_exact_and_bounded() {
             let parsed = parse_user_login_presentation(
                 "ClockFormat=12-hour\nReducedMotion=true\nHighContrast=false\n",
@@ -973,10 +1257,10 @@ mod linux {
         }
 
         #[test]
-        fn ember_reach_is_the_factory_login_background() {
+        fn aurora_fold_is_the_factory_login_background() {
             assert_eq!(
                 DEFAULT_LOGIN_BACKGROUND_PATH,
-                "/usr/share/outpost/backgrounds/ember-reach.png"
+                "/usr/share/outpost/backgrounds/aurora-fold.png"
             );
         }
 

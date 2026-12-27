@@ -13,6 +13,7 @@ use std::{
 
 mod authentication;
 pub mod configuration;
+pub mod handoff;
 #[cfg(target_os = "linux")]
 pub mod pam;
 #[cfg(target_os = "linux")]

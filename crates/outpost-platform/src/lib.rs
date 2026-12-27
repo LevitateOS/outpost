@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
 
+pub mod idle;
+pub mod shortcuts;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
@@ -812,6 +815,40 @@ impl WorkspaceCapability {
             Self::Theming => "theming",
             Self::Usb => "usb",
         }
+    }
+}
+
+/// Creation controls backed by filesystem/device isolation, not desktop-only flags.
+/// SoftwareInstall and SoftwareUpdate share one package-management boundary.
+pub const fn workspace_os_capability_control(
+    capability: WorkspaceCapability,
+) -> Option<(&'static str, &'static str)> {
+    match capability {
+        WorkspaceCapability::AccountManagement => Some((
+            "Account database writes",
+            "Access to account database files and AccountsService. Still requires OS authorization.",
+        )),
+        WorkspaceCapability::Camera => Some((
+            "Camera devices",
+            "Expose video device nodes to this Workspace.",
+        )),
+        WorkspaceCapability::Microphone => Some((
+            "Audio devices and services",
+            "Expose sound devices and PipeWire/PulseAudio. Disabling also removes audio playback.",
+        )),
+        WorkspaceCapability::Usb => Some((
+            "USB device access",
+            "Expose USB device nodes. Normal device permissions still apply.",
+        )),
+        WorkspaceCapability::SoftwareInstall => Some((
+            "System package changes",
+            "Installation and updates share one boundary for system software paths and PackageKit. Does not block software in writable user folders.",
+        )),
+        WorkspaceCapability::SystemConfiguration => Some((
+            "System configuration writes",
+            "Write access to /etc and the hostname, locale and time services. Still requires OS authorization.",
+        )),
+        _ => None,
     }
 }
 

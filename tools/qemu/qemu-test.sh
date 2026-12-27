@@ -617,9 +617,13 @@ verify_shell_controls() {
 }
 
 prepare_verification_workspaces() {
+    # Cocoa forwards scrolling already interpreted by macOS. Do not invert it
+    # again in the guest; direct Linux input retains the normal product default.
+    qemu_natural_scroll=enabled
+    case "$(uname -s)" in Darwin) qemu_natural_scroll=disabled ;; esac
     ssh_desktop_guest '
         install -d -m 0700 /home/outpost/.config/outpost
-        printf "%s\n" "version=1" "workspace-count=2" \
+        printf "%s\n" "version=1" "workspace-count=2" "natural-scroll='"$qemu_natural_scroll"'" \
             > /home/outpost/.config/outpost/preferences.conf
         chmod 0600 /home/outpost/.config/outpost/preferences.conf
     '

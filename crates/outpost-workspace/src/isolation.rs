@@ -1416,6 +1416,114 @@ mod linux {
         use outpost_platform::{WorkspaceId, WorkspacePolicy};
 
         #[test]
+        #[ignore = "requires root in a disposable Linux VM; child namespaces only"]
+        fn native_creation_os_controls() {
+            assert_eq!(unsafe { libc::geteuid() }, 0);
+            for case in [
+                "allowed",
+                "accounts",
+                "packages",
+                "configuration",
+                "devices",
+                "root-blocked",
+            ] {
+                let status = Command::new(env::current_exe().unwrap())
+                    .args([
+                        "isolation::linux::tests::native_creation_os_control_child",
+                        "--exact",
+                        "--ignored",
+                        "--test-threads=1",
+                        "--nocapture",
+                    ])
+                    .env("OUTPOST_OS_CONTROL_CASE", case)
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "OS control probe failed: {case}");
+            }
+        }
+
+        #[test]
+        #[ignore = "child of native_creation_os_controls"]
+        fn native_creation_os_control_child() {
+            let case = env::var("OUTPOST_OS_CONTROL_CASE")
+                .expect("run through native_creation_os_controls");
+            assert_eq!(unsafe { libc::geteuid() }, 0);
+            // Each probe runs in its own subprocess. apply() creates a private
+            // mount namespace before changing mounts; no host files are written.
+            let mut policy = WorkspacePolicy::new(WorkspaceId::new(7).unwrap());
+            let denied = match case.as_str() {
+                "accounts" => vec![WorkspaceCapability::AccountManagement],
+                "packages" => vec![WorkspaceCapability::SoftwareInstall],
+                "configuration" => vec![WorkspaceCapability::SystemConfiguration],
+                "persistence" => vec![WorkspaceCapability::PersistentStorage],
+                "devices" => vec![
+                    WorkspaceCapability::Camera,
+                    WorkspaceCapability::Microphone,
+                    WorkspaceCapability::Usb,
+                ],
+                _ => vec![],
+            };
+            for capability in denied {
+                policy = policy.with_capability_disabled(capability);
+            }
+            policy = policy.with_root_access(if case == "root-blocked" {
+                super::super::RootAccess::Blocked
+            } else {
+                super::super::RootAccess::Allowed
+            });
+            let policy = policy.seal().unwrap();
+            let plan = IsolationPlan::from_policy(&policy).unwrap();
+            apply(plan, 7, &[]).unwrap();
+            let paths: &[&str] = match case.as_str() {
+                "accounts" => &["/etc/passwd", "/etc/group"],
+                "packages" => &["/usr/bin/true"],
+                "configuration" => &["/etc/hostname"],
+                "allowed" => &["/etc/passwd", "/usr/bin/true"],
+                _ => &[],
+            };
+            for path in paths {
+                // O_WRONLY without truncate/create or write: tests the boundary
+                // without changing account databases, packages or configuration.
+                let result = fs::OpenOptions::new().write(true).open(path);
+                if case == "allowed" {
+                    assert!(result.is_ok(), "allowed open: {path}");
+                } else {
+                    assert_eq!(
+                        result.err().unwrap().raw_os_error(),
+                        Some(libc::EROFS),
+                        "read-only boundary: {path}"
+                    );
+                }
+            }
+            if case == "devices" {
+                assert!(!Path::new("/dev/snd").exists());
+                assert!(!Path::new("/dev/bus/usb").exists());
+                assert!(!fs::read_dir("/dev").unwrap().any(|entry| {
+                    entry
+                        .unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with("video")
+                }));
+            }
+            if case == "persistence" {
+                let mounts = fs::read_to_string("/proc/self/mountinfo").unwrap();
+                assert!(
+                    mounts
+                        .lines()
+                        .any(|line| line.contains(" / / ") && line.contains(" - overlay "))
+                );
+            }
+            finalize_privileges(plan).unwrap();
+            if case == "root-blocked" {
+                assert_eq!(
+                    unsafe { libc::prctl(libc::PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) },
+                    1
+                );
+            }
+        }
+
+        #[test]
         fn read_only_and_read_write_share_attributes_are_closed() {
             assert_eq!(
                 share_mount_attributes(ShareAccess::ReadOnly),

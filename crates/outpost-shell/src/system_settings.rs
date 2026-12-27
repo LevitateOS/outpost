@@ -24,7 +24,7 @@ pub const NAVIGATION: &[(&str, &str, &str)] = &[
         "Accessibility",
         "accessibility",
     ),
-    ("outpost-privacy-symbolic", "Screen Lock", "screen-lock"),
+    ("outpost-privacy-symbolic", "Screen Saver", "screen-lock"),
     (
         "outpost-applications-symbolic",
         "Applications",
@@ -35,12 +35,12 @@ pub const NAVIGATION: &[(&str, &str, &str)] = &[
 pub fn present(app: &Application) {
     let window = ApplicationWindow::builder()
         .application(app)
-        .title("Outpost System Settings")
+        .title("Outpost Global Settings")
         .decorated(false)
         .build();
     window.add_css_class("outpost-system-settings-window");
     let css = gtk::CssProvider::new();
-    css.load_from_data(".outpost-system-settings-window { background: transparent; }\n.outpost-system-settings-backdrop { background: rgba(0,0,0,0.58); }\n.outpost-system-settings-surface { border-radius: 12px; }");
+    css.load_from_data(".outpost-system-settings-window { background: transparent; }\n.outpost-system-settings-backdrop { background: transparent; }\n.outpost-system-settings-surface { border-radius: 12px; }");
     gtk::style_context_add_provider_for_display(
         &gdk::Display::default().unwrap(),
         &css,
@@ -63,7 +63,7 @@ pub fn present(app: &Application) {
         .ok()
         .and_then(|v| v.parse::<i32>().ok())
         .unwrap_or(700);
-    surface.set_size_request(width, height);
+
     let (panel, select_page) = settings_panel_for(1, true);
     let request =
         gtk::gio::File::for_path(outpost_tokens::runtime_path("outpost-system-settings-page"));
@@ -78,10 +78,10 @@ pub fn present(app: &Application) {
     if let Ok(monitor) =
         request.monitor_file(gio::FileMonitorFlags::NONE, None::<&gio::Cancellable>)
     {
-        let keep = monitor.clone();
-        monitor.connect_changed(move |_, _, _, _| {
-            let _ = &keep;
-            select_requested();
+        monitor.connect_changed(move |_, _, _, _| select_requested());
+        window.connect_close_request(move |_| {
+            monitor.cancel();
+            glib::Propagation::Proceed
         });
     }
     panel.set_size_request(0, 0);
@@ -102,6 +102,14 @@ pub fn present(app: &Application) {
     });
     overlay.add_overlay(&close);
     surface.append(&overlay);
+    ui::resizable_surface(
+        &surface,
+        &overlay,
+        0,
+        "global-settings",
+        false,
+        (width, height),
+    );
     let center = GtkBox::new(Orientation::Horizontal, 0);
     center.set_hexpand(true);
     center.set_vexpand(true);
@@ -169,9 +177,17 @@ pub fn ensure_page(stack: &gtk::Stack, page: &str) {
     }
 }
 
+fn timing_value(saved: &str, key: &str, environment: &str, locked: &str) -> Option<String> {
+    if env::var(locked).as_deref() == Ok("yes") {
+        env::var(environment).ok()
+    } else {
+        scoped_preference(saved, 0, key).or_else(|| env::var(environment).ok())
+    }
+}
+
 pub fn screen_lock_page() -> GtkBox {
     let page = settings_page(
-        "Screen Lock",
+        "Screen Saver",
         "Choose an idle scene and when your session requires unlocking.",
     );
     let saved = fs::read_to_string(preferences_path()).unwrap_or_default();
@@ -201,23 +217,24 @@ pub fn screen_lock_page() -> GtkBox {
     let grid = gtk::FlowBox::new();
     grid.set_selection_mode(gtk::SelectionMode::None);
     grid.set_min_children_per_line(2);
-    grid.set_max_children_per_line(3);
+    grid.set_max_children_per_line(2);
     grid.set_homogeneous(true);
     grid.set_column_spacing(8);
     grid.set_row_spacing(8);
     let selected = Rc::new(std::cell::RefCell::new(Vec::<(String, ToggleButton)>::new()));
     let checks = Rc::new(std::cell::RefCell::new(Vec::<gtk::CheckButton>::new()));
-    let preview_dir = outpost_tokens::runtime_path("outpost-settings-thumbnails");
-    let mut pictures = Vec::new();
     for &(id, name) in SAVERS {
         let button = ToggleButton::new();
         button.add_css_class("outpost-background-tile");
         button.set_active(!random_enabled && current == id);
         button.set_sensitive(allowed.split(',').any(|v| v == id));
         let content = GtkBox::new(Orientation::Vertical, 6);
-        let picture = Picture::new();
-        picture.set_size_request(180, 104);
+        let picture = Picture::for_resource(&format!("/org/resf/outpost/screensavers/{id}.png"));
+        picture.set_hexpand(true);
+        picture.set_alternative_text(Some(&format!("{name} screensaver preview")));
+        picture.set_keep_aspect_ratio(true);
         picture.set_can_shrink(true);
+        picture.set_size_request(180, 180);
         content.append(&picture);
         content.append(&Label::new(Some(name)));
         button.set_child(Some(&content));
@@ -225,6 +242,7 @@ pub fn screen_lock_page() -> GtkBox {
         let random_button = random.clone();
         let checkboxes = checks.clone();
         let tile_index = selected.borrow().len();
+        let gallery = page.downgrade();
         button.connect_clicked(move |button| {
             if random_button.is_active() {
                 if let Some(check) = checkboxes.borrow().get(tile_index) {
@@ -233,17 +251,26 @@ pub fn screen_lock_page() -> GtkBox {
                 button.set_active(false);
                 return;
             }
-            if issue_command(&format!("v1 screensaver {id}\n")) {
-                random_button.set_active(false);
-                for check in checkboxes.borrow().iter() {
-                    check.set_visible(false);
+            let control = button.clone();
+            let random_button = random_button.clone();
+            let checkboxes = checkboxes.clone();
+            let all = all.clone();
+            let Some(gallery) = gallery.upgrade() else {
+                return;
+            };
+            settings_command(&gallery, format!("v1 screensaver {id}\n"), move |ok| {
+                if ok {
+                    random_button.set_active(false);
+                    for check in checkboxes.borrow().iter() {
+                        check.set_visible(false);
+                    }
+                    for (other, item) in all.borrow().iter() {
+                        item.set_active(other == id);
+                    }
+                } else {
+                    control.set_active(!control.is_active());
                 }
-                for (other, item) in all.borrow().iter() {
-                    item.set_active(other == id);
-                }
-            } else {
-                button.set_active(!button.is_active());
-            }
+            });
         });
         selected.borrow_mut().push((id.to_owned(), button.clone()));
         let tile = GtkBox::new(Orientation::Vertical, 4);
@@ -255,6 +282,7 @@ pub fn screen_lock_page() -> GtkBox {
         // Guard programmatic rollback so rejecting the final deselection does
         // not send another command through the toggled handler.
         let updating = Rc::new(std::cell::Cell::new(false));
+        let gallery = page.downgrade();
         check.connect_toggled(move |check| {
             if updating.get() {
                 return;
@@ -264,74 +292,75 @@ pub fn screen_lock_page() -> GtkBox {
             } else {
                 "disabled"
             };
-            if !issue_command(&format!("v1 screensaver-random-include {id} {mode}\n")) {
-                updating.set(true);
-                check.set_active(!check.is_active());
-                updating.set(false);
-            }
+            let updating = updating.clone();
+            let control = check.clone();
+            let Some(gallery) = gallery.upgrade() else {
+                return;
+            };
+            settings_command(
+                &gallery,
+                format!("v1 screensaver-random-include {id} {mode}\n"),
+                move |ok| {
+                    if !ok {
+                        updating.set(true);
+                        control.set_active(!control.is_active());
+                        updating.set(false);
+                    }
+                },
+            );
         });
         checks.borrow_mut().push(check.clone());
         tile.append(&check);
         grid.insert(&tile, -1);
-        pictures.push((picture, preview_dir.join(format!("{id}.png"))));
     }
+    let gallery = page.downgrade();
     random.connect_clicked(move |random| {
         let mode = if random.is_active() {
             "enabled"
         } else {
             "disabled"
         };
-        if issue_command(&format!("v1 screensaver-random {mode}\n")) {
-            let saved = fs::read_to_string(preferences_path()).unwrap_or_default();
-            let current = scoped_preference(&saved, 0, "screensaver")
-                .unwrap_or_else(|| "outpost-drift".into());
-            for (id, button) in selected.borrow().iter() {
-                button.set_active(!random.is_active() && *id == current);
-            }
-            for check in checks.borrow().iter() {
-                check.set_visible(random.is_active());
-            }
-        } else {
-            random.set_active(!random.is_active());
-        }
+        let control = random.clone();
+        let selected = selected.clone();
+        let checks = checks.clone();
+        let Some(gallery) = gallery.upgrade() else {
+            return;
+        };
+        settings_command(
+            &gallery,
+            format!("v1 screensaver-random {mode}\n"),
+            move |ok| {
+                if ok {
+                    let saved = fs::read_to_string(preferences_path()).unwrap_or_default();
+                    let current = scoped_preference(&saved, 0, "screensaver")
+                        .unwrap_or_else(|| "outpost-drift".into());
+                    for (id, button) in selected.borrow().iter() {
+                        button.set_active(!control.is_active() && *id == current);
+                    }
+                    for check in checks.borrow().iter() {
+                        check.set_visible(control.is_active());
+                    }
+                } else {
+                    control.set_active(!control.is_active());
+                }
+            },
+        );
     });
     page.append(&grid);
-    // One background job renders through the existing isolated scene renderer.
-    // GTK remains responsive and loads each thumbnail only once when ready.
-    let mut child = std::process::Command::new("outpost-compositor")
-        .arg("--settings-thumbnails")
-        .arg(&preview_dir)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .ok();
-    glib::timeout_add_local(Duration::from_millis(100), move || {
-        pictures.retain(|(picture, path)| {
-            if path.is_file() {
-                picture.set_filename(Some(path));
-                false
-            } else {
-                true
-            }
-        });
-        let finished = child
-            .as_mut()
-            .is_none_or(|child| child.try_wait().ok().flatten().is_some());
-        if finished {
-            glib::ControlFlow::Break
-        } else {
-            glib::ControlFlow::Continue
-        }
-    });
     let preview = Button::with_label("Preview screensaver");
     preview.add_css_class("outpost-setting-action");
     preview.set_halign(Align::Start);
-    preview.connect_clicked(|_| {
-        issue_command("v1 screensaver-preview\n");
+    preview.connect_clicked(|button| {
+        settings_command(button, "v1 screensaver-preview\n".into(), |_| {});
     });
     page.append(&preview);
-    let idle = env::var("OUTPOST_SCREENSAVER_IDLE_SECONDS").unwrap_or_else(|_| "300".into());
+    let idle = timing_value(
+        &saved,
+        "screensaver-idle-seconds",
+        "OUTPOST_SCREENSAVER_IDLE_SECONDS",
+        "OUTPOST_SCREENSAVER_IDLE_LOCKED",
+    )
+    .unwrap_or_else(|| "300".into());
     let idle_row = setting_dropdown_row(
         "Start after",
         "Idle time before the screensaver starts.",
@@ -351,10 +380,24 @@ pub fn screen_lock_page() -> GtkBox {
             )
         }),
     );
-    idle_row
-        .set_sensitive(env::var("OUTPOST_SCREENSAVER_IDLE_LOCKED").unwrap_or_default() != "yes");
+    let idle_row = if env::var("OUTPOST_SCREENSAVER_IDLE_LOCKED").as_deref() == Ok("yes") {
+        let row = information_row(
+            "Start after",
+            &format!("{idle} seconds · Managed by your administrator"),
+        );
+        row.set_sensitive(false);
+        row
+    } else {
+        idle_row
+    };
     page.append(&idle_row);
-    let delay = env::var("OUTPOST_SCREENSAVER_LOCK_DELAY_SECONDS").unwrap_or_else(|_| "30".into());
+    let delay = timing_value(
+        &saved,
+        "screensaver-lock-delay-seconds",
+        "OUTPOST_SCREENSAVER_LOCK_DELAY_SECONDS",
+        "OUTPOST_SCREENSAVER_LOCK_DELAY_LOCKED",
+    )
+    .unwrap_or_else(|| "30".into());
     let delay_row = setting_dropdown_row(
         "Require unlock",
         "Time after the screensaver starts before a password is required.",
@@ -373,10 +416,29 @@ pub fn screen_lock_page() -> GtkBox {
             )
         }),
     );
-    delay_row.set_sensitive(
-        env::var("OUTPOST_SCREENSAVER_LOCK_DELAY_LOCKED").unwrap_or_default() != "yes",
-    );
+    let delay_row = if env::var("OUTPOST_SCREENSAVER_LOCK_DELAY_LOCKED").as_deref() == Ok("yes") {
+        let duration = if delay == "never" {
+            "Never".to_owned()
+        } else {
+            format!("{delay} seconds")
+        };
+        let row = information_row(
+            "Require unlock",
+            &format!("{duration} · Managed by your administrator"),
+        );
+        row.set_sensitive(false);
+        row
+    } else {
+        delay_row
+    };
     page.append(&delay_row);
+    page.append(&idle_settings::display_sleep());
+    if !idle_row.is_sensitive() || !delay_row.is_sensitive() {
+        page.append(&information_row(
+            "Managed settings",
+            "Your administrator controls the disabled timing options.",
+        ));
+    }
     page
 }
 
@@ -385,9 +447,8 @@ pub fn background_page() -> GtkBox {
         "Overview background",
         "Choose the background behind your Workspaces.",
     );
-    let selected = Rc::new(std::cell::RefCell::new(
-        env::var("OUTPOST_OVERVIEW_BACKGROUND").unwrap_or_else(|_| "default".into()),
-    ));
+    let saved = fs::read_to_string(preferences_path()).unwrap_or_default();
+    let selected = Rc::new(std::cell::RefCell::new(current_background(&saved, 0, true)));
     let other = Rc::new(std::cell::RefCell::new(
         env::var("OUTPOST_WORKSPACE_BACKGROUND").unwrap_or_else(|_| "default".into()),
     ));
@@ -412,8 +473,8 @@ pub fn background_page() -> GtkBox {
     login.add_css_class("outpost-setting-action");
     login.set_halign(Align::Start);
     login.set_sensitive(env::var_os("OUTPOST_LOGIN_BACKGROUND_LOCKED").is_none());
-    login.connect_clicked(|_| {
-        issue_command("v1 overview-background-for-login\n");
+    login.connect_clicked(|button| {
+        settings_command(button, "v1 overview-background-for-login\n".into(), |_| {});
     });
     page.append(&login);
     page
@@ -441,6 +502,61 @@ mod tests {
         }
     }
     #[test]
+    #[ignore = "requires isolated native GTK display"]
+    fn background_page_restores_selection_and_decodes_previews_off_thread() {
+        gtk::init().unwrap();
+        let path = preferences_path();
+        let previous = fs::read(&path).ok();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "overview-background=graphite-current\n").unwrap();
+        let started = std::time::Instant::now();
+        let page = background_page();
+        eprintln!("background page construction: {:?}", started.elapsed());
+        let widgets = descendants(page.upcast_ref());
+        let grid = widgets
+            .iter()
+            .find_map(|w| w.clone().downcast::<gtk::FlowBox>().ok())
+            .unwrap();
+        assert_eq!(
+            grid.first_child()
+                .unwrap()
+                .first_child()
+                .unwrap()
+                .widget_name(),
+            "aurora-fold"
+        );
+        let selected: Vec<_> = widgets
+            .iter()
+            .filter(|w| w.has_css_class("selected"))
+            .collect();
+        assert_eq!(selected.len(), 1);
+        assert_eq!(
+            selected[0].parent().unwrap().widget_name(),
+            "graphite-current"
+        );
+        let preview = widgets
+            .iter()
+            .find_map(|w| w.clone().downcast::<Picture>().ok())
+            .unwrap();
+        assert!(
+            preview.paintable().is_none(),
+            "construction must not decode wallpaper on GTK thread"
+        );
+        let started = std::time::Instant::now();
+        while preview.paintable().is_none() && started.elapsed() < Duration::from_secs(10) {
+            while glib::MainContext::default().iteration(false) {}
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let paintable = preview.paintable().expect("worker supplies thumbnail");
+        assert!(paintable.intrinsic_width() <= 288 && paintable.intrinsic_height() <= 162);
+        if let Some(bytes) = previous {
+            fs::write(path, bytes).unwrap();
+        } else {
+            fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
     fn system_navigation_contains_only_session_settings() {
         assert_eq!(
             NAVIGATION
@@ -451,6 +567,203 @@ mod tests {
         );
         assert_eq!(SAVERS.len(), 6);
     }
+    #[test]
+    #[ignore = "requires isolated GTK display and OUTPOST_SETTINGS_TEST=1"]
+    fn saves_remain_responsive_and_restore_rejected_values() {
+        use std::os::unix::net::UnixListener;
+        assert_eq!(env::var("OUTPOST_SETTINGS_TEST").as_deref(), Ok("1"));
+        let socket = outpost_tokens::runtime_path(CONTROL_SOCKET_FILE);
+        assert!(!socket.exists(), "never replace a compositor socket");
+        let listener = UnixListener::bind(&socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let server = std::thread::spawn(move || {
+            let mut commands = Vec::new();
+            let until = std::time::Instant::now() + Duration::from_secs(10);
+            while commands.len() < 5 && std::time::Instant::now() < until {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(1)))
+                            .unwrap();
+                        let mut command = String::new();
+                        stream.read_to_string(&mut command).unwrap();
+                        commands.push(command);
+                        std::thread::sleep(Duration::from_millis(120));
+                        stream
+                            .write_all(if commands.len() == 2 {
+                                b"ok\n"
+                            } else {
+                                b"error Test rejection\n"
+                            })
+                            .unwrap();
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(2))
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            commands
+        });
+        gtk::init().unwrap();
+        let app = Application::builder()
+            .application_id("org.resf.outpost.SettingsTest")
+            .build();
+        app.register(None::<&gio::Cancellable>).unwrap();
+        build_ui(&app, 0);
+        let window = app.windows().into_iter().next().unwrap();
+        let row = setting_choice_row(
+            "Speed",
+            "",
+            [
+                ("Slow", "v1 scroll-speed slow\n".into(), true),
+                ("Fast", "v1 scroll-speed fast\n".into(), false),
+            ],
+        );
+        let choices = descendants(row.upcast_ref())
+            .into_iter()
+            .filter_map(|w| w.downcast::<ToggleButton>().ok())
+            .collect::<Vec<_>>();
+        let start = std::time::Instant::now();
+        choices[1].emit_clicked();
+        assert!(
+            start.elapsed() < Duration::from_millis(80),
+            "socket work blocked GTK"
+        );
+        assert!(!row.is_sensitive());
+        let heartbeat = Rc::new(Cell::new(false));
+        glib::timeout_add_local_once(Duration::from_millis(20), {
+            let beat = heartbeat.clone();
+            move || beat.set(true)
+        });
+        settle();
+        assert!(heartbeat.get());
+        assert!(row.is_sensitive());
+        assert!(choices[0].is_active());
+        SETTINGS_FEEDBACK.with(|slot| assert!(slot.borrow().upgrade().unwrap().is_visible()));
+        choices[1].emit_clicked();
+        settle();
+        assert!(choices[1].is_active());
+        SETTINGS_FEEDBACK.with(|slot| assert!(!slot.borrow().upgrade().unwrap().is_visible()));
+        let row = natural_scrolling_toggle_row(true);
+        let switch = descendants(row.upcast_ref())
+            .into_iter()
+            .find_map(|w| w.downcast::<Switch>().ok())
+            .unwrap();
+        switch.set_active(false);
+        settle();
+        assert!(switch.is_active());
+        let page = screen_lock_page();
+        let tiles = descendants(page.upcast_ref())
+            .into_iter()
+            .filter(|w| w.has_css_class("outpost-background-tile"))
+            .map(|w| w.downcast::<ToggleButton>().unwrap())
+            .collect::<Vec<_>>();
+        tiles[1].emit_clicked();
+        settle();
+        assert!(tiles[0].is_active());
+        assert!(!tiles[1].is_active());
+        let random = descendants(page.upcast_ref())
+            .into_iter()
+            .filter_map(|w| w.downcast::<ToggleButton>().ok())
+            .find(|b| b.label().as_deref() == Some("Random"))
+            .unwrap();
+        random.emit_clicked();
+        settle();
+        assert!(!random.is_active());
+        window.close();
+        assert_eq!(
+            server.join().unwrap(),
+            [
+                "v1 scroll-speed fast\n",
+                "v1 scroll-speed fast\n",
+                "v1 natural-scroll disabled\n",
+                "v1 screensaver outpost-tide\n",
+                "v1 screensaver-random enabled\n"
+            ]
+        );
+        fs::remove_file(socket).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires isolated GTK and private system-control fixtures"]
+    fn audio_and_wifi_refresh_without_reopening() {
+        let directory = PathBuf::from(env::var("OUTPOST_SYSTEM_TEST_DIR").unwrap());
+        assert!(
+            env::var("PATH")
+                .unwrap()
+                .starts_with(&format!("{}:", directory.display()))
+        );
+        assert_eq!(
+            fs::read_to_string(directory.join("wpctl")).unwrap(),
+            include_str!("../tests/fixtures/system-control")
+        );
+        assert_eq!(
+            fs::read_to_string(directory.join("nmcli")).unwrap(),
+            include_str!("../tests/fixtures/system-control")
+        );
+        fs::write(directory.join("volume"), "0.42").unwrap();
+        fs::write(directory.join("muted"), "").unwrap();
+        fs::write(directory.join("wifi"), "enabled").unwrap();
+        fs::write(directory.join("commands"), "").unwrap();
+        gtk::init().unwrap();
+        let (audio, _) = audio_panel();
+        settle();
+        let children = descendants(audio.upcast_ref());
+        let volume = children
+            .iter()
+            .find_map(|w| w.clone().downcast::<GtkScale>().ok())
+            .unwrap();
+        let mute = children
+            .iter()
+            .find_map(|w| {
+                w.clone()
+                    .downcast::<Button>()
+                    .ok()
+                    .filter(|b| b.label().as_deref() == Some("Mute"))
+            })
+            .unwrap();
+        assert_eq!(volume.value(), 42.0);
+        volume.set_value(20.0);
+        volume.set_value(30.0);
+        volume.set_value(65.0);
+        settle();
+        assert_eq!(volume.value(), 65.0);
+        assert_eq!(
+            fs::read_to_string(directory.join("commands"))
+                .unwrap()
+                .lines()
+                .filter(|line| line.contains("set-volume"))
+                .count(),
+            1
+        );
+        mute.emit_clicked();
+        settle();
+        assert_eq!(mute.label().as_deref(), Some("Unmute"));
+        fs::write(directory.join("reject"), "yes").unwrap();
+        volume.set_value(25.0);
+        settle();
+        assert_eq!(volume.value(), 65.0);
+        fs::remove_file(directory.join("reject")).unwrap();
+        let (wifi, _) = wifi_panel();
+        settle();
+        let toggle = descendants(wifi.upcast_ref())
+            .into_iter()
+            .find_map(|w| {
+                w.downcast::<Button>()
+                    .ok()
+                    .filter(|b| b.label().as_deref() == Some("Turn Wi-Fi off"))
+            })
+            .unwrap();
+        assert!(toggle.is_sensitive());
+        toggle.emit_clicked();
+        settle();
+        assert_eq!(toggle.label().as_deref(), Some("Turn Wi-Fi on"));
+        toggle.emit_clicked();
+        settle();
+        assert_eq!(toggle.label().as_deref(), Some("Turn Wi-Fi off"));
+    }
+
     #[test]
     #[ignore = "requires a native GTK display; exports review images when requested"]
     fn native_settings_widget_review() {
@@ -473,12 +786,63 @@ mod tests {
         );
         assert!(stack.child_by_name("overview-background").is_none());
         for &(_, _, name) in NAVIGATION {
-            ensure_page(&stack, name);
-            stack.set_visible_child_name(name);
+            let nav = widgets.iter().find_map(|w| {
+                let button = w.clone().downcast::<Button>().ok()?;
+                (button.has_css_class("outpost-nav-row")
+                    && descendants(w).iter().any(|child| {
+                        child.clone().downcast::<Label>().is_ok_and(|label| {
+                            label.text()
+                                == NAVIGATION.iter().find(|(_, _, id)| *id == name).unwrap().1
+                        })
+                    }))
+                .then_some(button)
+            });
+            if let Some(nav) = nav {
+                nav.emit_clicked();
+            } else {
+                ensure_page(&stack, name);
+                stack.set_visible_child_name(name);
+            }
             settle();
             let page = stack.visible_child().unwrap();
             assert!(page.width() > 0 && page.height() > 0);
+            let requested = env::var("OUTPOST_SETTINGS_WIDTH")
+                .unwrap_or("1120".into())
+                .parse::<i32>()
+                .unwrap();
+            assert!(
+                window.width() <= requested + 4,
+                "{name}: dialog grew to {} from {requested}",
+                window.width()
+            );
             let children = descendants(&page);
+            for text in match name {
+                "input" => vec![
+                    "Hot Corners",
+                    "Top left",
+                    "Top right",
+                    "Bottom left",
+                    "Bottom right",
+                    "2 seconds",
+                ],
+                "power" => vec![
+                    "Automatic Sleep",
+                    "Plugged in / no battery",
+                    "On battery",
+                    "10 minutes",
+                    "Never",
+                ],
+                "screen-lock" => vec!["Put display to sleep", "30 minutes"],
+                _ => vec![],
+            } {
+                assert!(
+                    children.iter().any(|w| w
+                        .clone()
+                        .downcast::<Label>()
+                        .is_ok_and(|l| l.text() == text)),
+                    "{name} missing {text}"
+                );
+            }
             if name == "display" {
                 assert!(children.iter().any(|w| w.is::<gtk::MenuButton>()));
             }
@@ -489,10 +853,46 @@ mod tests {
                 assert_eq!(children.iter().filter(|w| w.is::<gtk::Switch>()).count(), 2);
             }
             if name == "screen-lock" {
+                for (locked, value) in [
+                    (
+                        "OUTPOST_SCREENSAVER_IDLE_LOCKED",
+                        "OUTPOST_SCREENSAVER_IDLE_SECONDS",
+                    ),
+                    (
+                        "OUTPOST_SCREENSAVER_LOCK_DELAY_LOCKED",
+                        "OUTPOST_SCREENSAVER_LOCK_DELAY_SECONDS",
+                    ),
+                ] {
+                    if env::var(locked).as_deref() == Ok("yes") {
+                        let expected = format!("{} seconds · Managed", env::var(value).unwrap());
+                        assert!(children.iter().any(|w| {
+                            w.clone()
+                                .downcast::<Label>()
+                                .is_ok_and(|l| l.text().starts_with(&expected))
+                        }));
+                    }
+                }
                 assert_eq!(
-                    children.iter().filter(|w| w.is::<ToggleButton>()).count(),
+                    children
+                        .iter()
+                        .filter(|w| w.has_css_class("outpost-background-tile"))
+                        .count(),
                     6
                 );
+            }
+            for picture in children
+                .iter()
+                .filter_map(|w| w.clone().downcast::<Picture>().ok())
+            {
+                if name == "screen-lock" {
+                    let paintable = picture
+                        .paintable()
+                        .expect("packaged preview must load immediately");
+                    assert_eq!(
+                        (paintable.intrinsic_width(), paintable.intrinsic_height()),
+                        (640, 360)
+                    );
+                }
             }
             if let Some(directory) = env::var_os("OUTPOST_UI_REVIEW_DIR") {
                 fs::create_dir_all(&directory).unwrap();
@@ -506,8 +906,36 @@ mod tests {
                 let node = snapshot.to_node().unwrap();
                 let texture = window.renderer().unwrap().render_texture(&node, None);
                 texture
-                    .save_to_png(PathBuf::from(directory).join(format!("native-{name}.png")))
+                    .save_to_png(PathBuf::from(&directory).join(format!("native-{name}.png")))
                     .unwrap();
+                if name == "screen-lock" || name == "input" {
+                    let mut ancestor = stack.parent();
+                    while let Some(widget) = ancestor {
+                        if let Ok(scroll) = widget.clone().downcast::<ScrolledWindow>() {
+                            let adjustment = scroll.vadjustment();
+                            adjustment.set_value(adjustment.upper() - adjustment.page_size());
+                            settle();
+                            let snapshot = gtk::Snapshot::new();
+                            paintable.snapshot(
+                                &snapshot,
+                                f64::from(window.width()),
+                                f64::from(window.height()),
+                            );
+                            let texture = window
+                                .renderer()
+                                .unwrap()
+                                .render_texture(snapshot.to_node().unwrap(), None);
+                            texture
+                                .save_to_png(
+                                    PathBuf::from(&directory)
+                                        .join(format!("native-{name}-bottom.png")),
+                                )
+                                .unwrap();
+                            break;
+                        }
+                        ancestor = widget.parent();
+                    }
+                }
             }
         }
         window.close();

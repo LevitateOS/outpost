@@ -120,6 +120,12 @@ pub const BACKGROUNDS: [Background; 25] = [
         default_eligible: false,
     },
     Background {
+        id: "summary-wallpaper",
+        name: "Outpost Horizon",
+        tint: WorkspaceTint(203, 83, 24),
+        default_eligible: false,
+    },
+    Background {
         id: "ember-reach",
         name: "Ember Reach",
         tint: WorkspaceTint(203, 83, 24),
@@ -240,12 +246,6 @@ pub const BACKGROUNDS: [Background; 25] = [
         default_eligible: true,
     },
     Background {
-        id: "basin-grid",
-        name: "Basin Grid",
-        tint: WorkspaceTint(70, 91, 88),
-        default_eligible: true,
-    },
-    Background {
         id: "last-light-porch",
         name: "Last Light Porch",
         tint: WorkspaceTint(106, 80, 116),
@@ -264,6 +264,26 @@ pub const BACKGROUNDS: [Background; 25] = [
         default_eligible: true,
     },
 ];
+
+/// Machine first-boot artwork, retained independently of later login choices.
+pub const INITIAL_BACKGROUND_PATH: &str = "/var/lib/outpost/initial-background";
+pub const INITIAL_BACKGROUNDS: [&str; 8] = [
+    "aurora-fold",
+    "ember-reach",
+    "moonstone-drift",
+    "graphite-current",
+    "solar-veil",
+    "violet-strata",
+    "tidal-glass",
+    "moss-circuit",
+];
+
+pub fn initial_background() -> Option<String> {
+    let id = std::fs::read_to_string(INITIAL_BACKGROUND_PATH).ok()?;
+    INITIAL_BACKGROUNDS
+        .contains(&id.trim())
+        .then(|| id.trim().to_owned())
+}
 
 pub fn background(id: &str) -> Option<Background> {
     BACKGROUNDS
@@ -474,6 +494,54 @@ pub const fn palette(theme: Theme, accent: Accent, appearance: Appearance) -> Pa
     }
 }
 
+/// Shared bounded pixel sampler for desktop and login background palettes.
+/// Pixels are straight or premultiplied RGBA; translucent pixels are excluded.
+pub fn sample_background_tint(
+    width: usize,
+    height: usize,
+    mut pixel: impl FnMut(usize, usize) -> Option<[u8; 4]>,
+    fallback: WorkspaceTint,
+) -> WorkspaceTint {
+    let mut step = 1;
+    while width.div_ceil(step).saturating_mul(height.div_ceil(step)) > 4096 {
+        step += 1;
+    }
+    let (mut red, mut green, mut blue, mut count) = (0_u64, 0_u64, 0_u64, 0_u64);
+    let (mut neutral, mut neutral_count) = (0_u64, 0_u64);
+    for y in (0..height).step_by(step) {
+        for x in (0..width).step_by(step) {
+            let Some([r, g, b, alpha]) = pixel(x, y) else {
+                continue;
+            };
+            if alpha < 224 {
+                continue;
+            }
+            let luminance = (u16::from(r) * 3 + u16::from(g) * 6 + u16::from(b)) / 10;
+            if r.max(g).max(b) - r.min(g).min(b) < 12 {
+                neutral += u64::from(luminance);
+                neutral_count += 1;
+            } else if (18..=238).contains(&luminance) {
+                red += u64::from(r);
+                green += u64::from(g);
+                blue += u64::from(b);
+                count += 1;
+            }
+        }
+    }
+    if count > 0 {
+        WorkspaceTint(
+            (red / count) as u8,
+            (green / count) as u8,
+            (blue / count) as u8,
+        )
+    } else if neutral_count > 0 {
+        let gray = (neutral / neutral_count) as u8;
+        WorkspaceTint(gray, gray, gray)
+    } else {
+        fallback
+    }
+}
+
 fn tinted_neutral(tint: WorkspaceTint, base: u8, chroma: u8, alpha: u8) -> Color {
     let minimum = tint.0.min(tint.1).min(tint.2);
     let maximum = tint.0.max(tint.1).max(tint.2);
@@ -638,15 +706,64 @@ pub const SPACE_2: i32 = 8;
 pub const SPACE_3: i32 = 12;
 pub const SPACE_4: i32 = 16;
 pub const SPACE_6: i32 = 24;
-pub const RAIL_WIDTH: i32 = 72;
+// Shared greeter/manager budget: cover fade, complete logo cycle, final-frame hold.
+pub const LOGIN_HANDOFF_ANIMATION_MS: u64 = 3200;
+pub const LOGIN_HANDOFF_GRACE_MS: u64 = 200;
+
+pub const RAIL_MIN_WIDTH: i32 = 44;
+pub const RAIL_WIDTH: i32 = 56;
+pub const RAIL_MAX_WIDTH: i32 = 68;
+
+pub const RAIL_SIZES: [i32; 3] = [RAIL_MIN_WIDTH, RAIL_WIDTH, RAIL_MAX_WIDTH];
+
+/// Migrate former slider values to the nearest supported preset.
+pub fn saved_rail_width(size: i32) -> Option<i32> {
+    (RAIL_MIN_WIDTH..=96).contains(&size).then(|| {
+        RAIL_SIZES
+            .into_iter()
+            .min_by_key(|width| (width - size).abs())
+            .unwrap()
+    })
+}
 pub const CONTROL_TARGET: i32 = 44;
 pub const STATUS_CONTROL_TARGET: i32 = 28;
 pub const STATUS_ICON_SIZE: i32 = 20;
 pub const STATUS_CLUSTER_SPACING: i32 = 2;
 pub const STATUS_POPUP_MIN_WIDTH: i32 = 264;
-pub const PANEL_WIDTH: i32 = 853;
-pub const PANEL_HEIGHT: i32 = 638;
-pub const PANEL_OUTPUT_PERCENT: i32 = 80;
+pub const PANEL_WIDTH: i32 = 1120;
+pub const PANEL_HEIGHT: i32 = 780;
+pub const PANEL_OUTPUT_PERCENT: i32 = 90;
+pub const PANEL_MAX_WIDTH: i32 = 1440;
+pub const PANEL_MAX_HEIGHT: i32 = 1000;
+pub const PANEL_MIN_WIDTH: i32 = 600;
+pub const PANEL_MIN_HEIGHT: i32 = 380;
+
+/// Logical dimensions: keep margins at every scale and bound large displays.
+pub fn panel_size(output: (i32, i32), requested: (i32, i32), compact: bool) -> (i32, i32) {
+    panel_size_in_work_area((output.0 - RAIL_WIDTH, output.1), requested, compact)
+}
+
+/// Size against the actual work area, after reserving the configured rail edge.
+pub fn panel_size_in_work_area(
+    area: (i32, i32),
+    requested: (i32, i32),
+    compact: bool,
+) -> (i32, i32) {
+    let max_w = (area.0 - 48)
+        .max(1)
+        .min(if compact { 560 } else { PANEL_MAX_WIDTH });
+    let max_h = workflow_panel_height(area.1).min((area.1 - 48).max(1));
+    (
+        requested.0.clamp(
+            if compact { 320 } else { PANEL_MIN_WIDTH }.min(max_w),
+            max_w,
+        ),
+        requested.1.clamp(
+            if compact { 180 } else { PANEL_MIN_HEIGHT }.min(max_h),
+            max_h,
+        ),
+    )
+}
 pub const PANEL_RAIL_GAP: i32 = 8;
 pub const PANEL_PADDING: i32 = 36;
 pub const STROKE_SELECTION: i32 = 2;
@@ -685,7 +802,7 @@ pub fn alert_stylesheet() -> String {
 
 pub const fn workflow_panel_height(output_height: i32) -> i32 {
     let output_limit = output_height.saturating_mul(PANEL_OUTPUT_PERCENT) / 100;
-    let pixel_limit = PANEL_HEIGHT + 2;
+    let pixel_limit = PANEL_MAX_HEIGHT;
     if output_limit < pixel_limit {
         if output_limit < 1 { 1 } else { output_limit }
     } else {
@@ -732,9 +849,9 @@ pub fn shell_stylesheet() -> String {
          .outpost-status-title {{ color: {}; font-size: 14px; font-weight: 700; }}\n\
          .outpost-status-surface .outpost-panel-subtitle {{ font-size: 10px; }}\n\
          .outpost-status-value {{ color: {}; font-size: 20px; font-weight: 650; }}\n\
-         .outpost-status-action {{ min-height: 32px; padding: 0 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
+         .outpost-status-action, button.outpost-setting-action {{ min-height: 32px; padding: 0 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
          .outpost-status-secondary {{ min-height: 28px; padding: 0 9px; font-size: 11px; }}\n\
-         .outpost-status-action:hover {{ background: rgba(247, 175, 71, 0.14); border-color: rgba(247, 175, 71, 0.58); }}\n\
+         .outpost-status-action:hover, button.outpost-setting-action:hover {{ background: rgba(247, 175, 71, 0.14); border-color: rgba(247, 175, 71, 0.58); }}\n\
          .outpost-status-action.destructive-action {{ color: #ffb4ab; }}\n\
          .outpost-clipboard-panel {{ min-width: 316px; }}\n\
          .outpost-clipboard-history {{ border-top: 1px solid rgba(255, 255, 255, 0.10); }}\n\
@@ -762,7 +879,7 @@ pub fn shell_stylesheet() -> String {
          entry.outpost-path, entry.outpost-files-search, .outpost-files-search {{ min-height: 24px; padding: 0 7px; border: 1px solid transparent; border-radius: 6px; font-size: 13px; }}\n\
          popover.outpost-path-suggestions-popover > contents {{ padding: 3px; background: #181f21; border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 7px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34); }}\n\
          .outpost-path-suggestions {{ min-width: 420px; }}\n\
-         button.outpost-path-suggestion {{ min-height: 26px; padding: 0 8px; background: transparent; border: none; border-radius: 4px; box-shadow: none; text-align: left; }}\n\
+         button.outpost-path-suggestion {{ min-height: 26px; padding: 0 8px; background: transparent; border: none; border-radius: 4px; box-shadow: none; }}\n\
          button.outpost-path-suggestion:hover {{ background: rgba(247, 175, 71, 0.14); }}\n\
          .outpost-files-sidebar {{ min-width: 174px; padding: 7px 6px; background: rgba(7, 10, 11, 0.20); border-right: 1px solid rgba(255, 255, 255, 0.10); }}\n\
          .outpost-files-places-title {{ color: #a59f98; font-size: 10px; font-weight: 700; letter-spacing: 0.8px; padding: 2px 8px 5px 8px; }}\n\
@@ -786,7 +903,7 @@ pub fn shell_stylesheet() -> String {
          .outpost-panel-content.outpost-date-panel {{ padding-left: 28px; padding-right: 28px; }}\n\
          .outpost-date-panel .outpost-panel-title {{ font-size: 24px; }}\n\
          .outpost-date-panel .outpost-section-title {{ font-size: 20px; }}\n\
-         .outpost-panel-title {{ color: {}; font-size: 40px; font-weight: 700; letter-spacing: 0.2px; }}\n\
+         .outpost-panel-title {{ color: {}; font-size: 28px; font-weight: 650; letter-spacing: 0.1px; }}\n\
          .outpost-panel-subtitle {{ color: {}; font-size: 13px; }}\n\
          .outpost-section-title {{ color: {}; font-size: 16px; font-weight: 700; }}\n\
          button.outpost-card {{ background-color: {}; background-image: none; border: 1px solid {}; border-radius: {}px; padding: {}px; }}\n\
@@ -836,13 +953,22 @@ pub fn shell_stylesheet() -> String {
          .outpost-dropdown-options {{ padding: 4px; background: transparent; }}\n\
          button.outpost-dropdown-option {{ min-width: 174px; min-height: 34px; padding: 0 12px; background: transparent; border: none; border-radius: 7px; box-shadow: none; }}\n\
          button.outpost-dropdown-option:hover, button.outpost-dropdown-option.active {{ background: rgba(247, 175, 71, 0.18); color: #f7af47; }}\n\
-         .outpost-setting-row {{ min-height: 68px; padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.17); }}\n\
+         button.outpost-setting-action:checked {{ background: rgba(247,175,71,0.18); border-color: #f7af47; color: #f7af47; }}\n\
+         .outpost-setting-title {{ font-weight: 600; }}\n\
+         .outpost-settings-panel calendar.view {{ background: transparent; }}\n\
+         .outpost-settings-panel calendar label:selected {{ background: #f7af47; color: #1d2929; border-radius: 4px; }}\n\
+         .outpost-settings-panel switch:checked {{ background: #f7af47; }}\n\
+         .outpost-settings-panel .error {{ color: #ffb4ab; }}\n\
+         .outpost-settings-status .outpost-status-header {{ margin-bottom: 8px; }}\n\
+         .outpost-settings-status .outpost-status-title {{ font-size: 18px; font-weight: 700; }}\n\
+         .outpost-corner-display {{ padding: 12px; border: 1px solid transparent; border-radius: 9px; }}\n\
+         .outpost-setting-row {{ min-height: 68px; padding: 12px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 9px; }}\n\
          .outpost-background-catalog {{ padding: 2px 0 6px; }}\n\
          button.outpost-background-back {{ min-height: 34px; padding: 0 10px 0 7px; background: transparent; border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 7px; box-shadow: none; }}\n\
          button.outpost-background-back:hover {{ color: #f7af47; border-color: rgba(247, 175, 71, 0.58); background: rgba(247, 175, 71, 0.10); }}\n\
          button.outpost-background-tile {{ min-width: 156px; min-height: 118px; padding: 6px; background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.17); border-radius: 8px; box-shadow: none; }}\n\
          button.outpost-background-tile:hover {{ border-color: rgba(247, 175, 71, 0.58); background: rgba(255, 255, 255, 0.075); }}\n\
-         button.outpost-background-tile.selected {{ border-color: #f7af47; box-shadow: inset 0 0 0 1px #f7af47; }}\n\
+         button.outpost-background-tile.selected, button.outpost-background-tile:checked {{ border-color: #f7af47; box-shadow: inset 0 0 0 1px #f7af47; }}\n\
          button.outpost-background-remove {{ min-height: 28px; padding: 0 8px; background: transparent; border: 1px solid rgba(255, 255, 255, 0.17); box-shadow: none; }}\n\
          scale {{ min-height: 34px; padding: 0; }}\n\
          scale trough {{ min-height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); }}\n\
@@ -939,8 +1065,8 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
              .outpost-panel-surface { background-color: @outpost_panel_surface; border-color: @outpost_panel_border; }\n\
              .outpost-status-surface { background-color: @outpost_panel_surface; color: #1d2929; border-color: @outpost_panel_border; }\n\
              .outpost-status-title, .outpost-status-value { color: #1d2929; }\n\
-             .outpost-status-action { background: rgba(22, 47, 44, 0.055); color: #1d2929; border-color: rgba(36, 48, 47, 0.20); }\n\
-             .outpost-status-action:hover { background: #efd6ae; border-color: #c77c1e; }\n\
+             .outpost-status-action, button.outpost-setting-action { background: rgba(22, 47, 44, 0.055); color: #1d2929; border-color: rgba(36, 48, 47, 0.20); }\n\
+             .outpost-status-action:hover, button.outpost-setting-action:hover { background: #efd6ae; border-color: #c77c1e; }\n\
              .outpost-status-action.destructive-action { color: #8c1d18; }\n\
              .outpost-clipboard-history, .outpost-clipboard-entry { border-color: rgba(36, 48, 47, 0.14); }\n\
              .outpost-clipboard-entry:hover { background: rgba(20, 43, 40, 0.07); }\n\
@@ -1009,6 +1135,50 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
         selected = colors.accent_soft.css(),
         focus = colors.focus.css(),
     ));
+    // A quiet matte finish: broad tonal shading, never tiled noise or moving grain.
+    // Every color goes through the existing background palette replacement path.
+    stylesheet.push_str(&format!(
+        "\n.outpost-panel-surface, .outpost-status-surface {{ background-color: {surface}; background-image: linear-gradient(145deg, alpha({text}, 0.025), alpha({canvas}, 0.08)); border-color: alpha({muted}, 0.24); box-shadow: 0 8px 20px rgba(0,0,0,0.18); }}
+        window.outpost-overview-window {{ background: transparent; }}
+        button.outpost-overview-status-button {{ background: transparent; background-image: none; border: none; box-shadow: none; padding: 0; min-width: 44px; min-height: 44px; color: {text}; border-radius: 8px; }}
+        button.outpost-overview-status-button:hover, button.outpost-overview-status-button.active {{ background: alpha({text}, 0.12); }}
+        button.outpost-overview-status-button:active {{ background: alpha({text}, 0.20); }}
+        button.outpost-overview-status-button:focus-visible {{ outline: 2px solid {accent}; outline-offset: -2px; }}
+        .outpost-overview-footer {{ padding: 6px; border-radius: 13px; }}
+        .outpost-overview-power {{ padding: 20px; }}
+        .outpost-overview-footer button {{ font-size: 18px; }}
+        .outpost-share-card {{ background: alpha({text}, 0.025); border: 1px solid alpha({muted}, 0.20); border-radius: 10px; padding: 12px; }}
+        .outpost-share-card button.flat {{ min-width: 28px; min-height: 28px; padding: 2px; }}
+        .outpost-setting-row.outpost-capability-row {{ min-height: 0; padding: 10px 12px; }}
+        .outpost-dialog-actions button {{ min-width: 72px; min-height: 34px; padding: 4px 16px; }}
+        button.outpost-profile-tile {{ background: alpha({text}, 0.035); color: {text}; border: 2px solid alpha({muted}, 0.22); border-radius: 12px; padding: 16px; box-shadow: none; }}
+        button.outpost-profile-tile:hover {{ background: alpha({text}, 0.07); }}
+        button.outpost-profile-tile:checked {{ background: alpha({accent}, 0.12); border-color: {accent}; }}
+        button.outpost-profile-tile:active {{ box-shadow: inset 0 2px 3px rgba(0,0,0,0.25); }}
+        button.outpost-profile-tile:focus-visible {{ outline: 2px solid {accent}; outline-offset: 3px; }}
+        button.outpost-profile-tile:disabled {{ opacity: 0.45; }}
+        button.outpost-overview-action {{ min-width: 0; min-height: 0; background: transparent; background-image: none; color: {text}; border: 1px solid transparent; border-radius: 8px; padding: 8px 12px; box-shadow: none; }}
+        button.outpost-overview-action:hover {{ background: alpha({text}, 0.04); box-shadow: none; }}
+        button.outpost-overview-action:active {{ background: alpha({canvas}, 0.70); border-color: alpha({canvas}, 0.8); box-shadow: inset 0 2px 3px rgba(0,0,0,0.32), inset 0 -1px alpha({text}, 0.18); }}
+        button.outpost-overview-action:focus-visible {{ outline: 2px solid {text}; outline-offset: -3px; }}
+        button.outpost-overview-action.destructive-action {{ background: rgba(170,50,25,0.25); }}
+        .outpost-rail {{ background-color: {rail}; background-image: linear-gradient(100deg, alpha({text}, 0.018), transparent); box-shadow: inset -1px 0 alpha({text}, 0.13), inset -5px 0 8px alpha({canvas}, 0.18); }}
+        .outpost-rail button.outpost-panel-control.active {{ background: {selected}; color: {text}; box-shadow: inset 0 1px alpha({text}, 0.10), 0 2px 3px rgba(0,0,0,0.16); }}
+        menubutton.outpost-setting-dropdown > button {{ color: {text}; }}
+        .outpost-setting-row {{ background: alpha({text}, 0.025); border-color: alpha({muted}, 0.13); }}
+        .outpost-files-list, columnview.outpost-files-column-view, columnview.outpost-files-column-view listview {{ background: transparent; }}
+        .outpost-files-toolbar, .outpost-files-footer {{ background: alpha({text}, 0.018); }}
+        .outpost-files-panel button.outpost-file-row, .outpost-files-panel .outpost-file-name {{ color: {text}; }}
+        .outpost-files-footer button {{ color: {text}; background: alpha({text}, 0.04); border-color: alpha({muted}, 0.20); }}
+        .outpost-files-sidebar {{ background: alpha({canvas}, 0.30); }}
+        .outpost-rail button:focus-visible {{ box-shadow: inset 0 0 0 2px {text}; }}
+        columnview.outpost-files-column-view row:focus-within {{ outline: 2px solid {text}; outline-offset: -2px; }}
+        .outpost-corner-display {{ border-color: alpha({muted}, 0.30); background: alpha({canvas}, 0.30); color: {text}; }}
+        button.outpost-background-tile {{ box-shadow: none; }}
+\n",
+        surface = colors.surface.css(), canvas = colors.canvas.css(), rail = colors.rail.css(),
+        text = colors.text.css(), muted = colors.text_muted.css(), selected = colors.accent_soft.css(), accent = colors.accent.css(),
+    ));
     if high_contrast {
         stylesheet.push_str(
             "\n.outpost-panel-surface, button.outpost-card, button.outpost-path, menubutton.outpost-setting-dropdown > button, .outpost-segmented { border-width: 2px; border-color: #f7af47; }\n\
@@ -1059,11 +1229,20 @@ pub fn shell_stylesheet_for_workspace(
     } else {
         (theme, accent)
     };
-    apply_workspace_tint(
+    let colors = workspace_palette(theme, accent, appearance, tint);
+    let mut stylesheet = apply_workspace_tint(
         shell_stylesheet_for_customization(appearance, high_contrast, theme, accent),
         palette(theme, accent, appearance),
-        workspace_palette(theme, accent, appearance, tint),
-    )
+        colors,
+    );
+    // Same focus token as compositor window borders; a soft halo stays inside
+    // the button, so adjacent targets and small rails are not clipped.
+    let focus = colors.focus.rgb_css();
+    stylesheet.push_str(&format!(
+        ".outpost-rail button.outpost-running-window.window-focused, .outpost-rail button.outpost-running-window:hover {{ background: rgba({focus}, 0.20); box-shadow: inset 0 0 10px 2px rgba({focus}, 0.32); }}\n\
+         .outpost-rail button.outpost-running-window.window-focused:hover {{ background: rgba({focus}, 0.28); }}\n"
+    ));
+    stylesheet
 }
 
 fn customize_stylesheet(
@@ -1258,6 +1437,11 @@ pub fn gtk_user_stylesheet() -> &'static str {
 /// Firefox owns its integrated tab/title bar instead of using GTK's
 /// `WindowControls`. Keep those native controls aligned with the same Outpost
 /// dimensions and states without adding compositor-side decorations.
+/// Keep display density owned by Wayland. Explicit defaults also replace old
+/// Outpost values saved in prefs.js when Firefox reads user.js on its next start.
+pub const FIREFOX_DISPLAY_PREFERENCES: &str = "user_pref(\"layout.css.devPixelsPerPx\", \"-1.0\");\n\
+     user_pref(\"browser.uidensity\", 0);\n";
+
 pub fn firefox_chrome_stylesheet(appearance: Appearance) -> String {
     let (surface, raised, text, border, accent, accent_soft) = match appearance {
         Appearance::Dark => (
@@ -1312,6 +1496,64 @@ mod tests {
     use std::ffi::OsString;
 
     #[test]
+    fn background_sampling_is_shared_bounded_and_neutral_safe() {
+        let fallback = WorkspaceTint(27, 91, 83);
+        let mut samples = 0;
+        let gray = sample_background_tint(
+            3840,
+            2160,
+            |_, _| {
+                samples += 1;
+                Some([100, 100, 100, 255])
+            },
+            fallback,
+        );
+        assert!(samples <= 4096);
+        assert_eq!(gray, WorkspaceTint(100, 100, 100));
+        assert_eq!(
+            sample_background_tint(4, 4, |_, _| Some([80, 140, 160, 255]), fallback),
+            WorkspaceTint(80, 140, 160)
+        );
+        assert_eq!(
+            sample_background_tint(4, 4, |_, _| Some([80, 140, 160, 0]), fallback),
+            fallback
+        );
+    }
+
+    #[test]
+    fn running_window_glow_matches_workspace_focus_border() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            let tint = Some(WorkspaceTint(26, 135, 167));
+            let colors = workspace_palette(Theme::default(), Accent::default(), appearance, tint);
+            let css = shell_stylesheet_for_workspace(
+                appearance,
+                false,
+                Theme::default(),
+                Accent::default(),
+                tint,
+            );
+            assert!(css.contains(&format!(
+                "box-shadow: inset 0 0 10px 2px rgba({}, 0.32)",
+                colors.focus.rgb_css()
+            )));
+            assert!(css.contains("button.outpost-running-window.window-focused"));
+        }
+    }
+
+    #[test]
+    fn panels_fit_small_outputs_and_cap_large_outputs() {
+        for output in [(640, 480), (800, 600), (1280, 800), (3840, 2160)] {
+            for requested in [(1, 1), (1120, 780), (i32::MAX, i32::MAX)] {
+                let (w, h) = panel_size(output, requested, false);
+                assert!(w > 0 && w <= output.0 - RAIL_WIDTH - 48 && w <= PANEL_MAX_WIDTH);
+                assert!(h > 0 && h <= output.1 - 48 && h <= PANEL_MAX_HEIGHT);
+            }
+        }
+        assert_eq!(panel_size((3840, 2160), (1120, 780), false), (1120, 780));
+        assert_eq!(panel_size((3840, 2160), (4000, 3000), false), (1440, 1000));
+    }
+
+    #[test]
     fn stylesheet_resolves_semantic_tokens() {
         let css = shell_stylesheet();
         assert!(css.contains(&SURFACE.css()));
@@ -1354,16 +1596,25 @@ mod tests {
 
     #[test]
     fn accepted_architecture_dimensions_scale_to_qemu_output() {
-        assert_eq!(RAIL_WIDTH, 72);
+        assert_eq!(RAIL_WIDTH, 56);
+        assert_eq!(RAIL_WIDTH * 2, RAIL_MIN_WIDTH + RAIL_MAX_WIDTH);
+        assert_eq!(saved_rail_width(96), Some(68));
+        assert_eq!(saved_rail_width(62), Some(56));
+        assert_eq!(saved_rail_width(47), Some(44));
+        assert_eq!(saved_rail_width(53), Some(56));
+        assert_eq!(saved_rail_width(67), Some(68));
+        assert_eq!(saved_rail_width(44), Some(44));
+        assert_eq!(saved_rail_width(43), None);
+        assert_eq!(saved_rail_width(999), None);
         assert_eq!(CONTROL_TARGET, 44);
         assert_eq!(STATUS_CONTROL_TARGET, 28);
         assert_eq!(STATUS_ICON_SIZE, 20);
         assert_eq!(STATUS_CLUSTER_SPACING, 2);
         assert_eq!(PANEL_RAIL_GAP, SPACE_2);
-        assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 925);
-        assert_eq!(workflow_panel_height(800), 640);
-        assert_eq!(workflow_panel_height(600), 480);
-        assert_eq!(workflow_panel_height(1200), 640);
+        assert_eq!(PANEL_WIDTH + PANEL_PADDING * 2, 1192);
+        assert_eq!(workflow_panel_height(800), 720);
+        assert_eq!(workflow_panel_height(600), 540);
+        assert_eq!(workflow_panel_height(1200), 1000);
     }
 
     #[test]
@@ -1620,6 +1871,7 @@ mod tests {
     #[test]
     fn background_catalog_and_import_names_are_bounded() {
         assert_eq!(BACKGROUNDS.len(), 25);
+        assert_eq!(background("basin-grid"), None);
         for item in BACKGROUNDS {
             assert_eq!(background(item.id), Some(item));
         }
@@ -1647,7 +1899,6 @@ mod tests {
                 "violet-solar-ranch",
                 "copperline-convoy",
                 "horizon-beacon",
-                "basin-grid",
                 "last-light-porch",
                 "skybridge-crossing",
                 "nomad-trail",

@@ -6,6 +6,7 @@ binary_rpm=$2
 [ "$(rpm -qp --qf '%{SOURCEPACKAGE}' "$source_rpm")" = 1 ]
 [ "$(rpm -qp --qf '%{NAME}' "$binary_rpm")" = outpost ]
 [ "$(rpm -qp --qf '%{ARCH}' "$binary_rpm")" = "$(uname -m)" ]
+[ "$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$source_rpm")" = "$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$binary_rpm")" ]
 work=$(mktemp -d)
 trap 'rm -rf "$work"' 0 HUP INT TERM
 rpm -qpl "$binary_rpm" > "$work/files"
@@ -16,6 +17,10 @@ for file in /usr/local/bin/outpost-compositor /usr/local/bin/outpost-shell \
     /usr/lib/systemd/system/outpost-login-manager.service; do
     grep -Fxq "$file" "$work/files"
 done
+grep -Fxq '/usr/share/licenses/outpost/LICENSE' "$work/files"
+grep -Fxq '/usr/share/licenses/outpost/NOTICE' "$work/files"
+grep -Fxq '/usr/share/licenses/outpost/THIRD-PARTY-NOTICES.md' "$work/files"
+grep -q '^/usr/share/licenses/outpost/vendor/' "$work/files"
 rpm -qp --qf '[%{FILENAMES} %{FILEMODES:perms}\n]' "$binary_rpm" > "$work/modes"
 grep -Fxq '/usr/local/bin/outpost-workspace-launcher -rwsr-xr-x' "$work/modes"
 rpm2cpio "$source_rpm" > "$work/source.cpio"

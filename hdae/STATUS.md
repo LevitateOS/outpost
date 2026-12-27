@@ -1,3 +1,928 @@
+# UX sprint published for review
+
+Published PR #27: https://github.com/gmkurtzer/outpost/pull/27
+Branch improve/user-experience is pushed to origin, targeting main. PR is open
+and ready for review; nothing merged. Owner-directed implementation sprint is
+complete. Remaining release validation and undeployed icon polish are explicit
+in the PR. Next action is PR review, not additional sprint implementation.
+
+# UX sprint implementation complete — PR handoff
+
+Owner ended the UX implementation sprint and requested branch publication as a
+pull request. Working tree was clean at 64ec908; fetched origin/main and reviewed
+the full branch scope (94 commits, 163 changed files before this handoff record).
+Implementation sprint is complete at the owner's direction. Release acceptance
+is separate: outstanding physical/device validation and the interface-release
+review remain explicit follow-up work; this does not declare the full gate's
+remaining acceptance checks passed. Gate stays open for that evidence.
+Latest deployed VM build: 7b03075. Latest icon polish: 64ec908, tested with six
+status tests and resource/SVG checks, not yet deployed. Earlier VM native popup,
+geometry, GTK workflows and RPM verification evidence is recorded below.
+No single full-suite rerun at the final branch head is claimed; no repository
+GitHub Actions workflow is configured. No merge, main push, issue closure or
+release is authorized. Next: publish improve/user-experience PR against main,
+record its URL, and hand off for review. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Lighter status icons — tested, not deployed
+
+Owner reports thick Overview battery/Bluetooth/audio icons compared with Wi-Fi.
+Cause: status updates selected filled system-theme icons, replacing the initial
+Outpost outline artwork. Added bundled 24px precision-outline status SVGs with
+Wi-Fi's 1.4px stroke for every volume/mute and battery/charging/full/missing/AC
+state, plus Bluetooth. Updated shared rail/Overview state names and native test
+expectations; Wi-Fi unchanged. Six standalone system-status tests pass; all
+resource paths and SVG XML verified, diff check clean. Not deployed; installed
+VM remains 7b03075. Gate 6.593 remains open. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Overview status buttons deployed — awaiting visual review
+
+Build 7b03075 deployed to retained local VM through make qemu-redeploy:
+outpost-0.1.0-0.1.git7b03075b18a6.el10.aarch64. RPM verification passed;
+login-manager active/running with NRestarts=0, bluetoothctl installed. VM left
+at login for owner visual review. User configuration preserved. Includes pending
+login catalog/inheritance fixes and Basin Grid removal. First packaging attempt
+failed from disk exhaustion during archive creation; removed only failed
+build.JFgE1r and completed test target cache, retaining rollback RPMs. Retry with
+9.8GB free succeeded. Log /tmp/outpost-vm-overview-status-deploy-retry.log.
+Native pointer-driven popup and geometry checks passed before deployment;
+physical Bluetooth operation and owner visual acceptance remain unverified.
+No push; gate 6.593 remains open. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Overview status buttons — tested, deploying
+
+Owner approved transparent standalone battery/power, network, Bluetooth and
+audio icons at Overview top right, with compact popovers and no enclosing box.
+Added a non-modal native shell Status role with bounded top-right geometry;
+existing modal input exclusion applies to both footer and status row. GTK status
+buttons share existing battery/network/audio panel content and live battery/audio
+icons. Popovers anchor below, dismiss on Overview exit and coordinate visibility.
+Bluetooth adds adapter status and power toggle through bounded async bluetoothctl;
+missing hardware/service is explicit, and packaging requires bluetoothctl.
+No pairing or video UI. Transparent buttons have hover/active/focus feedback.
+Rocky: 61 shell tests pass (21 ignored), 3 native-shell geometry tests pass,
+strict Shell Clippy passes. Native pointer-driven four-popup test passed (4.68s).
+An initial programmatic click test lacked popup-grab serials; corrected to the
+existing native VNC pointer driver. Logs /tmp/outpost-overview-status.log and
+/tmp/outpost-overview-status-native.log. Next: requested VM deployment and visual
+review. Gate 6.593 remains open. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# RTX 7ebabaf deployed and verified
+
+Owner-requested improve/user-experience deployment completed at exact 7ebabaf.
+Clean Rocky+EPEL AArch64 mock build passed in 4m45s, including %check and artifact
+verification. RPM/SRPM and logs saved locally with matching remote checksums.
+Only Outpost changed. DNF labels the transaction a downgrade because commit-hash
+releases sort nonchronologically; ancestry confirms 7ebabaf follows dd9adb6.
+Owner notified before OLM restart; active/running, zero restarts, running manager,
+compositor and greeter digests match RPM. rpm -V clean; Basin Grid asset absent.
+CIQ 7.3 and SELinux Enforcing unchanged. Temporary build sleep inhibitor ended.
+Existing laptop configuration retained; prior dd9adb6 RPM available for rollback.
+Next: owner login and physical review of trackpad gestures/background changes.
+Gate 6.593 remains open; no push/merge/closure. Concurrent uncommitted development
+edits were excluded from the pinned build and left untouched.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Basin Grid removed — tested, not deployed
+
+Owner rejected the factory/industrial scene, visually confirmed as Basin Grid.
+Removed its PNG, shared catalog entry, automatic Workspace selection entry,
+compositor embedded asset and active design documentation. Packaging uses the
+remaining PNG glob, so the asset is no longer installed. Existing saved references
+are rejected by the normal background validator and use its existing fallback.
+Focused token catalog/import regression passed; diff check clean. No deployment
+or push. Gate 6.593 remains open; VM still runs a22941f. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Login selection seeds new Overview — tested, not deployed
+
+Gate 6.593. Removed the duplicate Default — Aurora Fold entry from native login
+background choices and corrected catalog indexing. A valid unlocked background
+selected on the login form now travels through the authenticated session
+environment as OUTPOST_INITIAL_OVERVIEW_BACKGROUND. New preferences use that
+selection before the machine's initial design; existing preferences remain
+unchanged. Locked and unknown selections cannot seed an override. Login changes
+still persist only after successful authentication; the initial machine record
+is unchanged. Docs updated.
+Rocky tests: login-manager 28 library + 5 binary, greeter 11 (4 native tests
+ignored), and focused compositor profile/persistence test passed. Strict manager
+Clippy passed. Log /tmp/outpost-login-selection.log. Not redeployed; running VM
+remains a22941f. Next: deployment and first-sign-in owner validation. Gate open.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# First-boot artwork deployed and persistence verified
+
+Combined build a22941f installed through make qemu-redeploy as
+outpost-0.1.0-0.1.gita22941f5f6b4.el10.aarch64. RPM verification passed.
+All identified Outpost system/user/greeter configuration and caches were backed
+up to /var/tmp/outpost-before-first-boot-dad34c2.tar.gz in the VM and reset;
+factory login-manager configuration restored. Final clean startup selected
+violet-strata. Initial record, installed login PNG and catalog PNG match, and
+fresh greeter Overview preferences contain overview-background=violet-strata.
+Authenticated user's preferences remain absent, ready for first-login review.
+A login-manager restart retained both the initial ID and exact PNG bytes without
+another initialization event. Service active/running, NRestarts=0. Native display
+capture /tmp/outpost-first-boot-a22941f.png shows Violet Strata and violet login
+accents. VM is left at login for owner validation. No push; gate remains open.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Shared first-boot login and Overview artwork — final deployment next
+
+Owner additionally requests new Overview profiles to use the same first-boot
+login design. The root-owned initial-background record preserves the original
+choice independently of subsequent login changes. Preferences load it only when
+no user preferences exist; existing Overview choices remain unchanged. Rocky
+login-manager 28 library and 4 binary tests and strict Clippy passed; focused
+compositor new-profile/persistence regression passed. Log:
+/tmp/outpost-initial-overview.log. Initial dad34c2 RPM deployment succeeded.
+Owner confirmed resetting all Outpost configuration. Backup is stored in VM at
+/var/tmp/outpost-before-first-boot-dad34c2.tar.gz; system, user and greeter settings
+and caches were cleared, factory login configuration restored. Final combined
+build deployment and clean-start persistence checks are next. Gate remains open.
+
+# First-run random login background — tested, VM deployment next
+
+Gate 6.593. Owner requests a random abstract login background on first boot,
+persisted until changed, followed by a clean-configuration VM test. Login manager
+chooses uniformly from the eight generated abstract designs using OS randomness
+and installs it through the existing validated atomic background persistence path
+before starting the greeter. Existing saved backgrounds, explicit administrator
+backgrounds and locks suppress initialization. Native login and Global Settings
+background controls continue to change the saved selection.
+Rocky login-manager tests: 28 library and 4 binary passed; strict all-target Clippy
+passed. Log /tmp/outpost-login-first-run.log. Deployment requested; configuration
+reset scope awaiting owner answer (all Outpost configuration or login only), with
+backup planned before reset. Gate remains open. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Login defaults and background-derived GTK palette — tested, not deployed
+
+Gate 6.593, improve/user-experience. Login now defaults to Aurora Fold, matching
+Global Settings, while saved choices and administrator locks remain authoritative.
+Existing native GTK dropdowns and switches retain their behavior; the Settings
+launcher now uses MenuButton with native popover ownership. Login controls derive
+their palette from actual background pixels through the same bounded sampler as
+the compositor. Selecting a login background refreshes the palette immediately.
+Gray backgrounds stay neutral. Branding PNG artwork retains its supplied colors.
+Existing authenticated preference persistence and branding-only handoff remain.
+
+Rocky verification: greeter 11 tests passed (4 display-dependent ignored), login
+manager 28 library and 3 binary tests passed, shared sampler and three compositor
+palette regressions passed. Isolated native GTK Settings and animation handoff
+tests passed. Strict all-target greeter/compositor Clippy passed. Logs:
+/tmp/outpost-login-theme.log and /tmp/outpost-login-theme-native.log.
+No deployment or push; VM remains on 9b5bcd0. Next: requested deployment and owner
+visual review. Active skill .agents/skills/hdae-development/SKILL.md; reload after
+context shifts. Gate remains open.
+
+# Global Settings backgrounds and opening latency — tested, not deployed
+
+Gate 6.593. Owner reported slow Settings opening and stale background selection,
+and requested Aurora Fold as default/first. Global background page was using its
+long-lived process launch environment; it now reads saved preferences first.
+Workspace construction uses the same preference-first helper. Background tiles
+previously decoded every full-size PNG on GTK's thread, including when restoring
+the background page on open. Shared native Picture widgets now receive 288x162
+aspect-preserving thumbnails from one decoding worker with a 64-entry metadata-
+keyed cache. No parallel rendering path; wallpaper rendering itself is unchanged.
+Aurora Fold leads both catalogs and is the new fresh-profile Overview default;
+existing selections and random Workspace artwork remain preserved.
+
+Rocky Shell 61 tests pass (20 display-dependent ignored), fresh-profile compositor
+regression passes, strict Shell Clippy passes. Fourteen isolated native Settings
+invocations pass, including saved Graphite selection, Aurora ordering and async
+thumbnail delivery. Background page construction measured 118.7ms in that test;
+this is not an end-to-end physical-host click latency claim. Logs on VM:
+/tmp/outpost-settings-background-{check,native}.log. No deployment or push.
+Next: requested deployment and owner review. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Neutral background palettes — fixed, tested, not deployed
+
+Gate 6.593. Owner reported Graphite Current turning green. Shared compositor
+sampler discarded neutral pixels and returned the fixed green fallback. It now
+retains neutral sample luminance and returns gray when no eligible chromatic
+samples exist, including black/white artwork. Transparent/unreadable input still
+uses fallback; RGB24 is treated as opaque. Overview/Global Settings and Workspace
+updates both use this sampler; no separate palette path was added.
+Three focused Rocky regressions passed: actual Graphite Current with neutral
+light/dark surfaces/accent/focus, imported gray/black/white/transparent handling,
+and colored bundled pixel sampling. Strict all-target Clippy and format/diff
+checks passed. VM log /tmp/outpost-neutral-tint.log. No deployment or push.
+Next: requested deployment and owner visual review in both Settings scopes.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Immediate hot corners — tested, not deployed
+
+Gate 6.593: added Immediately (0 seconds) to dwell choices; parser accepts 0–30,
+with two-second default unchanged. Zero round-trip and all four corner entry,
+one-shot, exit and re-entry checks pass. Rocky platform idle test and eight
+compositor idle tests pass; Shell release check passes. Log /tmp/outpost-zero-dwell.log.
+Next: requested deployment and owner review. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Slow login loop and window hover emphasis — tested, not deployed
+
+Gate 6.593, improve/user-experience. Owner approved five-second idle login
+crossfades with no pulse, half-second transition frames, and temporary rail
+hover emphasis. Login uses the shared PNG Stack; lock remains unchanged, reduced
+motion stops the loop, insensitive login pauses it. Startup is now 2.8s and the
+shared greeter/OLM departure budget is 3.2s to complete a cycle before the exact
+branding-only frame handoff. Window preview retains keyboard focus and saved
+stack; other clients and their popups receive a 48% black shade, preview border
+uses the focus palette, and the hovered icon uses the matching tinted glow.
+
+Rocky compositor suite: 256 passed, 13 ignored (178.37s serial); greeter 10 passed,
+3 ignored, plus isolated GTK test passed (12.43s), including five-second idle
+progression and live reduced-motion stop. Two core preview contracts passed.
+Strict all-target compositor/greeter Clippy and format/diff checks passed.
+Tokens: 32 passed, one existing failure in appearance_variants_do_not_override_widget_geometry.
+Reproduced unchanged HEAD with standalone rustc test in /tmp/outpost-tokens-baseline.rs;
+no unrelated style changes made. VM logs /tmp/outpost-login-hover-{check,final,final-ui}.log.
+Next: requested deployment and owner visual review. No deployment or push this
+pass; installed VM remains 9b5bcd0. Active skill .agents/skills/hdae-development/SKILL.md;
+reload after context shifts. Gate remains open.
+
+# VM deployment of four-frame login branding
+
+Owner requested deployment. `make qemu-redeploy` installed exact 9b5bcd0a5992
+RPM and restarted OLM successfully. Initial packaging failed on a full VM disk;
+removed four disposable RPM build directories, retained rollback RPMs, retried.
+RPM identity/integrity passed; OLM active/running with NRestarts=0. Current greeter
+772494 matches /usr/local/bin/outpost-greeter. An older process 521644 still references
+a deleted previous executable and was not mistaken for the new login greeter.
+Logs: /tmp/outpost-vm-redeploy-9b5bcd0{,-retry}.log on host. VM has 5.5 GiB free.
+Next: owner signs in and reviews four-frame crossfade into desktop. Visual
+acceptance remains pending; no push or gate closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Four-frame login branding — tested, not deployed
+
+Gate 6.593, improve/user-experience. Owner requested four PNG crossfades with
+clockwise emphasis and confirmed startup/post-login transitions only. Idle login
+form and lock remain static. Native GTK Stack crossfades predecoded frames;
+shared greeter mark exports bundled assets. Optional /etc/outpost/login-animation/
+01.png–04.png override the existing single-PNG fallback. Reduced motion holds the
+first frame. Existing transition budgets and branding-only handoff are preserved.
+Rocky greeter: 10 regular tests passed, 3 ignored; isolated native splash test
+passed, observing all four frame names and active GTK crossfade, form release and
+800x600 handoff PNG. Strict all-target Clippy, format and diff checks passed.
+Log: VM /tmp/outpost-logo-sequence-check.log. No deployment or push.
+Next: requested deployment and owner visual review of startup/post-login motion.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Trackpad Overview gestures — tested, not deployed
+
+Gate 6.593, improve/user-experience. Owner approved trackpad-only three-finger
+up to Overview and down to current Workspace. Native libinput gesture stream
+feeds a device-bound release-time recognizer; existing set_view_mode handles
+animation/focus/reduced motion. Touchscreen and two-finger scrolling unchanged.
+Four focused tests passed. Final Rocky compositor suite: 255 passed, 13 ignored
+in 94.97s with --test-threads=1; strict all-target Clippy and formatting passed.
+Initial parallel full suite was killed by the kernel OOM killer (5.17 GiB RSS);
+serial run reduced memory contention and completed. Logs on VM:
+/tmp/outpost-trackpad-{check,final,serial}.log.
+No deployment, push or closure. Next: requested deployment and physical trackpad
+review of up/down, short/cancelled swipes, regular scrolling and lock/wake.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# System battery selection and gesture request
+
+Gate 6.593, improve/user-experience. Owner supplied a report that peripheral
+battery scope=Device was being displayed instead of the laptop battery, and
+requested investigation of multitouch Overview gestures. Shell battery reader
+now excludes Device scope before reading charge/status; missing scope remains
+compatible with older system drivers. The idle power-source reader already had
+this exclusion. Six direct system-status tests pass; Rocky Shell 59 tests and strict all-target
+Clippy pass.
+Laptop SSH timed out, so no live sysfs confirmation or deployment.
+Owner subsequently approved trackpad-only up/down gestures; see current checkpoint. Existing touch routes native contacts to
+apps but has no desktop gesture recognizer; no touchpad gesture handlers found.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+Next: resolve gesture scope and requested deployment/live battery validation.
+
+# Workspace Settings heading and interface review
+
+Gate 6.593 on improve/user-experience. Requested heading changed and native
+regression passed. Fresh Shell tests: 58 passed; Settings harness 13 invocations
+passed; real-input Overview/wizard tests passed; four-edge/three-size rail matrix
+passed. Review and scope limitations:
+[gated evidence](gates-todo/6.593-user-experience/evidence/interface-release-review.md).
+Full installed-session click-through blocked: QEMU is not exposed to desktop UI
+controls even after owner brought it forward. No deployment or release approval.
+Next: owner review of prioritized findings, then accessible installed-session
+validation. Only the heading/test changed; other findings remain recommendations.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shift.
+
+# Live battery rail status — tested, not deployed
+
+Gate 6.593 on improve/user-experience. Battery rail icon now reflects capacity,
+charging and full state using installed standard symbolic icons. Tooltip shows
+percentage/status; absent battery shows external power, read failure unavailable.
+Existing sysfs reader is reused; refresh on map/hover and each ten seconds while
+mapped. No new sound or notifications. Shell 58 regular tests pass, native GTK
+sysfs-fixture icon lifecycle test passes (0.19s), strict all-target Clippy and
+formatting pass. Signed commit on current branch; no deployment/push/closure.
+Next: requested deployment and owner laptop review.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Rail identification, focus, clock and volume — tested, not deployed
+
+Gate 6.593 on improve/user-experience. Owner approved immediate temporary hover
+raise, restore on leave, permanent activation on click, and both visual/audible
+volume feedback. Implementation uses existing scene/GTK/notification paths.
+Window title tooltips remain per window; no grouping. Inactive borders are muted
+neutral; focus keeps the bright theme color. Clock gets extra spacing/padding.
+Volume icons follow zero/low/medium/high/muted levels, with two-second feedback
+and bounded freedesktop tick playback. RPM adds pw-play and sound-theme runtime
+dependencies. No deployment or push.
+
+Core 23 tests pass. Shell 57 regular tests pass; strict Shell/compositor Clippy
+passes. Native hover command sequence passes (0.05s), four-edge/three-size rail
+matrix passes (23.30s), native volume-icon file updates pass (1.22s). Full
+compositor suite passes: 251 passed, 13 ignored (21.94s). Physical hover appearance and
+audible feedback remain for requested deployment and owner review.
+Signed implementation commit on the current branch. Next: requested deployment
+and owner review. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Stable login feedback — layout verified
+
+Gate 6.593, improve/user-experience. Owner requested stationary Sign In controls.
+Spinner and status now occupy a reserved row below Sign In; opacity transitions
+retain allocation through authentication, denial, acceptance and Escape clearing.
+The common login/lock form uses the same helper. Native GTK allocation test on
+isolated headless Weston passes with the real greeter stylesheet (0.75s); nine
+regular greeter tests pass. Initial Xvfb runner unavailable; used existing Weston
+harness with optional test filter instead. Formatting and shell syntax pass.
+Strict Clippy final result recorded in the gate. Signed commit on current branch;
+not deployed. Next: requested VM/host deployment and visual review.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# RTX d976bfa deployed and verified
+
+Owner-requested improve/user-experience deployment completed: d976bfa includes
+native touchscreen routing, rail polish and Firefox automatic display scaling.
+Clean Rocky+EPEL 10 AArch64 mock build and %check passed; packaging resumed after
+owner woke the laptop. Artifact verifier passed. RPM/SRPM checksums match local
+copies; artifacts in repository root and logs in .cache/outpost-rpm/mock-d976bfa/.
+DNF upgraded only Outpost. After restart notice, OLM restarted active/running with
+zero restarts; running manager/compositor/greeter hashes match RPM, rpm -V clean.
+CIQ 7.3 and SELinux Enforcing unchanged. Prior d0e695f RPM retained for rollback.
+Next: owner login, physical touchscreen taps/drag/scroll, rail and Firefox scale
+review. Physical acceptance remains pending; gate 6.593 open. No push/merge/closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Application display scaling — tested, not deployed
+
+Gate 6.593, improve/user-experience. Owner requested correcting application scale
+conflicts. Firefox now inherits display density in host and private Workspaces;
+shared user.js defaults reset old forced scale and compact density on next launch.
+Application text size is labeled separately from Desktop zoom. No GTK/Qt display
+scale overrides were found in launch code; compositor output scaling is retained.
+
+Rocky checks: compositor Firefox regression passes; workspace suite 51 passed,
+2 ignored; strict compositor and workspace all-target Clippy pass. Real Firefox
+headless startup with an old disposable profile reset devPixelsPerPx=1.0 and
+uidensity=1 to their built-in defaults, exit 0. Formatting/diff checks pass.
+No running browser preferences changed, no deployment or push. Next: requested
+deployment, restart Firefox, and compare physical sizing at 100/150/200%.
+That visual multi-toolkit comparison remains unverified. Signed commit on the
+current branch; gate remains open.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Native touchscreen routing — tested, physical validation pending
+
+Owner approved native touch on improve/user-experience within gate 6.593.
+Implemented a Wayland touch seat, device-slot/seat-ID tracking, shared hit testing,
+native client/GTK delivery, compositor tap actions, touch move/resize, cancellation
+and fail-closed locker routing. Shared idle/wake filtering consumes entire wake
+contacts. No kernel or upstream package changes. Advanced desktop gestures and
+on-screen keyboard are outside this pass.
+
+Six focused regressions now pass. The first multi-contact test exposed Smithay's
+sequence-wide first-surface grab; routing bookkeeping was corrected to match it.
+A cancellation-after-frame regression covers the pinned Smithay workaround.
+Full compositor suite: 251 passed, 13 ignored. Final six touch regressions and
+strict all-target Clippy pass in the isolated Rocky build tree; formatting passes.
+Idle accounting preserves remaining contacts after device removal.
+Delivery: signed implementation commit on the existing branch.
+Next: requested deployment and physical touchscreen validation.
+No deployment, push, merge or gate closure. Running VM/host unchanged by this work.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Bottom rail, horizontal clock and focus glow — tested, not deployed
+
+Gate 6.593 on improve/user-experience. Owner approved bottom defaults for newly
+created Workspaces, a readable inline horizontal clock, and a soft tinted icon
+glow matching the focused window border, plus a divider between status icons and
+clock. Implemented in shared preference/layout,
+GTK clock and compositor window-state paths. Reused closed slots also reset to
+Bottom/Medium; saved explicit placement survives reload. Focus updates retain
+buttons when identities/order are unchanged and do not re-lock the keyboard.
+
+Shell 56, Tokens 32 (known unrelated stylesheet failure excluded), compositor 245
+pass. Native clock/layout matrix, rapid resize and focus-state update tests pass;
+44px bottom capture inspected. Strict Shell Clippy and formatting pass. Final
+compositor rail checks (10) and strict Clippy pass after shared configuration
+extraction. Divider matrix rerun passes (25.24s), Shell 56 and strict Clippy pass;
+small bottom-rail capture inspected.
+No deployment: VM retains earlier running binaries. Next: owner review/requested deployment. Changes committed with sign-off. No push/merge/closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Mock rebuild and RTX deployment verified
+
+Packaging commit d0e695f on improve/user-experience includes bd45706 rail presets.
+Clean rocky+epel-10-aarch64 mock rebuild passed (5m47s), all ten manifests and
+%check; artifact verification and local/remote checksums passed. README documents
+CRB plus EPEL and the source-only make srpm path. Build tools are repository RPMs;
+Cargo uses bundled sources and a fresh offline home. RPMs and logs retained locally.
+DNF upgraded only Outpost; notified owner and restarted OLM, observed active/running
+with zero restarts. rpm -V passed; CIQ 7.3 and SELinux Enforcing unchanged.
+SSH briefly timed out, then recovered. Running OLM, compositor and greeter
+executable hashes match the new RPM; OLM remains active with zero restarts.
+No cause is assigned to the transient SSH loss. Next: owner physical login/rail
+review. Gate 6.593 has detailed evidence and remains open. No push/merge/closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Three rail size presets — tested, not deployed
+
+Owner approved Small/Medium/Large after observing fuzzy icons at odd widths.
+Native GTK choices now select 44/56/68px, Medium default; old widths migrate to
+nearest preset. Shell 56 tests, nine compositor rail tests, three native GTK
+regressions, strict Shell/compositor Clippy and formatting pass. Native matrix
+checks whole logical-pixel icon origins on every edge at each preset, popup
+opening, clock containment and rapid shrinking with Settings open. Fractional
+output scaling is not newly verified. Tokens 31 pass with the known unrelated
+stylesheet geometry failure excluded. Running VM retains 201e9d0 Shell.
+Next: owner review or requested deployment. Signed implementation commit on
+improve/user-experience; no push/merge/closure. Gate 6.593 remains open.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Rapid rail shrink fix — deployed
+
+201e9d0 Shell installed and active rail restarted; compositor/session retained.
+Source and installed/running artifact hashes match. Rollback:
+/var/tmp/outpost-before-rail-resize.YYmWDD. Native regression reproduced 68px GTK
+allocation after a 44px preference before the fix, and passes afterward with
+Settings open. Four-edge/three-size matrix now passes without test-only preferred
+size updates; Shell 56 and strict Clippy pass. Live 44px capture inspected; actual
+fast-drag acceptance remains with owner. Gate 6.593 on improve/user-experience
+remains open. No push/merge/closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Rail size polish — deployed to local VM
+
+Owner requested deployment of 02499b1. Tracked crate inputs match the build tree
+by SHA256; release compositor and Shell installed with matching artifact hashes.
+Includes weekday above date/time. Login manager restarted active/running with
+zero restarts and a fresh greeter. Rollback:
+/var/tmp/outpost-before-rail-polish.dt07w5. Development binary deployment; RPM
+metadata unchanged. Next: owner signs in and tests Workspace → Rail location/size,
+44–68 range, centered 56 default, uninterrupted dragging and readable icons.
+Gate 6.593 stays open on improve/user-experience; no push/merge/closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Rail size polish — tested, not deployed
+
+Gate 6.593, improve/user-experience. Owner selected 44–68px with centered 56px
+default. Slider waits for pointer release before saving and restores keyboard
+focus after acknowledgement; rejection rolls back. Main/status icons retain
+24/20px minima and even-pixel growth. Existing custom sizes remain, capped at 68.
+Compact padding keeps the three-line clock inside the smallest horizontal rail.
+
+Core 21, Tokens 31 (known unrelated stylesheet failure excluded), Shell 56 and
+compositor 244 tests pass. Real pointer/keyboard regression and four-edge/three-size
+native popup/layout tests pass; captures inspected. Strict Shell/compositor Clippy
+and formatting pass. Installed VM still runs the earlier rail build; neither this
+change nor the prior weekday addition has been deployed. Next: owner review or
+requested deployment. No push, merge or gate closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Rail weekday added — tested, not deployed
+
+Owner accepted the top-rail fix. Added localized abbreviated weekday above date
+and time with matching style and proportional padding. Shell 55 tests and native
+four-edge/three-size layout/popup test pass; three clock lines remain unclipped,
+including the 48px horizontal rail. Top capture inspected. Running VM retains
+b2337cb; this weekday addition has not been deployed. Gate 6.593 remains open.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Top-rail popup sizing fixed and deployed
+
+Gate 6.593, improve/user-experience. GTK received clicks but closed oversized
+panels: requested 720px versus 664px compositor allowance after reserving Top rail.
+Shell now sizes from actual edge/thickness and refreshes on opening/rail changes.
+55 Shell tests, native panel opening at four edges/three sizes, compositor sizing
+regression and strict Shell Clippy pass. Tokens has one verified pre-existing
+light stylesheet test failure (31/32 pass). Installed only the new Shell; rail
+restarted with desktop session retained. Real VM clicks open Files and Settings.
+Rollback /var/tmp/outpost-before-rail-popup.G5JGlK. Owner validation next.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+No push, merge or gate closure.
+
+# Configurable rail — deployed to local VM
+
+Owner requested deployment. 867c636 compositor/Shell built from SHA256-verified
+sources and installed with matching artifact hashes. Login manager restarted,
+active/running with zero restarts. Rollback retained at
+/var/tmp/outpost-before-rail-settings.4ychpW. Includes writable-share default.
+Development binaries; RPM metadata unchanged. Owner should validate Workspace
+Settings → Workspace → Rail location/size, inward panels and restart persistence.
+Gate 6.593 remains open; no push/merge. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Configurable Workspace rail — ready for review
+
+Gate 6.593, improve/user-experience. Per-Workspace edge (all four sides) and size
+48–96 logical pixels, with proportional icons/targets and current Left/62 default.
+Main panels follow rail: top-left for left/top, top-right for right, bottom-left
+above bottom. Shared domain geometry controls windows, input and rendering.
+21 Core, 242 compositor and 55 Shell tests pass; final 7 rail tests, native GTK
+four-edge/three-size test and strict Clippy pass. Top/right captures inspected.
+Not deployed. Next: owner review and requested installed-VM validation.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+No push, merge or gate closure.
+
+# Capability/share polish — deployed to local VM
+
+Owner requested redeployment. dd49ef9 compositor and Shell installed with matching
+source/artifact SHA256 verification; login manager active/running, NRestarts=0,
+new greeter started. Rollback: /var/tmp/outpost-before-share-polish.1E4fE5.
+Initial link failed for disk space; only disposable compositor/Shell debug caches
+were removed, leaving 2.8GiB free. Release build and deployment then succeeded.
+Development binaries, RPM metadata unchanged. Owner validation pending, including
+native Browse chooser. Active Gate 6.593, improve/user-experience; skill
+.agents/skills/hdae-development/SKILL.md, reload after context shifts.
+
+# Share form polish — ready for review
+
+Shares now use grouped cards with Browse, destination, a right-aligned write-access
+switch and compact Add/Remove controls. Network matches capability rows. Native
+wizard and Shell tests pass; strict Clippy passes. Screenshot inspected. Not
+deployed; native folder-chooser acceptance remains for installed-session review.
+Gate 6.593, improve/user-experience. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Capability rows — ready for review
+
+Creation Capabilities now use compact Settings-style rows and right-aligned GTK
+Switches, including root access. Full-list screenshot inspected and native wizard
+checks pass. Source change is not deployed; VM still has the prior wizard build.
+Continue Gate 6.593 on improve/user-experience. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# GTK4 Workspace wizard — deployed to local VM
+
+Owner requested deployment for validation. Compositor and Shell release binaries
+from 34039c5 are installed; build-source and installed-artifact checksums match.
+Outpost Login Manager restarted successfully, active/running with zero restarts;
+new greeter started. Rollback binaries: /var/tmp/outpost-before-workspace-gtk.u6deu4.
+Development binary deployment; RPM metadata unchanged. Owner should sign in and
+review Overview → New Workspace, profile tiles, footer, Isolation and Capabilities.
+Installed-session visual acceptance remains pending. No push, merge or gate closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# GTK4 Workspace creation — ready for review
+
+Gate 6.593, improve/user-experience. New Workspace, Isolation/shares and
+Capabilities now use GTK4. Profile choices are wrapping selectable tiles as
+requested. Root is on Capabilities; only verified OS/container controls are shown.
+Missing enforcement and the Host Access persistent-storage defect are tracked in
+docs/WORKSPACE-CAPABILITIES.md, without expanding this implementation scope.
+
+Evidence: 55 Shell tests pass plus the real pointer/keyboard wizard test, including
+release cancellation, selection, page persistence and launch-error recovery.
+Default/compact tile captures inspected; compact content scrolls with actions fixed.
+Strict Shell, compositor and Workspace Clippy pass. Compositor suite: 241 pass,
+13 opt-in ignored; latest submission validation test passes after rollback fix.
+Workspace suite: 33 pass, 2 opt-in ignored; six private namespace OS probes pass.
+Not deployed to the running session. Rename/context/close and notifications remain
+for subsequent migration slices. Next: owner visual review and requested deployment.
+No push, merge or gate closure. Active skill .agents/skills/hdae-development/SKILL.md;
+reload after context shifts.
+
+# GTK4 checkpoint 1 — deployed to local VM
+
+Owner requested deployment. b02e877 compositor and Shell release binaries are
+installed with matching build/installed checksums. Login manager restarted;
+new greeter compositor started and service is active with zero restarts.
+Rollback: /var/tmp/outpost-before-gtk4.cbx6QZ. Development binary deployment;
+RPM metadata unchanged. Owner can sign in and review footer and Power controls.
+Full-session input/zoom/recovery and visual acceptance remain pending. Stop at
+checkpoint 1; no groups 2–3, push, merge or gate closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# GTK4 control consolidation — checkpoint 1 verification
+
+Owner approved the checkpoint plan. Overview footer and Power now use GTK4
+Button and native windows through the existing authenticated shell surface host.
+Custom Cairo footer/Power drawing and widget input state were removed. Shared
+matte styling depresses only on :active. Workspace policy remains compositor-owned.
+Working branch: improve/user-experience. No deployment or installed-binary changes;
+owner login-transition review remains uninterrupted.
+
+Evidence: 241 compositor and 54 Shell tests pass; real pointer/key tests pass on a
+private Weston display. All 13 existing native Settings regression runs and strict all-target
+Clippy checks pass. Evidence is recorded in Gate 6.593. Native full-session routing, zoom and process recovery still
+need installed-VM review; do not treat private Weston tests as that evidence.
+Stop for checkpoint review before groups 2–3 (Workspace controls, notifications).
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# GTK4 control consolidation — audit ready for alignment
+
+Owner requested standard GTK4 primitives throughout desktop controls. Audit and
+proposed migration/checkpoint groups are recorded in Gate 6.593. Current Settings,
+sidebar apps and greeter are already native GTK4. Remaining custom widgets are
+Overview footer/Power, Workspace creation/rename/context/close controls and
+interactive notification toasts. Reuse the existing authenticated native shell
+surface path; compositor retains scene and policy authority. Next: owner confirms
+checkpoint plan before migration implementation. Continue improve/user-experience;
+no deployment while login transitions are under review. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Overview footer click behavior — ready for review
+
+Gate 6.593, improve/user-experience. Footer controls now depress only while the
+left button is held over the original target and activate on matching release.
+Releasing outside or over another target cancels; dragging back inside rearms.
+The custom release is consumed before forwarding input to native panels.
+Four targeted Rocky release tests and strict all-target Clippy pass; formatting
+and diff checks pass. Not deployed: owner is testing the login transitions and
+this change does not restart the VM. Next: review/deploy when requested. Footer
+remains compositor-drawn; a GTK migration is a separate prospective change.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+No push, merge or gate closure.
+
+# Continuous login branding — deployed for review
+
+Gate 6.593, improve/user-experience. Logo stays visible through successful login;
+the exact GTK branding frame primes desktop scanouts and fades directly into the
+ready desktop. Cold login starts black and crossfades from logo into the form.
+OLM uses separate reserved VTs to retain the old frame until desktop presentation,
+and activates the greeter VT on return. Worker/manager cleanup restores terminal
+mode; unavailable spare VT retains sequential-login fallback. Lock is unchanged.
+
+Evidence: 244 compositor, 31 manager and 9 Greeter tests plus native GTK lifecycle
+pass; strict all-target Clippy passes. Two live keyboard-driven VM logins reached
+frame-ready then desktop-presented; actual branding frame inspected. Local VM
+updated as a development binary deployment; rollback retained. Physical hardware
+and subjective animation acceptance remain pending. Next: owner reviews startup
+and sign-in transitions in the VM. No push/merge/gate closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# VM deployment — ready for visual review
+
+Deployed code revision 1236057 from improve/user-experience to the local Rocky
+VM. Release builds of compositor, shell, greeter and login manager succeeded;
+installed binaries match build artifacts. Login manager is active, and session
+556 is the active Wayland greeter on VT1. Running manager/compositor/greeter
+checksums match installed binaries. This is an incremental development deployment,
+not a new RPM; the previous package identity is unchanged. Previous binaries are
+retained at /var/tmp/outpost-before-1236057.QanPKv on the VM. Build log:
+/tmp/outpost-vm-deploy-1236057.log on the host. VM disk has 1.4 GiB free.
+Next: owner signs in to review the logo pulse and desktop fade, plus pending UI
+changes. Visual acceptance and physical-host review remain pending. Gate 6.593
+stays open. Active skill .agents/skills/hdae-development/SKILL.md; reload after
+context shifts. No push or merge.
+
+# Login-to-desktop fade — ready for review
+
+Gate 6.593, improve/user-experience. Login acceptance triggers the shared logo
+pulse immediately, ends on black, and desktop fades in after rail buffers arrive.
+Startup reveal remains eased; lock mode unchanged. Fixed EOF-delayed acceptance.
+Greeter 9, native lifecycle 1, compositor 243 and manager 28 tests pass. Strict all-target
+Clippy passes. Not deployed; next requested deployment/hardware review. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts. No push/merge.
+
+# Login splash — ready for review
+
+Gate 6.593, improve/user-experience. Login starts black, fades in the logo,
+completes one pulse and reveals the form (1.8 s). Optional transparent PNG at
+/etc/outpost/login-logo.png; bounded decoder with native mark fallback. Lock mode
+bypasses startup animation; reduced motion uses a steady hold. Seven Greeter and
+two compositor tests plus native GTK lifecycle/image test pass; strict Clippy
+passes. Centered native screenshot inspected. Not deployed; next requested
+hardware boot review/deployment. Active skill .agents/skills/hdae-development/SKILL.md;
+reload after context shifts. No push/merge/gate closure.
+
+# Overview footer feedback — ready for review
+
+Gate 6.593, improve/user-experience. Owner confirmed Overview footer changes:
+removed nonfunctional Search and centered the three remaining buttons; added
+recessed hover styling and explicit hover redraw for hardware cursor movement.
+Three Rocky footer tests and strict all-target Clippy pass; formatting/diff checks
+pass. Rendered compact preview inspected. Not deployed; next is owner review
+and coordinated deployment. Active skill .agents/skills/hdae-development/SKILL.md;
+reload after context shifts. No push/merge/gate closure.
+
+# Rail width adjustment — ready
+
+Gate 6.593, improve/user-experience. Rail is 62 logical pixels (was 72);
+icons and controls unchanged. Tokens 32 and rail/layout regressions 6 pass.
+Not deployed. Next: requested redeployment/review alongside pending settings fixes.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# Settings zoom and wallpaper corrections — ready for review
+
+Gate 6.593, improve/user-experience. Transparent Global Settings surroundings;
+zoom reconfigures native roots and refits centered content; wallpaper changes
+invalidate the complete Workspace cache; both manual pickers include all artwork.
+Shell/Compositor/Tokens and strict Clippy pass. Native resize/page walks pass;
+shared-catalog widget assertion also passes. Not deployed. Next: requested
+deployment and hardware visual confirmation.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+No push/merge/gate closure.
+
+# Login display idle timeout — ready for review
+
+Gate 6.593, improve/user-experience. Login-only five-minute DPMS timeout added;
+existing input wake handling retained. Seven idle regressions pass in Linux VM.
+Not deployed; physical login blank/wake validation pending. Next: requested
+deployment and review. Active skill .agents/skills/hdae-development/SKILL.md;
+reload after context shifts. No push/merge/gate closure.
+
+# Six-item matte UI audit — ready for review
+
+Gate 6.593, improve/user-experience. Owner clarified the missing Overview action
+strip must be implemented. Audited all six original recommendations; completed
+action strip, live app counts, spatial Hot Corners, rail edge/selected tab, Files
+keyboard focus, and a dropdown foreground defect discovered visually. Detailed
+coverage table is in the active gate. Tokens 32 / Shell 54 / Compositor 239 pass,
+strict Clippy passes, native compact/standard/2x/managed page walks pass with no
+GTK warnings. Native captures reviewed. Not deployed; installed VM remains on the
+previous sidebar sizing fix. First-run root default is also awaiting deployment.
+Next: owner review/deployment request. No push/merge/gate closure. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+# First Workspace root default — ready
+
+Gate 6.593, improve/user-experience. New users' automatically created Host Access
+Workspace now permits root escalation. Existing preferences and administrator
+restrictions remain unchanged. Targeted Rocky release regression passes across
+fresh/reloaded/legacy/admin-restricted cases. Not deployed; next is continued user
+review or requested deployment. Active skill .agents/skills/hdae-development/SKILL.md;
+reload after context shifts. No push, merge or gate closure.
+
+# Sidebar popup correction — deployed to local VM
+
+Gate 6.593, improve/user-experience. Corrected popup minimum sizing to include CSS
+chrome and use monitor bounds before opening. Owner confirmed panels open again.
+Bottom status popups are now fixed-size per owner request; workflow panels retain
+resizing. Shell unit tests, strict Clippy, native restoration/resize/page-walk tests
+and new popup sizing regression pass. Clean Shell deployed without restarting the
+session; diagnostic launcher removed. Next: owner continues VM review. No push,
+merge or gate closure. Active skill .agents/skills/hdae-development/SKILL.md; reload
+after context shifts.
+
+# Matte desktop panels and persistence — ready for review
+
+Active gate 6.593, branch improve/user-experience. Owner approved the smooth Ember
+matte mockup plus larger resizable panels and Files/Settings navigation persistence.
+Implemented shared matte materials, quieter grouped Settings, larger still previews,
+Workspace framing/captions, capped screen-aware panels and saved sizes. Files restores
+folder/sort/selection/scroll with missing-folder fallback; Workspace Settings is
+scoped, Global Settings shared. Explicit page links still work. No transient actions
+are restored. Native resize remains anchored to the rail/center.
+
+32 Tokens, 20 Core, 54 Shell and 237 Compositor tests pass; strict Shell/Compositor
+Clippy passes. Private Weston page walks pass compact/standard/2x/managed layouts,
+including native reconstruction and resize regressions. Screenshots inspected; see
+gates-todo/6.593-user-experience/GATE.md and docs/DESIGN-SYSTEM.md. Review artifacts
+are reproducible with tools/test-settings-ui.sh. Installed VM/host unchanged.
+Next: owner visual review and requested deployment; live Outpost pointer-drag review
+pending. No push/merge or gate closure. One coherent signed UI commit includes the
+checkpoint. Active skill .agents/skills/hdae-development/SKILL.md; reload on resume.
+
+# Lock-to-sleep fade — ready for deployment
+
+Active gate 6.593, branch improve/user-experience. Owner reports deployed fb10ada
+now wakes to the lock screen and restores the existing Workspace after unlocking.
+Requested a fade to black before sleep. Implemented a 600ms smooth fade after the
+lock surface is ready, using the existing CPU/GPU composition path. Suspend waits
+for black-frame presentation. Input cancels; reduced motion skips animation but
+still presents black. Six idle tests and strict all-target release Clippy pass.
+Not deployed; next: deployment agent installs signed fade commit, owner repeats
+hardware suspend to review transition. No push/merge or automatic suspend.
+Active skill .agents/skills/hdae-development/SKILL.md; reload on context shifts.
+
+# Hardware suspend recovery — fix ready for deployment
+
+Active gate 6.593, branch improve/user-experience. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+Owner authorized hardware tests and logged in to deployed fe8610f. Display sleep
+and input wake passed; system suspend locked first but compositor exited after
+transient DRM EACCES during suspend, returning to login. Kernel suspend/resume
+itself succeeded. Restored AC sleep Never; display 30 minutes, battery 10 minutes.
+Implemented bounded transient DRM recovery preserving session/GPU resources.
+Seven resume tests and strict Clippy pass. Hardware fix not deployed or retested.
+Next: deployment agent installs signed fix; user logs in and repeats timed suspend,
+then verify same session survives and password is needed to unlock. User must wake
+with power button: no RTC wakealarm. Gate remains open; no push/merge.
+See gates-todo/6.593-user-experience/evidence/hardware-sleep-wake.md.
+
+# Global Settings idle controls — ready for review
+
+Active gate 6.593, branch improve/user-experience. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+Owner confirmed temporary corner inhibitors only while the pointer stays there,
+one-shot lock/saver activation, system sleep Never on AC/no battery and 10 minutes
+on battery. Latest decision supersedes Never: display sleep defaults to 30 minutes
+on every power source. All four corners default to No action, dwell two seconds.
+Naming/shortcut grid committed in c7bbb0e. Persisted idle settings, native controls,
+corner dwell, bounded power worker and display wake handling now implemented.
+Automatic suspend locks first and honors OS inhibitors; managed lock policy remains.
+235 compositor tests, 51 Shell tests, 27 Platform tests and strict Clippy pass.
+Native compact/standard/2x/managed page walks and asynchronous control tests pass.
+No installed desktop changed. Signed implementation commit includes this checkpoint.
+Next: owner review and coordinated deployment; hardware sleep/wake remains pending.
+
+# Settings scrolling — deployed to local VM
+
+Active gate 6.593, branch improve/user-experience. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+Signed fix 26fdb72 corrects natural-scroll inversion, seeds macOS QEMU guests
+disabled, and partitions scanout damage to prevent repeated alpha blending.
+229 compositor tests, strict Clippy, QEMU harness and physical offscreen GPU
+brightness regression passed. Local RPM git26fdb72b7f56 installed and verified;
+OLM active, zero restarts. Persisted natural-scroll=disabled for the VM user.
+An old graphical session survived the OLM restart with deleted executables;
+terminated session-301.scope, then killed its remaining processes after they
+ignored termination. Only the newly installed greeter compositor remains live.
+This deployment lifecycle issue is recorded, not fixed in this scrolling patch.
+Physical installed session unchanged. Next: owner signs into VM and reviews
+scrolling; physical deployment remains coordinated with the hardware agent.
+See docs/SETTINGS-REVIEW.md for regression evidence.
+
+# Existing Settings review — ready for owner review
+
+Active gate: [6.593](gates-todo/6.593-user-experience/GATE.md), branch
+improve/user-experience. Owner approved fixing/polishing existing pages only.
+Active skill: .agents/skills/hdae-development/SKILL.md; reload complete skill,
+reference, project documents and gate after context shifts.
+
+Implemented packaged stills, asynchronous acknowledged controls with rollback,
+nonblocking image import/removal, Audio/Wi-Fi refresh, shortcut saves, fixed-width
+navigation, immediate page switching and shared control styling. All twelve pages
+are documented in docs/SETTINGS-REVIEW.md. No additional features or host deployment.
+
+Evidence: 51 Shell +31 Tokens tests pass; six compositor preference and two Random
+pool/policy regressions pass; strict Shell Clippy passes. Private Weston tests pass
+for delayed/rejected saves, shortcuts, mocked Audio/Wi-Fi and all twelve pages at
+800×600, 1000×700 and 2× scale. Screenshots /tmp/outpost-settings-review-final;
+reproduce with tools/test-settings-ui.sh. Actual hardware actuation/owner visual
+acceptance remains pending. Managed 45-second/12-second caps and final serialized
+shortcut lease release passed native checks. Final screenshots inspected; no
+crossfade overlap or clipped controls at the reviewed sizes. Changes are delivered
+in the signed Settings repair commit containing this checkpoint. Next: owner review
+and deployment coordination with the hardware agent. No push/restart/deployment.
+
+# Solar motion and Sun surface follow-up
+
+Active gate: [6.593](gates-todo/6.593-user-experience/GATE.md), branch
+improve/user-experience. Active skill .agents/skills/hdae-development/SKILL.md;
+reload complete skill, reference and authoritative project/gate after context shift.
+Owner confirms GPU initialized but Sun motion jerks; supplied images expose flat
+photo projection stretching. db1f83a deployed by hardware agent, journal confirms
+both GPU rendering paths active; live sample ~42 submitted fps (not unique scene updates).
+
+Implemented reusable screensaver texture upload, render requests before pageflip
+wait, coalesced production and reduced-motion idle, render-start frame deadlines,
+and blended world-fixed photographic Sun projections/filtering. No flight,
+resolution or isolation change. Release tests: 227 passed / 12 ignored, additional worker suite
+8 passed / 1 ignored and strict Clippy passed. RTX final offscreen Sun ~7.7 ms native / ~11.6 ms at 4K;
+upload reuse saves ~19-23 percent in isolated test. Final projection-orientation GPU check passed. No deployment/restart/push.
+Next: hardware agent deploys the signed branch commit for live pacing and owner
+review. The offscreen checks do not establish live presentation smoothness.
+
+# User experience optimization — RTX buffer import
+
+Active gate: [6.593](gates-todo/6.593-user-experience/GATE.md), branch
+improve/user-experience. Active skill .agents/skills/hdae-development/SKILL.md;
+reload completely after context shifts, then reference, project documents/gate.
+
+Hardware agent deployed ad88c73 (recorded in 631a6ba). Owner reports EGLImage
+failure and authorizes direct investigation. No restart/deployment in this task.
+NVIDIA 620.85.02 context succeeds, but old implicit GBM scanout import fails.
+An offscreen render-node probe reproduced that failure and rendered successfully
+with explicit driver-advertised modifiers. Root cause: discarded layout metadata.
+
+Fix implemented: allocate with explicit EGL-renderable modifiers and
+RENDERING|SCANOUT flags; preserve modifier in exported DMA-BUF and set KMS
+MODIFIERS flag. Implicit allocation remains only for drivers without explicit
+render modifiers; errors retain CPU fallback. No upstream patches.
+Strict Clippy, formatting and focused ordinary regression passed. RTX production-
+helper probe passed 800x500, 2880x1800 and 4K import/render/upright-readback/KMS
+registration with no modeset/pageflip/master acquisition. Primary node required
+sudo because greeter owns it; unprivileged render-node reproduction and image
+parity passed. Workspace pixels exact, Overview mean error <=0.196/255 at
+100/150/200 percent. Fix committed with this checkpoint. Next: hardware agent
+deploys current improve/user-experience, verifies GPU-enabled journal and live
+Sun/starfield pacing. Installed session unchanged; gate remains open for review.
+
 # Combined hardware fixes PR submitted
 
 PR26: https://github.com/gmkurtzer/outpost/pull/26, fix/suspend-resume -> main.

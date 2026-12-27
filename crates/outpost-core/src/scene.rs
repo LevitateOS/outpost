@@ -46,12 +46,7 @@ impl Workspace {
             },
             SceneEntry {
                 target: SceneTarget::Rail,
-                geometry: Rect::new(
-                    self.output().x,
-                    self.output().y,
-                    self.work_area().x - self.output().x,
-                    self.output().height,
-                ),
+                geometry: self.rail_geometry(),
                 accepts_pointer: true,
             },
         ];
@@ -70,6 +65,14 @@ impl Workspace {
                     accepts_pointer: true,
                 })
             }));
+        }
+        if let Some(id) = self.previewed_window()
+            && let Some(index) = entries
+                .iter()
+                .position(|entry| entry.target == SceneTarget::Client(id))
+        {
+            let entry = entries.remove(index);
+            entries.push(entry);
         }
         entries.extend(
             self.popups()

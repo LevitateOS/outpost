@@ -25,7 +25,7 @@ The existing `qemu-test`/`qemu-rpm-verify` development workflows remain availabl
 
 ## Development VM
 
-`make qemu-test` is the current Gate 4 visual-review entry point. It:
+`make qemu-test` is the routine development and visual-review entry point. It:
 
 1. downloads and verifies the pinned Rocky Linux 10.3 AArch64 GenericCloud
    image;
@@ -77,8 +77,9 @@ installs GDM only as a fixture to verify replacement of its boot selection. The 
 milestone is two real XDG clients rendered into independent authoritative
 Workspace framebuffers and sampled side by side in Overview, with libinput
 routed through the same card geometry and inverse transform used for rendering.
-Gate 4 remains pending until the complete runtime matrix and human checkpoint
-are accepted.
+The accepted Gate 4 record preserves the original runtime evidence. Use
+`make qemu-verify` when a change requires fresh complete runtime, performance,
+failure, and recovery evidence.
 
 Closing QEMU or pressing `Ctrl-C` destroys the test overlay. The downloaded
 cloud image, VM-only SSH key, and prepared base remain under

@@ -162,8 +162,10 @@ continuous velocity into the straight flight.
 6173 Angstroms, 2026-08-31 00:00 UTC, converted from JPEG to PNG.
 Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.
 Source: https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/31/20260831_000000_4096_HMIIF.jpg
-The renderer reprojects this observed disc onto a sphere with a warm scientific
-palette and limb darkening. It is a photographic reconstruction, not a complete
+The renderer blends three world-fixed projections of the central observed disc,
+with distinct projection orientations, a warm scientific palette and limb
+darkening. Face-on weighting avoids stretching a single photographic strip
+across the sphere at grazing angles. Both CPU and GPU use filtered mip levels. It is a photographic reconstruction, not a complete
 observed 360-degree surface or live data. It replaces the earlier generated
 cellular detail and enhanced solar map in the active renderer.
 The previously drawn prominence strands have been removed at owner request.

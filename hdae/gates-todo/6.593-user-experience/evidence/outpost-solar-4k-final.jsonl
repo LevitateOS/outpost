@@ -1,0 +1,9 @@
+{"seconds": 8, "width": 3840, "height": 2160, "samples": 28, "mean_ms": 17.14587307131816, "max_ms": 23.17841299918655, "memory": {"VmPeak": "1984820 kB", "VmSize": "1919928 kB", "VmRSS": "1618124 kB"}}
+{"seconds": 40, "width": 3840, "height": 2160, "samples": 28, "mean_ms": 25.752791392733343, "max_ms": 30.388875000426196, "memory": {"VmPeak": "2071644 kB", "VmSize": "2020812 kB", "VmRSS": "1893768 kB"}}
+{"seconds": 120, "width": 3840, "height": 2160, "samples": 28, "mean_ms": 17.17510053575617, "max_ms": 24.62630099944363, "memory": {"VmPeak": "2071644 kB", "VmSize": "2020812 kB", "VmRSS": "1914248 kB"}}
+{"seconds": 236, "width": 3840, "height": 2160, "samples": 28, "mean_ms": 18.15991353552298, "max_ms": 21.303339999576565, "memory": {"VmPeak": "2071644 kB", "VmSize": "2020812 kB", "VmRSS": "1926536 kB"}}
+{"seconds": 350, "width": 3840, "height": 2160, "samples": 28, "mean_ms": 19.361451678508143, "max_ms": 21.989565999319893, "memory": {"VmPeak": "2071644 kB", "VmSize": "2020812 kB", "VmRSS": "2016648 kB"}}
+{"seconds": 475, "width": 3840, "height": 2160, "samples": 28, "mean_ms": 18.78130828552977, "max_ms": 21.975709998514503, "memory": {"VmPeak": "2071644 kB", "VmSize": "2020812 kB", "VmRSS": "2016648 kB"}}
+{"seconds": 600, "width": 3840, "height": 2160, "samples": 28, "mean_ms": 19.52015278564951, "max_ms": 23.48756500032323, "memory": {"VmPeak": "2071644 kB", "VmSize": "2020812 kB", "VmRSS": "2016648 kB"}}
+{"seconds": 1100, "width": 3840, "height": 2160, "samples": 28, "mean_ms": 20.360216678519855, "max_ms": 24.32684500126925, "memory": {"VmPeak": "2071644 kB", "VmSize": "2020812 kB", "VmRSS": "2022792 kB"}}
+{"seconds": 1250, "width": 3840, "height": 2160, "samples": 28, "mean_ms": 33.312057821344105, "max_ms": 39.5406349998666, "memory": {"VmPeak": "2071644 kB", "VmSize": "2022860 kB", "VmRSS": "2027912 kB"}}

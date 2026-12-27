@@ -1,5 +1,15 @@
+use outpost_core::RailEdge;
 mod clipboard;
 mod cosmic;
+mod desktop_gpu;
+mod gestures;
+mod hardware_cursor;
+mod hardware_keys;
+mod touch;
+use desktop_gpu::{DesktopBackend, DesktopGpu};
+use outpost_platform::shortcuts::{
+    Action as ShortcutAction, Binding as ShortcutBinding, Shortcuts,
+};
 mod screensaver;
 mod screensaver_worker;
 
@@ -51,10 +61,12 @@ use smithay::{
         input::{
             AbsolutePositionEvent, Axis, AxisRelativeDirection, AxisSource, ButtonState, Event,
             InputEvent, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+            TouchEvent,
         },
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
-            Bind, Color32F, Frame, Renderer,
+            Bind, Color32F, Frame, ImportAll, ImportMem, Offscreen, Renderer,
+            element::texture::TextureRenderBuffer,
             element::{
                 Kind,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
@@ -62,8 +74,9 @@ use smithay::{
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
                 utils::CropRenderElement,
             },
+            gles::GlesTexture,
             pixman::PixmanRenderer,
-            utils::{draw_render_elements, on_commit_buffer_handler},
+            utils::{draw_render_elements, on_commit_buffer_handler, with_renderer_surface_state},
         },
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::primary_gpu,
@@ -133,8 +146,8 @@ use smithay::{
 };
 
 smithay::backend::renderer::element::render_elements! {
-    WorkspaceRenderElement<=PixmanRenderer>;
-    Surface=CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>,
+    WorkspaceRenderElement<R> where R: ImportAll;
+    Surface=CropRenderElement<WaylandSurfaceRenderElement<R>>,
     Border=SolidColorRenderElement,
 }
 
@@ -169,7 +182,6 @@ const NOTIFICATION_TOAST_MARGIN: i32 = 14;
 const NOTIFICATION_TOAST_GAP: i32 = 8;
 const NOTIFICATION_CLOSE_SIZE: i32 = 28;
 const MAX_VISIBLE_NOTIFICATIONS: usize = 4;
-const PANEL_BACKDROP_COLOR: outpost_tokens::Color = outpost_tokens::Color(0, 0, 0, 150);
 const OVERVIEW_RESOURCE_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
 fn load_optional_machine_policy(
@@ -230,16 +242,14 @@ fn application_scale_value(percent: u16) -> String {
     }
 }
 
-fn firefox_user_js(application_scale_percent: u16) -> String {
+fn firefox_user_js() -> String {
     format!(
-        "user_pref(\"browser.uidensity\", 1);\n\
-         user_pref(\"browser.compactmode.show\", true);\n\
+        "{}\
          user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true);\n\
          user_pref(\"widget.gtk.titlebar-button-layout\", \":minimize,maximize,close\");\n\
          user_pref(\"mousewheel.default.delta_multiplier_x\", 25);\n\
-         user_pref(\"mousewheel.default.delta_multiplier_y\", 25);\n\
-         user_pref(\"layout.css.devPixelsPerPx\", \"{}\");\n",
-        application_scale_value(application_scale_percent)
+         user_pref(\"mousewheel.default.delta_multiplier_y\", 25);\n",
+        outpost_tokens::FIREFOX_DISPLAY_PREFERENCES
     )
 }
 
@@ -313,16 +323,12 @@ fn state_field(value: &str) -> String {
 
 fn prepare_firefox_profile(
     profile: &Path,
-    application_scale_percent: u16,
     appearance: AppearanceMode,
     theme: outpost_tokens::Theme,
     accent: outpost_tokens::Accent,
 ) -> io::Result<()> {
     std::fs::create_dir_all(profile)?;
-    std::fs::write(
-        profile.join("user.js"),
-        firefox_user_js(application_scale_percent),
-    )?;
+    std::fs::write(profile.join("user.js"), firefox_user_js())?;
     let chrome = profile.join("chrome");
     std::fs::create_dir_all(&chrome)?;
     std::fs::write(
@@ -451,24 +457,33 @@ fn shell_command_capability(words: &[&str]) -> Option<WorkspaceCapability> {
             "appearance"
             | "theme"
             | "accent"
+            | "rail-edge"
+            | "rail-size"
             | "workspace-background"
             | "overview-background"
             | "application-scale"
             | "zoom",
             ..,
         ] => Some(WorkspaceCapability::Theming),
-        ["v1", "session-action", "restart" | "poweroff"] => Some(WorkspaceCapability::PowerActions),
+        ["v1", "session-action", "restart" | "poweroff"]
+        | ["v1", "overview-action", "restart" | "power-off"] => {
+            Some(WorkspaceCapability::PowerActions)
+        }
+        [
+            "v1",
+            "idle-setting",
+            "sleep-ac-seconds" | "sleep-battery-seconds" | "display-sleep-seconds",
+            _,
+        ] => Some(WorkspaceCapability::PowerActions),
+        ["v1", "idle-setting", ..] => Some(WorkspaceCapability::Keybindings),
+        ["v1", "shortcut" | "shortcut-record", ..] => Some(WorkspaceCapability::Keybindings),
         _ => None,
     }
 }
 
 const fn workspace_capability_backend_available(capability: WorkspaceCapability) -> bool {
-    !matches!(
-        capability,
-        WorkspaceCapability::Keybindings
-            | WorkspaceCapability::RunDialog
-            | WorkspaceCapability::ShellExtensions
-    )
+    outpost_platform::workspace_os_capability_control(capability).is_some()
+        || matches!(capability, WorkspaceCapability::SoftwareUpdate)
 }
 
 fn start_session_action(action: SessionAction) -> io::Result<()> {
@@ -608,7 +623,7 @@ impl NotificationDuration {
 }
 
 const fn libinput_natural_scroll_enabled(natural_scroll: bool) -> bool {
-    !natural_scroll
+    natural_scroll
 }
 
 const WHEEL_NOTCH_PIXELS: f64 = 30.0;
@@ -682,11 +697,14 @@ fn bounded_wheel_distance(current: f64, added: f64) -> f64 {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Preferences {
+    idle: outpost_platform::idle::Settings,
+    shortcuts: Shortcuts,
     appearance: AppearanceMode,
     theme: outpost_tokens::Theme,
     accent: outpost_tokens::Accent,
     workspace_backgrounds: Vec<String>,
     workspace_appearances: Vec<Option<AppearanceMode>>,
+    workspace_rails: Vec<(RailEdge, i32)>,
     overview_background: String,
     application_scale_percent: u16,
     reduced_motion: bool,
@@ -719,12 +737,15 @@ struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            idle: outpost_platform::idle::Settings::default(),
+            shortcuts: Shortcuts::default(),
             appearance: AppearanceMode::Dark,
             theme: outpost_tokens::Theme::Horizon,
             accent: outpost_tokens::Accent::Amber,
             workspace_backgrounds: vec!["default".to_owned()],
             workspace_appearances: vec![None],
-            overview_background: "ember-reach".to_owned(),
+            workspace_rails: vec![(RailEdge::Bottom, outpost_tokens::RAIL_WIDTH)],
+            overview_background: "aurora-fold".to_owned(),
             application_scale_percent: DEFAULT_APPLICATION_SCALE_PERCENT,
             reduced_motion: false,
             screensaver: ScreensaverKind::OutpostDrift,
@@ -866,6 +887,9 @@ impl Preferences {
 
     fn fresh(entropy: u64) -> Self {
         let mut preferences = Self::default();
+        // First-run Host Access should behave like a normal desktop. Keep the
+        // parser's conservative fallback so existing profiles are not elevated.
+        preferences.workspace_root_access[0] = RootAccess::Allowed;
         preferences.workspace_backgrounds[0] = choose_workspace_background(
             &preferences.workspace_backgrounds,
             &preferences.active_workspaces,
@@ -876,7 +900,11 @@ impl Preferences {
     }
 
     fn parse(contents: &str) -> Self {
-        let mut preferences = Self::default();
+        let mut preferences = Self {
+            idle: outpost_platform::idle::Settings::parse(contents),
+            shortcuts: Shortcuts::parse(contents),
+            ..Self::default()
+        };
         for line in contents.lines() {
             let Some((key, value)) = line.split_once('=') else {
                 continue;
@@ -1061,6 +1089,8 @@ impl Preferences {
             self.zoom_output.unwrap_or((0, 0)).1,
             self.layouts.len(),
         );
+        contents.push_str(&self.shortcuts.serialize());
+        contents.push_str(&self.idle.serialize());
         contents.push_str(&format!(
             "screensaver-random={}\nscreensaver-pool={}\n",
             if self.screensaver_random {
@@ -1075,6 +1105,18 @@ impl Preferences {
                 .join(",")
         ));
         for index in 0..self.layouts.len() {
+            let (edge, size) = self
+                .workspace_rails
+                .get(index)
+                .copied()
+                .unwrap_or((RailEdge::Bottom, outpost_tokens::RAIL_WIDTH));
+            contents.push_str(&format!(
+                "workspace.{}.rail-edge={}\nworkspace.{}.rail-size={}\n",
+                index + 1,
+                edge.label(),
+                index + 1,
+                size
+            ));
             if let Some(mode) = self.workspace_appearances.get(index).copied().flatten() {
                 contents.push_str(&format!(
                     "workspace.{}.appearance={}\n",
@@ -1143,6 +1185,8 @@ impl Preferences {
             .unwrap_or_else(|| "default".to_owned());
         self.workspace_backgrounds.resize(count, fallback);
         self.workspace_appearances.resize(count, None);
+        self.workspace_rails
+            .resize(count, (RailEdge::Bottom, outpost_tokens::RAIL_WIDTH));
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         while self.workspace_names.len() < count {
@@ -1171,6 +1215,8 @@ impl Preferences {
             .unwrap_or_else(|| "default".to_owned());
         self.workspace_backgrounds.resize(count, fallback);
         self.workspace_appearances.resize(count, None);
+        self.workspace_rails
+            .resize(count, (RailEdge::Bottom, outpost_tokens::RAIL_WIDTH));
         self.workspace_profiles
             .resize(count, WorkspaceProfile::HostAccess);
         self.workspace_names.truncate(count);
@@ -1209,6 +1255,20 @@ impl Preferences {
         };
         self.ensure_workspace_count(index + 1);
         match field {
+            "rail-edge" => {
+                if let Some(edge) = RailEdge::parse(value) {
+                    self.workspace_rails[index].0 = edge;
+                }
+            }
+            "rail-size" => {
+                if let Some(size) = value
+                    .parse::<i32>()
+                    .ok()
+                    .and_then(outpost_tokens::saved_rail_width)
+                {
+                    self.workspace_rails[index].1 = size;
+                }
+            }
             "appearance" => self.workspace_appearances[index] = AppearanceMode::parse(value),
             "active" => match value {
                 "enabled" => self.active_workspaces[index] = true,
@@ -1270,6 +1330,14 @@ impl Preferences {
     }
 
     fn load(path: &Path) -> io::Result<Self> {
+        let initial = env::var("OUTPOST_INITIAL_OVERVIEW_BACKGROUND")
+            .ok()
+            .filter(|id| outpost_tokens::background(id).is_some())
+            .or_else(outpost_tokens::initial_background);
+        Self::load_with_initial_background(path, initial)
+    }
+
+    fn load_with_initial_background(path: &Path, initial: Option<String>) -> io::Result<Self> {
         match std::fs::read_to_string(path) {
             Ok(contents) => Ok(Self::parse(&contents)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -1277,7 +1345,11 @@ impl Preferences {
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_nanos() as u64;
-                Ok(Self::fresh(entropy))
+                let mut preferences = Self::fresh(entropy);
+                if let Some(background) = initial {
+                    preferences.overview_background = background;
+                }
+                Ok(preferences)
             }
             Err(error) => Err(error),
         }
@@ -1537,7 +1609,10 @@ fn workspace_tint_path(workspace: usize) -> PathBuf {
 }
 
 fn publish_workspace_tint(workspace: usize, tint: outpost_tokens::WorkspaceTint) -> io::Result<()> {
-    let path = workspace_tint_path(workspace);
+    publish_shell_tint(workspace_tint_path(workspace), tint)
+}
+
+fn publish_shell_tint(path: PathBuf, tint: outpost_tokens::WorkspaceTint) -> io::Result<()> {
     let temporary = path.with_extension("tmp");
     fs::write(&temporary, format!("{}\n", tint.label()))?;
     fs::rename(temporary, path)
@@ -1578,8 +1653,10 @@ fn create_workspace_buffers(
     physical_size: Size<i32, Physical>,
     index: usize,
     background: &str,
+    login: bool,
 ) -> Result<WorkspaceBuffers, Box<dyn std::error::Error>> {
     Ok(WorkspaceBuffers {
+        gpu: None,
         framebuffer: MemoryRenderBuffer::new(
             Fourcc::Xrgb8888,
             (physical_size.w, physical_size.h),
@@ -1587,8 +1664,23 @@ fn create_workspace_buffers(
             Transform::Normal,
             None,
         ),
-        wallpaper: create_workspace_wallpaper(physical_size, index, background)?,
-        tint: workspace_tint(background),
+        wallpaper: if login {
+            MemoryRenderBuffer::from_slice(
+                &vec![0; physical_size.w as usize * physical_size.h as usize * 4],
+                Fourcc::Xrgb8888,
+                (physical_size.w, physical_size.h),
+                1,
+                Transform::Normal,
+                None,
+            )
+        } else {
+            create_workspace_wallpaper(physical_size, index, background)?
+        },
+        tint: if login {
+            outpost_tokens::WorkspaceTint(0, 0, 0)
+        } else {
+            workspace_tint(background)
+        },
     })
 }
 
@@ -1639,7 +1731,7 @@ fn workspace_shell_command(
         .join(",");
     shell_command
         .arg(if workspace == 0 {
-            "--system-settings".to_owned()
+            "--overview".to_owned()
         } else {
             workspace.to_string()
         })
@@ -1861,7 +1953,7 @@ const OVERVIEW_HOVER_SCRIM_ALPHA: f64 = 0.46;
 const FLOATING_RESIZE_MARGIN: i32 = 10;
 const FLOATING_TOP_SNAP_MARGIN: i32 = 16;
 const FLOATING_SIDE_SNAP_MARGIN: i32 = 24;
-const OVERVIEW_CARD_INSET: i32 = 0;
+const OVERVIEW_CARD_INSET: i32 = 3;
 const DEFAULT_FLOATING_WIDTH: i32 = 912;
 const DEFAULT_FLOATING_HEIGHT: i32 = 600;
 const DEFAULT_FLOATING_MARGIN: i32 = 32;
@@ -1983,11 +2075,24 @@ fn border_rects(geometry: CoreRect, thickness: i32) -> [CoreRect; 4] {
     ]
 }
 
+fn preview_dims_target(preview: Option<WindowId>, target: SceneTarget) -> bool {
+    match (preview, target) {
+        (Some(preview), SceneTarget::Client(window))
+        | (Some(preview), SceneTarget::Popup { owner: window, .. }) => preview != window,
+        _ => false,
+    }
+}
+
 fn window_border_color(focused: bool, palette: outpost_tokens::Palette) -> outpost_tokens::Color {
     if focused {
         palette.focus
     } else {
-        outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 210)
+        outpost_tokens::Color(
+            palette.text_muted.0,
+            palette.text_muted.1,
+            palette.text_muted.2,
+            100,
+        )
     }
 }
 
@@ -2003,13 +2108,7 @@ fn window_border_elements(
         .map(|rect| {
             let physical = smithay_rect(rect).to_physical_precise_round(scale);
             let buffer = SolidColorBuffer::new((physical.size.w, physical.size.h), color);
-            SolidColorRenderElement::from_buffer(
-                &buffer,
-                physical.loc,
-                1.0,
-                scale as f32,
-                Kind::Unspecified,
-            )
+            SolidColorRenderElement::from_buffer(&buffer, physical.loc, 1.0, 1.0, Kind::Unspecified)
         })
         .collect()
 }
@@ -2025,13 +2124,7 @@ fn snap_preview_border_elements(
         .map(|rect| {
             let physical = smithay_rect(rect).to_physical_precise_round(scale);
             let buffer = SolidColorBuffer::new((physical.size.w, physical.size.h), color);
-            SolidColorRenderElement::from_buffer(
-                &buffer,
-                physical.loc,
-                1.0,
-                scale as f32,
-                Kind::Unspecified,
-            )
+            SolidColorRenderElement::from_buffer(&buffer, physical.loc, 1.0, 1.0, Kind::Unspecified)
         })
         .collect()
 }
@@ -2043,13 +2136,7 @@ fn solid_color_rect_element(
 ) -> SolidColorRenderElement {
     let physical = smithay_rect(geometry).to_physical_precise_round(scale);
     let buffer = SolidColorBuffer::new((physical.size.w, physical.size.h), color);
-    SolidColorRenderElement::from_buffer(
-        &buffer,
-        physical.loc,
-        1.0,
-        scale as f32,
-        Kind::Unspecified,
-    )
+    SolidColorRenderElement::from_buffer(&buffer, physical.loc, 1.0, 1.0, Kind::Unspecified)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2538,6 +2625,8 @@ struct ScanoutBuffer {
 }
 
 struct DirectOutput {
+    cursor: Option<hardware_cursor::HardwareCursor>,
+    gpu: Option<DesktopGpu>,
     device: drm::DrmDevice,
     crtc: crtc::Handle,
     scanouts: [ScanoutBuffer; 2],
@@ -2553,22 +2642,21 @@ struct DirectOutput {
     overview_wallpaper: cairo::ImageSurface,
     overview_chrome: MemoryRenderBuffer,
     overview_chrome_state: OverviewChromeState,
+    overview_captions: Vec<(String, String, u32)>,
     overview_hover_overlay: Option<MemoryRenderBuffer>,
     overview_hover_state: (Vec<bool>, Option<OverviewHoverFrame>),
     overview_menu_buffer: Option<MemoryRenderBuffer>,
     overview_menu_state: Option<OverviewContextMenu>,
     workspace_close_confirmation_buffer: Option<MemoryRenderBuffer>,
     workspace_close_confirmation_state: Option<WorkspaceCloseConfirmation>,
-    overview_power_buffer: Option<MemoryRenderBuffer>,
-    overview_power_state: Option<OverviewInteraction>,
-    workspace_creation_buffer: Option<MemoryRenderBuffer>,
-    workspace_creation_state: Option<WorkspaceCreationState>,
     zoom_notice: Option<MemoryRenderBuffer>,
     notification_toasts: Option<MemoryRenderBuffer>,
     session_transition_overlay: MemoryRenderBuffer,
+    sleep_transition_overlay: MemoryRenderBuffer,
 }
 
 struct WorkspaceBuffers {
+    gpu: Option<TextureRenderBuffer<GlesTexture>>,
     framebuffer: MemoryRenderBuffer,
     wallpaper: MemoryRenderBuffer,
     tint: outpost_tokens::WorkspaceTint,
@@ -2588,90 +2676,19 @@ enum OverviewMenuAction {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum OverviewFooterAction {
-    Search,
-    NewWorkspace,
-    Settings,
-    Power,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum OverviewPowerAction {
     Lock,
     Logout,
     Restart,
     PowerOff,
-    Close,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum OverviewControl {
-    Power(OverviewPowerAction),
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-struct OverviewInteraction {
-    hovered: Option<OverviewControl>,
-    pressed: Option<OverviewControl>,
-    focused: Option<OverviewControl>,
-}
-impl OverviewInteraction {
-    fn focus_next(&mut self, controls: &[OverviewControl], reverse: bool) {
-        if controls.is_empty() {
-            return;
-        }
-        let current = self
-            .focused
-            .and_then(|a| controls.iter().position(|c| *c == a));
-        let next = match (current, reverse) {
-            (Some(i), true) => (i + controls.len() - 1) % controls.len(),
-            (Some(i), false) => (i + 1) % controls.len(),
-            (None, true) => controls.len() - 1,
-            (None, false) => 0,
-        };
-        self.focused = Some(controls[next]);
-        self.hovered = None;
-        self.pressed = None;
-    }
-
-    fn release(&mut self) -> Option<OverviewControl> {
-        self.pressed
-            .take()
-            .filter(|action| Some(*action) == self.hovered)
-    }
-    fn active(self, action: OverviewControl) -> bool {
-        self.pressed == Some(action) && self.hovered == Some(action)
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum WorkspaceCreationAction {
-    FocusTitle,
-    SelectProfile(WorkspaceProfile),
-    ToggleRoot,
-    OpenIsolation,
-    OpenCapabilities,
-    ToggleNetwork,
-    SelectShare(usize),
-    FocusHostSharePath,
-    FocusWorkspaceSharePath,
-    AddShare,
-    RemoveShare(usize),
-    ToggleShareAccess,
-    CloseIsolation,
-    SaveIsolation,
-    ToggleCapability(WorkspaceCapability),
-    CloseCapabilities,
-    SaveCapabilities,
-    Cancel,
-    Create,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct OverviewChromeState {
+    tint: outpost_tokens::WorkspaceTint,
+    captions: Vec<(String, String, u32)>,
     active: Vec<bool>,
     hovered: Option<usize>,
-    hovered_action: Option<OverviewFooterAction>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3104,78 +3121,24 @@ fn title_position_at(text: &str, caret: usize, width: i32, x: f64) -> usize {
         .unwrap_or(0)
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum WorkspaceCreationPage {
-    Main,
-    Isolation,
-    Capabilities,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum SharePathField {
-    Host,
-    Workspace,
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct WorkspaceCreationState {
     target_index: usize,
     title_input: String,
-    editing_title: bool,
     profile: WorkspaceProfile,
     root_access: RootAccess,
     network_access: NetworkAccess,
     disabled_capabilities: BTreeSet<WorkspaceCapability>,
-    administrator_disabled_capabilities: BTreeSet<WorkspaceCapability>,
     shares: Vec<FolderShare>,
-    selected_share: Option<usize>,
     share_access: ShareAccess,
     host_share_path_input: String,
     workspace_share_path_input: String,
-    editing_share_path: Option<SharePathField>,
-    page: WorkspaceCreationPage,
-    allowed_profiles: [bool; 3],
-    root_locked: bool,
-    network_locked: bool,
-    launch_error: Option<String>,
 }
-
-impl Default for WorkspaceCreationState {
-    fn default() -> Self {
-        Self {
-            target_index: 1,
-            title_input: String::new(),
-            editing_title: false,
-            profile: WorkspaceProfile::HostAccess,
-            root_access: RootAccess::Allowed,
-            network_access: NetworkAccess::Enabled,
-            disabled_capabilities: BTreeSet::new(),
-            administrator_disabled_capabilities: BTreeSet::new(),
-            shares: Vec::new(),
-            selected_share: None,
-            share_access: ShareAccess::ReadOnly,
-            host_share_path_input: String::new(),
-            workspace_share_path_input: String::new(),
-            editing_share_path: None,
-            page: WorkspaceCreationPage::Main,
-            allowed_profiles: [true; 3],
-            root_locked: false,
-            network_locked: false,
-            launch_error: None,
-        }
-    }
-}
-
 impl WorkspaceCreationState {
-    fn constrained_by(policy: &MachinePolicy) -> Self {
-        let administrator_disabled_capabilities = WorkspaceCapability::ALL
-            .into_iter()
-            .filter(|capability| !policy.capability_allowed(*capability))
-            .collect::<BTreeSet<_>>();
+    fn for_workspace(policy: &MachinePolicy, target_index: usize) -> Self {
         Self {
-            target_index: 1,
-            title_input: String::new(),
-            editing_title: false,
+            target_index,
+            title_input: default_workspace_name(target_index),
             profile: policy.first_allowed_profile(),
             root_access: if policy.root_access_allowed() {
                 RootAccess::Allowed
@@ -3187,52 +3150,15 @@ impl WorkspaceCreationState {
             } else {
                 NetworkAccess::Disabled
             },
-            disabled_capabilities: administrator_disabled_capabilities.clone(),
-            administrator_disabled_capabilities,
+            disabled_capabilities: WorkspaceCapability::ALL
+                .into_iter()
+                .filter(|c| !policy.capability_allowed(*c))
+                .collect(),
             shares: Vec::new(),
-            selected_share: None,
             share_access: ShareAccess::ReadOnly,
             host_share_path_input: String::new(),
             workspace_share_path_input: String::new(),
-            editing_share_path: None,
-            page: WorkspaceCreationPage::Main,
-            allowed_profiles: [
-                policy.allows_profile(WorkspaceProfile::HostAccess),
-                policy.allows_profile(WorkspaceProfile::Ephemeral),
-                policy.allows_profile(WorkspaceProfile::Sandboxed),
-            ],
-            root_locked: !policy.root_access_allowed(),
-            network_locked: !policy.network_access_allowed(),
-            launch_error: None,
         }
-    }
-
-    fn profile_allowed(&self, profile: WorkspaceProfile) -> bool {
-        self.allowed_profiles[match profile {
-            WorkspaceProfile::HostAccess => 0,
-            WorkspaceProfile::Ephemeral => 1,
-            WorkspaceProfile::Sandboxed => 2,
-        }]
-    }
-
-    fn isolated_profile(&self) -> bool {
-        self.profile != WorkspaceProfile::HostAccess
-    }
-
-    fn capability_enabled(&self, capability: WorkspaceCapability) -> bool {
-        !self.disabled_capabilities.contains(&capability)
-    }
-
-    fn capability_locked(&self, capability: WorkspaceCapability) -> bool {
-        self.administrator_disabled_capabilities
-            .contains(&capability)
-    }
-
-    fn for_workspace(policy: &MachinePolicy, target_index: usize) -> Self {
-        let mut creation = Self::constrained_by(policy);
-        creation.target_index = target_index;
-        creation.title_input = default_workspace_name(target_index);
-        creation
     }
 }
 
@@ -3258,19 +3184,6 @@ fn parse_workspace_share(value: &str) -> Option<FolderShare> {
         return None;
     }
     FolderShare::new(id, path, workspace_path, access).ok()
-}
-
-fn workspace_root_access_detail(profile: WorkspaceProfile, network: NetworkAccess) -> &'static str {
-    match profile {
-        WorkspaceProfile::HostAccess => "Permits normal authenticated sudo on the host.",
-        WorkspaceProfile::Ephemeral => {
-            "Permits authenticated sudo; every unshared filesystem change is discarded."
-        }
-        WorkspaceProfile::Sandboxed if network == NetworkAccess::Disabled => {
-            "Permits authenticated sudo inside the isolated, offline Workspace."
-        }
-        WorkspaceProfile::Sandboxed => "Permits authenticated sudo inside the isolated Workspace.",
-    }
 }
 
 fn next_share_id(shares: &[FolderShare]) -> u64 {
@@ -3326,33 +3239,9 @@ fn commit_pending_workspace_share(creation: &mut WorkspaceCreationState) -> Resu
     let share = FolderShare::new(id, path, workspace_path, creation.share_access)
         .map_err(|error| format!("That folder cannot be shared: {error}"))?;
     creation.shares.push(share);
-    creation.selected_share = None;
     creation.host_share_path_input.clear();
     creation.workspace_share_path_input.clear();
-    creation.editing_share_path = None;
     Ok(true)
-}
-
-fn save_workspace_isolation(creation: &mut WorkspaceCreationState) -> Result<(), String> {
-    commit_pending_workspace_share(creation)?;
-    creation.page = WorkspaceCreationPage::Main;
-    creation.editing_share_path = None;
-    Ok(())
-}
-
-fn next_share_path_field(field: SharePathField, reverse: bool) -> Option<SharePathField> {
-    match (field, reverse) {
-        (SharePathField::Host, false) => Some(SharePathField::Workspace),
-        (SharePathField::Workspace, true) => Some(SharePathField::Host),
-        (SharePathField::Workspace, false) | (SharePathField::Host, true) => None,
-    }
-}
-
-fn toggled_share_access(access: ShareAccess) -> ShareAccess {
-    match access {
-        ShareAccess::ReadOnly => ShareAccess::ReadWrite,
-        ShareAccess::ReadWrite => ShareAccess::ReadOnly,
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3369,6 +3258,32 @@ enum WorkspaceCloseDisposition {
 }
 
 impl DirectOutput {
+    fn restore_cpu_output(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        for scanout in &mut self.scanouts {
+            scanout.pixels.fill(0);
+            self.device
+                .map_dumb_buffer(&mut scanout.buffer)?
+                .as_mut()
+                .fill(0);
+        }
+        self.device.set_crtc(
+            self.crtc,
+            Some(self.scanouts[0].framebuffer),
+            (0, 0),
+            &[self.connector],
+            Some(self.mode),
+        )?;
+        self.gpu = None;
+        self.front = 0;
+        self.flip_pending = false;
+        self.flip_deadline = None;
+        self.pending_damage = [
+            vec![Rectangle::from_size(self.physical_size)],
+            vec![Rectangle::from_size(self.physical_size)],
+        ];
+        Ok(())
+    }
+
     fn has_pending_damage(&self) -> bool {
         self.pending_damage.iter().any(|damage| !damage.is_empty())
     }
@@ -3389,10 +3304,6 @@ impl DirectOutput {
         self.overview_menu_state = None;
         self.workspace_close_confirmation_buffer = None;
         self.workspace_close_confirmation_state = None;
-        self.overview_power_buffer = None;
-        self.overview_power_state = None;
-        self.workspace_creation_buffer = None;
-        self.workspace_creation_state = None;
         self.notification_toasts = None;
         for pending in &mut self.pending_damage {
             pending.push(Rectangle::from_size(self.physical_size));
@@ -3405,6 +3316,7 @@ impl DirectOutput {
         background: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.overview_wallpaper = create_overview_wallpaper(self.physical_size, background)?;
+        self.overview_chrome_state.tint = workspace_tint(background);
         self.overview_chrome = create_overview_chrome(
             self.physical_size,
             self.size,
@@ -3464,24 +3376,137 @@ impl DirectOutput {
         overview_hover: Option<OverviewHoverFrame>,
         overview_context_menu: Option<OverviewContextMenu>,
         workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
-        overview_power_open: Option<OverviewInteraction>,
-        workspace_creation: Option<WorkspaceCreationState>,
-        native_settings: &[(WlSurface, CoreRect)],
+        native_shell: &[(WlSurface, CoreRect)],
         screensaver: Option<&MemoryRenderBuffer>,
         session_fade_alpha: f32,
+        sleep_fade_alpha: f32,
         damage: &[Rectangle<i32, Physical>],
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let back = 1 - self.front;
+        let framebuffer;
+        if let Some(mut gpu) = self.gpu.take() {
+            let mut dmabuf = gpu.scanouts[back].dmabuf.clone();
+            let result = (|| {
+                let mut target = gpu.renderer.bind(&mut dmabuf)?;
+                self.draw(
+                    &mut gpu.renderer,
+                    &mut target,
+                    workspaces,
+                    workspace_models,
+                    workspace_active,
+                    view_mode,
+                    transition_views,
+                    pointer_location,
+                    cursor_image,
+                    dnd_icon,
+                    cursor_buffer,
+                    cursor_shape,
+                    overview_hover,
+                    overview_context_menu,
+                    workspace_close_confirmation,
+                    native_shell,
+                    screensaver,
+                    session_fade_alpha,
+                    sleep_fade_alpha,
+                    damage,
+                )
+            })();
+            framebuffer = gpu.scanouts[back].framebuffer;
+            self.gpu = Some(gpu);
+            result?;
+        } else {
+            let mut pixels = std::mem::take(&mut self.scanouts[back].pixels);
+            let pitch = self.scanouts[back].buffer.pitch() as usize;
+            let result = (|| {
+                // SAFETY: pixels stay allocated until the target and image drop.
+                let mut image: pixman::Image<'static, 'static> = unsafe {
+                    pixman::Image::from_raw_mut(
+                        pixman::FormatCode::X8R8G8B8,
+                        self.physical_size.w as usize,
+                        self.physical_size.h as usize,
+                        pixels.as_mut_ptr().cast(),
+                        pitch,
+                        false,
+                    )?
+                };
+                let mut target = renderer.bind(&mut image)?;
+                self.draw(
+                    renderer,
+                    &mut target,
+                    workspaces,
+                    workspace_models,
+                    workspace_active,
+                    view_mode,
+                    transition_views,
+                    pointer_location,
+                    cursor_image,
+                    dnd_icon,
+                    cursor_buffer,
+                    cursor_shape,
+                    overview_hover,
+                    overview_context_menu,
+                    workspace_close_confirmation,
+                    native_shell,
+                    screensaver,
+                    session_fade_alpha,
+                    sleep_fade_alpha,
+                    damage,
+                )
+            })();
+            self.scanouts[back].pixels = pixels;
+            let drawn_damage = result?;
+            let scanout = &mut self.scanouts[back];
+            let mut mapping = self.device.map_dumb_buffer(&mut scanout.buffer)?;
+            copy_scanout_damage(
+                &scanout.pixels,
+                mapping.as_mut(),
+                pitch,
+                self.physical_size,
+                &drawn_damage,
+            );
+            framebuffer = scanout.framebuffer;
+        }
+        self.device
+            .page_flip(self.crtc, framebuffer, control::PageFlipFlags::EVENT, None)?;
+        self.front = back;
+        self.flip_pending = true;
+        self.flip_deadline = Some(Instant::now() + Duration::from_secs(1));
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw<R: DesktopBackend>(
+        &mut self,
+        renderer: &mut R,
+        target: &mut R::Framebuffer<'_>,
+        workspaces: &[WorkspaceBuffers],
+        workspace_models: &[Workspace],
+        workspace_active: &[bool],
+        view_mode: ViewMode,
+        transition_views: Option<&[WorkspaceView]>,
+        pointer_location: Point<f64, Logical>,
+        cursor_image: &CursorImageStatus,
+        dnd_icon: Option<&WlSurface>,
+        cursor_buffer: &MemoryRenderBuffer,
+        cursor_shape: CursorShape,
+        overview_hover: Option<OverviewHoverFrame>,
+        overview_context_menu: Option<OverviewContextMenu>,
+        workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
+        native_shell: &[(WlSurface, CoreRect)],
+        screensaver: Option<&MemoryRenderBuffer>,
+        session_fade_alpha: f32,
+        sleep_fade_alpha: f32,
+        damage: &[Rectangle<i32, Physical>],
+    ) -> Result<Vec<Rectangle<i32, Physical>>, Box<dyn std::error::Error>>
+    where
+        R::Error: 'static,
+        R::TextureId: Clone + Send + 'static,
+    {
         let chrome_state = OverviewChromeState {
+            tint: self.overview_chrome_state.tint,
+            captions: self.overview_captions.clone(),
             active: workspace_active.to_vec(),
             hovered: overview_hover.as_ref().map(|frame| frame.summary.workspace),
-            hovered_action: (view_mode == ViewMode::Overview
-                && overview_context_menu.is_none()
-                && workspace_close_confirmation.is_none()
-                && overview_power_open.is_none()
-                && workspace_creation.is_none()
-                && native_settings.is_empty())
-            .then(|| overview_footer_action_at(self.size, pointer_location))
-            .flatten(),
         };
         let chrome_changed = self.overview_chrome_state != chrome_state;
         for pending in &mut self.pending_damage {
@@ -3491,7 +3516,10 @@ impl DirectOutput {
             }
         }
         let back = 1 - self.front;
-        let damage = std::mem::take(&mut self.pending_damage[back]);
+        let damage = disjoint_output_damage(
+            std::mem::take(&mut self.pending_damage[back]),
+            self.physical_size,
+        );
         if chrome_changed {
             self.overview_chrome = create_overview_chrome(
                 self.physical_size,
@@ -3605,59 +3633,6 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
-        if self.overview_power_state != overview_power_open {
-            self.overview_power_buffer = overview_power_open
-                .map(|interaction| {
-                    create_overview_power_panel(
-                        self.physical_size,
-                        self.size,
-                        self.scale,
-                        interaction,
-                    )
-                })
-                .transpose()?;
-            self.overview_power_state = overview_power_open;
-        }
-        let overview_power = self
-            .overview_power_buffer
-            .as_ref()
-            .map(|buffer| {
-                MemoryRenderBufferRenderElement::from_buffer(
-                    renderer,
-                    (0.0, 0.0),
-                    buffer,
-                    None,
-                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
-                    Some(self.size.to_logical(1)),
-                    Kind::Unspecified,
-                )
-            })
-            .transpose()?;
-        if self.workspace_creation_state != workspace_creation {
-            self.workspace_creation_buffer = workspace_creation
-                .clone()
-                .map(|creation| {
-                    create_workspace_creation(self.physical_size, self.size, self.scale, creation)
-                })
-                .transpose()?;
-            self.workspace_creation_state = workspace_creation;
-        }
-        let workspace_creation = self
-            .workspace_creation_buffer
-            .as_ref()
-            .map(|buffer| {
-                MemoryRenderBufferRenderElement::from_buffer(
-                    renderer,
-                    (0.0, 0.0),
-                    buffer,
-                    None,
-                    Some(Rectangle::from_size(self.physical_size.to_logical(1)).to_f64()),
-                    Some(self.size.to_logical(1)),
-                    Kind::Unspecified,
-                )
-            })
-            .transpose()?;
-
         let zoom_notice = self
             .zoom_notice
             .as_ref()
@@ -3701,6 +3676,19 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
+        let sleep_transition = (sleep_fade_alpha > 0.0)
+            .then(|| {
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (0.0, 0.0),
+                    &self.sleep_transition_overlay,
+                    Some(sleep_fade_alpha),
+                    None,
+                    Some(self.size.to_logical(1)),
+                    Kind::Unspecified,
+                )
+            })
+            .transpose()?;
         let session_transition = (session_fade_alpha > 0.0)
             .then(|| {
                 MemoryRenderBufferRenderElement::from_buffer(
@@ -3715,44 +3703,19 @@ impl DirectOutput {
             })
             .transpose()?;
         {
-            let scanout = &mut self.scanouts[back];
-            let pitch = scanout.buffer.pitch() as usize;
-            let bytes = &mut scanout.pixels;
-            // SAFETY: the Pixman image is dropped before these owned pixels
-            // can be resized or copied into the scanout. Pitch matches allocation.
-            let mut image: pixman::Image<'static, 'static> = unsafe {
-                pixman::Image::from_raw_mut(
-                    pixman::FormatCode::X8R8G8B8,
-                    self.physical_size.w as usize,
-                    self.physical_size.h as usize,
-                    bytes.as_mut_ptr().cast(),
-                    pitch,
-                    false,
-                )?
-            };
             let views = transition_views.map_or_else(
                 || workspace_views(workspace_models, workspace_active, self.size, view_mode),
                 <[WorkspaceView]>::to_vec,
             );
             let elements = views
                 .iter()
-                .map(|view| {
-                    MemoryRenderBufferRenderElement::from_buffer(
-                        renderer,
-                        view.rect.loc.to_f64().to_physical(self.scale),
-                        &workspaces[view.index].framebuffer,
-                        Some(view.alpha),
-                        Some(workspace_view_source(view, self.scale)),
-                        Some(view.rect.size),
-                        Kind::Unspecified,
-                    )
-                })
+                .map(|view| renderer.workspace_element(&workspaces[view.index], view, self.scale))
                 .collect::<Result<Vec<_>, _>>()?;
             let force_owned_cursor =
                 overview_uses_default_cursor(view_mode) || cursor_shape != CursorShape::Arrow;
             let cursor_location = compositor_cursor_location(pointer_location, cursor_shape);
-            let named_cursor = (force_owned_cursor
-                || matches!(cursor_image, CursorImageStatus::Named(_)))
+            let named_cursor = ((!self.cursor.as_ref().is_some_and(|c| c.visible()))
+                && (force_owned_cursor || matches!(cursor_image, CursorImageStatus::Named(_))))
             .then(|| {
                 MemoryRenderBufferRenderElement::from_buffer(
                     renderer,
@@ -3765,7 +3728,7 @@ impl DirectOutput {
                 )
             })
             .transpose()?;
-            let surface_cursor: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> =
+            let surface_cursor: Vec<WaylandSurfaceRenderElement<R>> =
                 if !force_owned_cursor && let CursorImageStatus::Surface(surface) = cursor_image {
                     let hotspot = with_states(surface, |states| {
                         states
@@ -3789,7 +3752,7 @@ impl DirectOutput {
                 } else {
                     Vec::new()
                 };
-            let dnd_icon: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = dnd_icon
+            let dnd_icon: Vec<WaylandSurfaceRenderElement<R>> = dnd_icon
                 .map(|surface| {
                     render_elements_from_surface_tree(
                         renderer,
@@ -3801,7 +3764,7 @@ impl DirectOutput {
                     )
                 })
                 .unwrap_or_default();
-            let native_elements: Vec<WaylandSurfaceRenderElement<PixmanRenderer>> = native_settings
+            let native_elements: Vec<WaylandSurfaceRenderElement<R>> = native_shell
                 .iter()
                 .flat_map(|(surface, geometry)| {
                     let origin = surface_tree_origin(*geometry, xdg_window_geometry(surface));
@@ -3815,8 +3778,7 @@ impl DirectOutput {
                     )
                 })
                 .collect();
-            let mut target = renderer.bind(&mut image)?;
-            let mut frame = renderer.render(&mut target, self.physical_size, Transform::Normal)?;
+            let mut frame = renderer.render(target, self.physical_size, Transform::Normal)?;
             // Overview intentionally leaves background around its Workspace
             // cards, so cursor-only damage must restore those uncovered pixels
             // before the visible elements are composited.
@@ -3834,12 +3796,6 @@ impl DirectOutput {
                 }
                 if let Some(confirmation) = confirmation {
                     draw_render_elements(&mut frame, self.scale, &[confirmation], &damage)?;
-                }
-                if let Some(power) = overview_power {
-                    draw_render_elements(&mut frame, self.scale, &[power], &damage)?;
-                }
-                if let Some(creation) = workspace_creation {
-                    draw_render_elements(&mut frame, self.scale, &[creation], &damage)?;
                 }
 
                 draw_render_elements(&mut frame, self.scale, &native_elements, &damage)?;
@@ -3861,34 +3817,18 @@ impl DirectOutput {
             if let Some(transition) = session_transition {
                 draw_render_elements(&mut frame, self.scale, &[transition], &damage)?;
             }
+            if let Some(transition) = sleep_transition {
+                draw_render_elements(&mut frame, self.scale, &[transition], &damage)?;
+            }
             frame.finish()?.wait()?;
         }
-        let scanout = &mut self.scanouts[back];
-        let pitch = scanout.buffer.pitch() as usize;
-        let mut mapping = self.device.map_dumb_buffer(&mut scanout.buffer)?;
-        copy_scanout_damage(
-            &scanout.pixels,
-            mapping.as_mut(),
-            pitch,
-            self.physical_size,
-            &damage,
-        );
-        drop(mapping);
-        self.device.page_flip(
-            self.crtc,
-            self.scanouts[back].framebuffer,
-            control::PageFlipFlags::EVENT,
-            None,
-        )?;
-        self.front = back;
-        self.flip_pending = true;
-        self.flip_deadline = Some(Instant::now() + Duration::from_secs(1));
-        Ok(())
+        Ok(damage)
     }
 }
 
 impl Drop for DirectOutput {
     fn drop(&mut self) {
+        self.cursor = None;
         if self.device.is_active() {
             let _ = self.device.set_crtc(self.crtc, None, (0, 0), &[], None);
         }
@@ -3901,11 +3841,19 @@ impl Drop for DirectOutput {
     }
 }
 
-mod native_settings;
-use native_settings::NativeSettings;
+mod idle;
+mod idle_integration;
+mod native_shell;
+mod workspace_creation;
+use native_shell::NativeShell;
 
 struct State {
-    native_settings: NativeSettings,
+    idle_runtime: idle::Runtime,
+    hardware_keys: hardware_keys::Worker,
+    held_hardware_keys: hardware_keys::HeldKeys,
+    hardware_notice_id: Option<u64>,
+    shortcut_recording_until: Option<Instant>,
+    native_shell: NativeShell,
     greeter_mode: bool,
     session_lock: Option<SessionLock>,
     screensaver: screensaver::Controller,
@@ -3933,6 +3881,8 @@ struct State {
     next_clipboard_capture_id: u64,
     seat_state: SeatState<Self>,
     seat: Seat<Self>,
+    touch: touch::Contacts,
+    gestures: gestures::Gestures,
     pointer_location: Point<f64, Logical>,
     cursor_image: CursorImageStatus,
     dnd_icon: Option<WlSurface>,
@@ -3952,6 +3902,8 @@ struct State {
     pending_input_at: Option<Instant>,
     start_time: Instant,
     session_fade_started: Option<Instant>,
+    session_fade_pending: bool,
+    session_handoff_announced: bool,
     _session: LibSeatSession,
     output: DirectOutput,
     wl_output: Output,
@@ -3982,8 +3934,6 @@ struct State {
     workspace_resource_samples: Vec<Option<WorkspaceResourceSample>>,
     overview_context_menu: Option<OverviewContextMenu>,
     workspace_close_confirmation: Option<WorkspaceCloseConfirmation>,
-    overview_power_open: bool,
-    overview_interaction: OverviewInteraction,
     workspace_creation: Option<WorkspaceCreationState>,
     workspace_title_edit: Option<WorkspaceTitleEdit>,
     interactive_action: Option<InteractiveAction>,
@@ -4109,9 +4059,11 @@ impl State {
     }
 
     fn lock_session(&mut self) -> Result<(), String> {
+        self.clear_window_previews();
         if self.greeter_mode || self.session_lock.is_some() {
             return Ok(());
         }
+        self.cancel_touch();
         self.screensaver.lock();
         self.output_dirty = true;
         self.full_output_damage = true;
@@ -4146,10 +4098,14 @@ impl State {
         };
         if status.success() {
             let previous_view = lock.previous_view;
+            self.cancel_touch();
             self.session_lock = None;
             self.lock_client = None;
             self.workspace_models[0].set_modal(None);
-            self.workspace_models[0].set_rail_width(outpost_tokens::RAIL_WIDTH);
+            self.workspace_models[0].set_rail(
+                self.preferences.workspace_rails[0].0,
+                self.preferences.workspace_rails[0].1,
+            );
             self.view_mode = previous_view;
             self.screensaver.unlock(Instant::now());
             self.output_dirty = true;
@@ -4182,10 +4138,14 @@ impl State {
             }
             return;
         }
+        if self.saver_inhibited() {
+            return;
+        }
         let settings = self.effective_screensaver_settings();
         match self.screensaver.advance(now, settings) {
             screensaver::Advance::None => {}
             screensaver::Advance::Started => {
+                self.cancel_touch();
                 self.active_screensaver = self.choose_screensaver();
                 self.output_dirty = true;
                 self.full_output_damage = true;
@@ -4226,7 +4186,7 @@ impl State {
 
     fn shell_workspace_for_pid(&mut self, pid: u32) -> Option<usize> {
         if self
-            .native_settings
+            .native_shell
             .child
             .as_mut()
             .is_some_and(|child| child.id() == pid && matches!(child.try_wait(), Ok(None)))
@@ -4554,7 +4514,10 @@ impl State {
                 return;
             }
         };
+        let mut counts_changed = false;
         for (workspace, snapshot) in snapshots {
+            counts_changed |= self.workspace_resource_samples[workspace].map_or(0, |s| s.app_count)
+                != snapshot.app_count;
             let cpu_tenths_percent = self.workspace_resource_samples[workspace]
                 .and_then(|previous| cpu_tenths_percent(previous, snapshot));
             self.workspace_resource_samples[workspace] = Some(WorkspaceResourceSample {
@@ -4567,7 +4530,9 @@ impl State {
                 process_count: snapshot.process_count,
             });
         }
-        if self.overview_hovered.is_some() {
+        if self.overview_hovered.is_some()
+            || (counts_changed && self.view_mode == ViewMode::Overview)
+        {
             self.output_dirty = true;
             self.full_output_damage = true;
         }
@@ -4970,7 +4935,11 @@ impl State {
         audit.sync_data()
     }
 
-    fn publish_window_state(&self, workspace: usize) -> io::Result<()> {
+    fn publish_window_state(
+        &self,
+        workspace: usize,
+        focused: Option<(usize, WindowId)>,
+    ) -> io::Result<()> {
         let mut contents = String::from("v2\n");
         for window in self.workspace_models[workspace].stack() {
             let Some(record) = self.surfaces.iter().find(|record| {
@@ -5002,6 +4971,8 @@ impl State {
                     .unwrap_or(false)
                 {
                     "minimized"
+                } else if focused == Some((workspace, *window)) {
+                    "focused"
                 } else {
                     "visible"
                 },
@@ -5009,19 +4980,37 @@ impl State {
             ));
         }
         let path = window_state_path(workspace);
+        if std::fs::read_to_string(&path).ok().as_deref() == Some(&contents) {
+            return Ok(());
+        }
         let temporary = path.with_extension("tmp");
         std::fs::write(&temporary, contents)?;
         std::fs::rename(temporary, path)
     }
 
     fn publish_all_window_state(&self) {
+        self.publish_window_focus(self.focused_client_window());
+    }
+
+    fn publish_window_focus(&self, focused: Option<(usize, WindowId)>) {
         for workspace in 0..self.workspace_models.len() {
-            if let Err(error) = self.publish_window_state(workspace) {
+            if let Err(error) = self.publish_window_state(workspace, focused) {
                 tracing::warn!(
                     ?error,
                     workspace = workspace + 1,
                     "could not publish window state"
                 );
+            }
+        }
+    }
+
+    fn clear_window_previews(&mut self) {
+        for workspace in 0..self.workspace_models.len() {
+            if self.workspace_models[workspace]
+                .preview_window(None)
+                .unwrap_or(false)
+            {
+                self.damage_workspace(workspace, false);
             }
         }
     }
@@ -5142,7 +5131,6 @@ impl State {
                 outpost_tokens::runtime_path(&format!("outpost-firefox-workspace-{workspace}"));
             prepare_firefox_profile(
                 &profile,
-                percent,
                 self.preferences.appearance_for(workspace - 1),
                 self.preferences.theme_for(workspace - 1),
                 self.preferences.accent_for(workspace - 1),
@@ -5178,6 +5166,13 @@ impl State {
         )?;
         self.preferences.workspace_backgrounds[workspace] = background.to_owned();
         self.persist_preferences();
+        // Rebuild the cached workspace, not only the final output composite.
+        self.scheduler.damage(
+            self.workspace_models[workspace].id(),
+            core_rect(self.output.size),
+            true,
+        );
+        self.output_dirty = true;
         self.full_output_damage = true;
         Ok(())
     }
@@ -5189,6 +5184,11 @@ impl State {
         self.output
             .set_overview_background(background)
             .map_err(|error| format!("Overview background could not be applied: {error}"))?;
+        publish_shell_tint(
+            outpost_tokens::runtime_path("outpost-workspace-0.tint"),
+            workspace_tint(background),
+        )
+        .map_err(|error| format!("Overview controls could not update their palette: {error}"))?;
         self.preferences.overview_background = background.to_owned();
         self.persist_preferences();
         self.full_output_damage = true;
@@ -5196,6 +5196,7 @@ impl State {
     }
 
     fn apply_zoom(&mut self, zoom_percent: u16) -> Result<(), String> {
+        self.cancel_touch();
         if !ZOOM_STEPS.contains(&zoom_percent) {
             return Err("The requested desktop zoom is not available.".to_owned());
         }
@@ -5218,6 +5219,7 @@ impl State {
             Some(OutputScale::Fractional(self.output.scale)),
             Some((0, 0).into()),
         );
+        self.reconfigure_native_shell();
         let output = core_rect(self.output.size);
         for workspace in &mut self.workspace_models {
             workspace.resize_output(output);
@@ -5238,7 +5240,7 @@ impl State {
             });
         }
         for index in 0..self.workspace_models.len() {
-            let rail_height = self.output.size.h;
+            let rail_geometry = self.workspace_models[index].rail_geometry();
             let work_area = self.workspace_models[index].work_area();
             for record in self
                 .surfaces
@@ -5246,7 +5248,7 @@ impl State {
                 .filter(|record| record.workspace == index)
             {
                 let size = match record.role {
-                    SurfaceRole::Rail => Some((outpost_tokens::RAIL_WIDTH, rail_height)),
+                    SurfaceRole::Rail => Some((rail_geometry.width, rail_geometry.height)),
                     SurfaceRole::Empty => Some((work_area.width, work_area.height)),
                     _ => None,
                 };
@@ -5367,6 +5369,10 @@ impl State {
     }
 
     fn notification_at_pointer(&self) -> Option<(usize, CoreRect)> {
+        self.notification_at(self.pointer_location)
+    }
+
+    fn notification_at(&self, location: Point<f64, Logical>) -> Option<(usize, CoreRect)> {
         notification_toast_rects(
             self.output.size,
             self.preferences.notification_location,
@@ -5374,12 +5380,7 @@ impl State {
         )
         .into_iter()
         .enumerate()
-        .find(|(_, frame)| {
-            frame.contains(CorePoint::new(
-                self.pointer_location.x,
-                self.pointer_location.y,
-            ))
-        })
+        .find(|(_, frame)| frame.contains(CorePoint::new(location.x, location.y)))
     }
 
     fn refresh_notification_toasts(
@@ -5433,9 +5434,18 @@ impl State {
     }
 
     fn recover_stalled_output(&mut self) {
+        if self.idle_runtime.display_asleep {
+            return;
+        }
         let device = &self.output.device;
         let crtc = self.output.crtc;
-        let framebuffer = self.output.scanouts[self.output.front].framebuffer;
+        let framebuffer = self
+            .output
+            .gpu
+            .as_ref()
+            .map_or(self.output.scanouts[self.output.front].framebuffer, |gpu| {
+                gpu.scanouts[self.output.front].framebuffer
+            });
         let connector = self.output.connector;
         let mode = self.output.mode;
         let recovery = recover_pending_flip(
@@ -5467,9 +5477,11 @@ impl State {
         ) {
             return wait;
         }
-        let timeout = self.render_timeout_base();
+        let timeout = self.render_timeout_base().min(Duration::from_millis(200));
         if screensaver_worker::pending() {
             timeout.min(Duration::from_millis(2))
+        } else if self.hardware_keys.pending() || self.held_hardware_keys.repeating() {
+            timeout.min(Duration::from_millis(16))
         } else {
             timeout
         }
@@ -5485,9 +5497,12 @@ impl State {
             .filter(|toast| !toast.hovered)
             .map(|toast| toast.remaining)
             .min();
-        let screensaver_timeout = self
-            .screensaver
-            .next_deadline(self.effective_screensaver_settings())
+        let screensaver_timeout = (!self.saver_inhibited())
+            .then(|| {
+                self.screensaver
+                    .next_deadline(self.effective_screensaver_settings())
+            })
+            .flatten()
             .map(|deadline| deadline.saturating_duration_since(now));
         let screensaver_animation_active =
             self.screensaver.active_started_at().is_some() || self.screensaver_preview.is_some();
@@ -5571,7 +5586,11 @@ impl State {
 
     fn focused_client_window(&self) -> Option<(usize, WindowId)> {
         let surface = self.seat.get_keyboard()?.current_focus()?;
-        let root = Self::root_surface(&surface);
+        self.client_window_for_surface(&surface)
+    }
+
+    fn client_window_for_surface(&self, surface: &WlSurface) -> Option<(usize, WindowId)> {
+        let root = Self::root_surface(surface);
         if let Some(record) = self.surfaces.iter().find(|record| record.surface == root)
             && let SurfaceRole::Client(window) = record.role
         {
@@ -5610,14 +5629,17 @@ impl State {
             SurfaceRole::Rail => Some((
                 record.workspace,
                 PopupRole::Overlay,
-                CorePoint::new(0.0, 0.0),
+                CorePoint::new(
+                    self.workspace_models[record.workspace].rail_geometry().x as f64,
+                    self.workspace_models[record.workspace].rail_geometry().y as f64,
+                ),
             )),
             SurfaceRole::Empty => Some((
                 record.workspace,
                 PopupRole::Overlay,
                 CorePoint::new(
                     f64::from(self.workspace_models[record.workspace].work_area().x),
-                    0.0,
+                    f64::from(self.workspace_models[record.workspace].work_area().y),
                 ),
             )),
             SurfaceRole::Modal(owner) => {
@@ -5633,6 +5655,7 @@ impl State {
     }
 
     fn remove_popup_surface(&mut self, surface: &WlSurface) {
+        self.cancel_touch_surface(surface);
         let Some(index) = self
             .popups
             .iter()
@@ -5681,6 +5704,7 @@ impl State {
     }
 
     fn remove_toplevel_surface(&mut self, surface: &WlSurface) {
+        self.cancel_touch_surface(surface);
         let Some(index) = self
             .surfaces
             .iter()
@@ -5855,12 +5879,16 @@ impl State {
     }
 
     fn view_target(&self) -> Option<ViewTarget> {
+        self.view_target_at(self.pointer_location)
+    }
+
+    fn view_target_at(&self, location: Point<f64, Logical>) -> Option<ViewTarget> {
         let (workspace_index, workspace_point) = view_hit(
             &self.workspace_models,
             &self.workspace_active,
             self.output.size,
             self.view_mode,
-            self.pointer_location,
+            location,
         )?;
         let model = self.workspace_models.get(workspace_index)?;
         let target = model
@@ -5872,16 +5900,7 @@ impl State {
                 model.window_geometry(window)?,
                 Some(window),
             ),
-            SceneTarget::Rail => (
-                SurfaceRole::Rail,
-                CoreRect::new(
-                    model.output().x,
-                    model.output().y,
-                    model.work_area().x - model.output().x,
-                    model.output().height,
-                ),
-                None,
-            ),
+            SceneTarget::Rail => (SurfaceRole::Rail, model.rail_geometry(), None),
             SceneTarget::EmptyState => (SurfaceRole::Empty, model.work_area(), None),
             SceneTarget::Popup { surface, owner } => {
                 let popup = self.popups.iter().find(|popup| popup.id == surface)?;
@@ -5929,7 +5948,7 @@ impl State {
     }
 
     fn classify_toplevel(&mut self, surface: &ToplevelSurface) {
-        if self.classify_native_settings(surface) {
+        if self.classify_native_shell(surface) {
             return;
         }
         let Some(record_index) = self
@@ -6031,7 +6050,8 @@ impl State {
                 let work_area = self.workspace_models[workspace].work_area();
                 (work_area.width, work_area.height)
             } else {
-                (outpost_tokens::RAIL_WIDTH, self.output.size.h)
+                let rail = self.workspace_models[workspace].rail_geometry();
+                (rail.width, rail.height)
             };
             surface.with_pending_state(|state| {
                 state.states.set(xdg_toplevel::State::Activated);
@@ -6165,7 +6185,7 @@ impl State {
             is_workflow_panel(role, parent_is_rail, requested.size.w, requested.size.h);
         let status_popup =
             is_status_popup(role, parent_is_rail, requested.size.w, requested.size.h);
-        let (geometry, configured_local) = if workflow_panel {
+        let (mut geometry, mut configured_local) = if workflow_panel {
             rail_panel_geometry(
                 parent_origin,
                 requested,
@@ -6184,6 +6204,20 @@ impl State {
                 self.workspace_models[workspace].output(),
             )
         };
+        if workflow_panel || status_popup {
+            let work = self.workspace_models[workspace].work_area();
+            geometry = anchor_rail_popup(
+                self.workspace_models[workspace].rail_edge(),
+                status_popup,
+                work,
+                geometry,
+            );
+            configured_local.loc = (
+                geometry.x - parent_origin.x as i32,
+                geometry.y - parent_origin.y as i32,
+            )
+                .into();
+        }
         Some(PopupPlacement {
             workspace,
             role,
@@ -6356,6 +6390,59 @@ impl State {
             }
         }
         match words.as_slice() {
+            ["v1", "shortcut-record", mode @ ("begin" | "end")] => {
+                if requesting_workspace.is_some() || !self.global_settings_visible() {
+                    return Err("Open Global Settings to record a shortcut.".into());
+                }
+                self.shortcut_recording_until =
+                    (*mode == "begin").then(|| Instant::now() + Duration::from_secs(15));
+                self.held_hardware_keys = hardware_keys::HeldKeys::default();
+                Ok(())
+            }
+            ["v1", "shortcut", action, value] => {
+                if requesting_workspace.is_some() || !self.global_settings_visible() {
+                    return Err("Shortcuts belong to Global Settings.".into());
+                }
+                let action = ShortcutAction::parse(action).ok_or("Unknown shortcut action")?;
+                let binding = match *value {
+                    "none" => None,
+                    "default" => action.default_binding(),
+                    value => Some(ShortcutBinding::parse(value).ok_or("Invalid shortcut")?),
+                };
+                let mut updated = self.preferences.clone();
+                updated.shortcuts.set(action, binding)?;
+                updated
+                    .save(&self.preferences_path)
+                    .map_err(|e| format!("Could not save shortcut: {e}"))?;
+                self.preferences = updated;
+                self.shortcut_recording_until = None;
+                Ok(())
+            }
+            ["v1", "workspace-create", token, fields @ ..] => {
+                if requesting_workspace.is_some() || !self.native_shell_visible() {
+                    return Err("Workspace creation is unavailable.".into());
+                }
+                self.submit_workspace_creation(token, fields)
+            }
+            ["v1", "workspace-create-cancel", token] => {
+                if requesting_workspace.is_some() {
+                    return Err("Workspace creation is unavailable.".into());
+                }
+                self.cancel_workspace_creation(token)
+            }
+            ["v1", "overview-action", action] => {
+                if requesting_workspace.is_some() || !self.native_shell_visible() {
+                    return Err("Overview controls are not available.".into());
+                }
+                match *action {
+                    "new-workspace" => self.open_workspace_creation(),
+                    "lock" => self.apply_overview_power_action(OverviewPowerAction::Lock),
+                    "logout" => self.apply_overview_power_action(OverviewPowerAction::Logout),
+                    "restart" => self.apply_overview_power_action(OverviewPowerAction::Restart),
+                    "power-off" => self.apply_overview_power_action(OverviewPowerAction::PowerOff),
+                    _ => Err("Unknown Overview action.".into()),
+                }
+            }
             ["v1", "system-settings"] => self.open_native_settings(),
             ["v1", "system-settings", page] => self.open_native_settings_page(page),
             ["v1", "overview-background-for-login"] => {
@@ -6365,6 +6452,7 @@ impl State {
                 update_login_background(&self.preferences.overview_background)
             }
             ["v1", "screensaver-preview"] => {
+                self.held_hardware_keys = hardware_keys::HeldKeys::default();
                 let now = Instant::now();
                 let settings = self.effective_screensaver_settings();
                 let _ = self.screensaver.input(now, settings);
@@ -6561,6 +6649,21 @@ impl State {
                 }
                 Err("The requested new-window placement is not available.".to_owned())
             }
+            ["v1", "rail-edge", value] | ["v1", "rail-size", value] => {
+                let index = requesting_workspace.ok_or("Rail settings require a Workspace.")?;
+                let mut rail = self.preferences.workspace_rails[index];
+                if words[1] == "rail-edge" {
+                    rail.0 = RailEdge::parse(value).ok_or("Unknown rail edge.")?;
+                } else {
+                    rail.1 = value
+                        .parse::<i32>()
+                        .ok()
+                        .filter(|n| outpost_tokens::RAIL_SIZES.contains(n))
+                        .ok_or("Rail size must be Small (44), Medium (56), or Large (68).")?;
+                }
+                self.apply_workspace_rail(index, rail);
+                Ok(())
+            }
             ["v1", "appearance", mode] => {
                 let workspace =
                     requesting_workspace.ok_or("Application appearance requires a Workspace.")?;
@@ -6653,6 +6756,33 @@ impl State {
                     return Err("Keep at least one screensaver selected.".into());
                 }
                 self.preferences.screensaver_pool = pool;
+                self.persist_preferences();
+                Ok(())
+            }
+            ["v1", "idle-setting", key, value] => {
+                if requesting_workspace.is_some() || !self.global_settings_visible() {
+                    return Err("Idle controls belong to Global Settings.".into());
+                }
+                let mut settings = self.preferences.idle.clone();
+                settings.set(key, value).map_err(str::to_owned)?;
+                if key.starts_with("hot-corner.")
+                    && outpost_platform::idle::CornerAction::parse(value)
+                        .is_some_and(|a| a.inhibits_saver())
+                    && self.saver_inhibition_managed()
+                {
+                    return Err(
+                        "Automatic screen locking is managed by administrator policy.".into(),
+                    );
+                }
+                if *key == "display-sleep-seconds"
+                    && settings.display_sleep_seconds.is_some()
+                    && self.display_sleep_property().is_err()
+                {
+                    return Err("Display sleep is unavailable on this output.".into());
+                }
+                self.preferences.idle = settings;
+                self.idle_runtime.corners = idle::Corners::default();
+                self.idle_runtime.activity(Instant::now());
                 self.persist_preferences();
                 Ok(())
             }
@@ -6896,6 +7026,43 @@ impl State {
             ["v1", "zoom", percent] => parse_zoom_percent(percent)
                 .ok_or_else(|| "The requested desktop zoom is not available.".to_owned())
                 .and_then(|percent| self.apply_zoom(percent)),
+            ["v1", "audio-feedback"] => {
+                self.hardware_keys.audio_feedback();
+                Ok(())
+            }
+            ["v1", "preview-window", workspace, window] => {
+                let workspace = parse_workspace(workspace, self.workspace_models.len())
+                    .ok_or("That Workspace is not available.")?;
+                if requesting_workspace.is_some_and(|owner| owner != workspace)
+                    || self.session_lock.is_some()
+                    || self.view_transition.is_some()
+                    || self.view_mode != ViewMode::Workspace(workspace)
+                {
+                    return Err("Window preview is not available here.".into());
+                }
+                let window = if *window == "none" {
+                    None
+                } else {
+                    Some(WindowId(window.parse().map_err(|_| "Invalid window")?))
+                };
+                if window.is_some()
+                    && !self.workspace_models[workspace]
+                        .rail_geometry()
+                        .contains(CorePoint::new(
+                            self.pointer_location.x,
+                            self.pointer_location.y,
+                        ))
+                {
+                    return Err("Pointer has left the rail.".into());
+                }
+                if self.workspace_models[workspace]
+                    .preview_window(window)
+                    .map_err(|_| "That window is not available.")?
+                {
+                    self.damage_workspace(workspace, false);
+                }
+                Ok(())
+            }
             ["v1", "activate-window", workspace, window] => {
                 let workspace = parse_workspace(workspace, self.workspace_models.len())
                     .ok_or_else(|| "That Workspace is not available.".to_owned())?;
@@ -7058,7 +7225,6 @@ impl State {
             ));
             prepare_firefox_profile(
                 &profile,
-                self.preferences.application_scale_percent,
                 self.preferences.appearance_for(workspace),
                 self.preferences.theme_for(workspace),
                 self.preferences.accent_for(workspace),
@@ -7214,14 +7380,138 @@ impl State {
     }
 
     fn render_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let accelerated = self.output.gpu.is_some();
+        match self.render_frame_if_dirty() {
+            Err(error) if transient_output_access_error(error.as_ref()) => {
+                // DRM access may disappear during system suspend without a seat
+                // deactivation event. Preserve GPU resources and the locked session.
+                self.defer_output_recovery();
+                tracing::warn!(%error, "display access temporarily unavailable; retaining session for recovery");
+                Ok(())
+            }
+            Err(error) if accelerated => {
+                tracing::warn!(%error, "GPU desktop failed; restoring CPU composition");
+                if let Err(restore_error) = self.output.restore_cpu_output() {
+                    if transient_output_access_error(restore_error.as_ref()) {
+                        self.defer_output_recovery();
+                        tracing::warn!(%restore_error, "CPU scanout temporarily unavailable; retaining session for recovery");
+                        return Ok(());
+                    }
+                    return Err(restore_error);
+                }
+                for (buffers, workspace) in self
+                    .workspace_buffers
+                    .iter_mut()
+                    .zip(&self.workspace_models)
+                {
+                    buffers.gpu = None;
+                    self.scheduler
+                        .damage(workspace.id(), workspace.output(), false);
+                }
+                self.full_output_damage = true;
+                self.output_dirty = true;
+                Ok(())
+            }
+            result => result,
+        }
+    }
+
+    fn defer_output_recovery(&mut self) {
+        self.output.flip_pending = true;
+        self.output.flip_deadline = Some(Instant::now() + Duration::from_secs(1));
+        self.output_dirty = true;
+        self.full_output_damage = true;
+    }
+
+    fn sync_hardware_cursor(&mut self) {
+        if !self.output.device.is_active() {
+            return;
+        }
+        let owned = overview_uses_default_cursor(self.view_mode)
+            || self.cursor_shape != CursorShape::Arrow
+            || matches!(self.cursor_image, CursorImageStatus::Named(_));
+        let hidden = self.screensaver_preview.is_some()
+            || self.screensaver.is_covering()
+            || self.session_fade_started.is_some()
+            || self.session_fade_pending
+            || self.idle_runtime.sleep_fade.is_some();
+        let Some(cursor) = self.output.cursor.as_mut() else {
+            return;
+        };
+        let before = cursor.visible();
+        let result = cursor.update(
+            (owned && !hidden).then_some(self.cursor_shape),
+            self.pointer_location,
+            self.output.scale,
+        );
+        let after = match result {
+            Ok(visible) => visible,
+            Err(error) => {
+                tracing::info!(%error, "hardware cursor unavailable; using scene cursor");
+                self.output.cursor = None;
+                false
+            }
+        };
+        if before != after {
+            self.full_output_damage = true;
+            self.output_dirty = true;
+        }
+    }
+
+    fn render_frame_if_dirty(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.sync_hardware_cursor();
+        // Keep the isolated renderer working while a previous frame awaits scanout.
+        // Rendering the next scene must not wait for the desktop's page flip.
+        if self.output.device.is_active()
+            && let Some(started) = self
+                .screensaver_preview
+                .map(|p| p.started_at)
+                .or_else(|| self.screensaver.active_started_at())
+        {
+            let _ = screensaver_pixels(
+                self.output.physical_size,
+                self.screensaver_preview
+                    .map_or(self.active_screensaver, |p| p.kind),
+                Instant::now().saturating_duration_since(started),
+                self.preferences.reduced_motion,
+            );
+        }
         if self.screensaver_preview.is_none() && !self.screensaver.is_covering() {
             screensaver_worker::reset();
+            SCREENSAVER_UPLOAD.with(|cache| *cache.borrow_mut() = None);
         } else if screensaver_worker::poll() {
+            // A completed animation frame is not urgent input. Present it on the
+            // animation cadence; the screensaver cover already damages the output.
             self.output_dirty = true;
-            self.full_output_damage = true;
         }
         self.prune_dead_surfaces();
         let now = Instant::now();
+        if self.session_fade_pending {
+            let rails_ready = self
+                .workspace_active
+                .iter()
+                .enumerate()
+                .all(|(index, active)| {
+                    !active
+                        || self.surfaces.iter().any(|record| {
+                            record.workspace == index
+                                && record.role == SurfaceRole::Rail
+                                && with_renderer_surface_state(&record.surface, |state| {
+                                    state.buffer().is_some()
+                                })
+                                .unwrap_or(false)
+                        })
+                });
+            // Do not leave a failed shell hidden forever; recovery remains available.
+            if rails_ready
+                || now.saturating_duration_since(self.start_time) >= Duration::from_secs(8)
+            {
+                self.session_fade_pending = false;
+                self.session_fade_started = Some(now);
+                self.output_dirty = true;
+                self.full_output_damage = true;
+            }
+        }
         self.refresh_notification_toasts(now)?;
         self.refresh_workspace_resource_samples(now);
         if self
@@ -7233,7 +7523,10 @@ impl State {
             self.output_dirty = true;
             self.full_output_damage = true;
         }
-        if !self.output.device.is_active() || self.output.flip_pending {
+        if !self.output.device.is_active()
+            || self.output.flip_pending
+            || self.idle_runtime.display_asleep
+        {
             return Ok(());
         }
         if !compositor_frame_needed(
@@ -7282,6 +7575,7 @@ impl State {
             );
             render_workspace(
                 &mut self.renderer,
+                self.output.gpu.as_mut(),
                 &mut self.workspace_buffers[index],
                 &self.workspace_models[index],
                 &self.surfaces,
@@ -7351,11 +7645,24 @@ impl State {
             .transpose()?;
         if !output_damage.is_empty() || self.output.has_pending_damage() {
             let output_render_started = Instant::now();
-            let native_surfaces = if self.native_settings_visible() {
-                self.native_settings.surfaces()
+            let native_surfaces = if self.native_shell_visible() {
+                self.native_shell.surfaces()
             } else {
                 Vec::new()
             };
+            self.output.overview_captions = self
+                .workspace_active
+                .iter()
+                .enumerate()
+                .map(|(index, _)| {
+                    let summary = self.overview_workspace_summary(index);
+                    (
+                        summary.title.clone(),
+                        summary.profile_label().to_owned(),
+                        self.overview_workspace_stats(index).app_count,
+                    )
+                })
+                .collect();
             self.output.render(
                 &mut self.renderer,
                 &self.workspace_buffers,
@@ -7371,26 +7678,37 @@ impl State {
                 overview_hover,
                 self.overview_context_menu,
                 self.workspace_close_confirmation,
-                self.overview_power_open
-                    .then_some(self.overview_interaction),
-                self.workspace_creation.clone(),
                 &native_surfaces,
                 screensaver_buffer.as_ref(),
-                session_fade_alpha(
-                    self.session_fade_started,
-                    animation_now,
-                    self.preferences.reduced_motion,
-                ),
+                if self.session_fade_pending {
+                    1.0
+                } else {
+                    session_fade_alpha(
+                        self.session_fade_started,
+                        animation_now,
+                        self.preferences.reduced_motion,
+                    )
+                },
+                self.idle_runtime.sleep_fade.as_ref().map_or(0.0, |fade| {
+                    fade.alpha(animation_now, self.preferences.reduced_motion)
+                }),
                 &output_damage,
             )?;
-            self.next_content_frame_at = animation_now
-                + if self.screensaver.active_started_at().is_some()
-                    || self.screensaver_preview.is_some()
-                {
-                    SCREENSAVER_FRAME_INTERVAL
-                } else {
-                    CONTENT_FRAME_INTERVAL
-                };
+            if let Some(fade) = self.idle_runtime.sleep_fade.as_mut()
+                && fade.alpha(animation_now, self.preferences.reduced_motion) >= 1.0
+            {
+                fade.black_submitted = true;
+            }
+            self.next_content_frame_at = self
+                .screensaver_preview
+                .map(|preview| preview.started_at)
+                .or_else(|| self.screensaver.active_started_at())
+                .map_or(animation_now + CONTENT_FRAME_INTERVAL, |started| {
+                    // Draw time belongs inside this frame's budget, not after it.
+                    // Basing this on completion skips a slot whenever rendering
+                    // crosses the clock boundary, causing 16/33 ms judder.
+                    next_screensaver_frame(started, animation_now)
+                });
             self.cursor_damage.clear();
             if let CursorImageStatus::Surface(surface) = &self.cursor_image {
                 let elapsed = self.start_time.elapsed().as_millis() as u32;
@@ -7419,6 +7737,20 @@ impl State {
                 self.metrics.max_input_to_present_us.max(latency_us);
         }
         self.metrics.output_frames += 1;
+        if !self.greeter_mode
+            && !self.session_handoff_announced
+            && !self.session_fade_pending
+            && self.session_fade_started.is_some()
+            && let Ok(token) = env::var(outpost_login_manager::handoff::TOKEN_ENV)
+        {
+            let path = outpost_tokens::runtime_path(outpost_login_manager::handoff::READY_NAME);
+            if !outpost_login_manager::handoff::is_ready(&path, &token) {
+                let temporary = path.with_extension("new");
+                std::fs::write(&temporary, token)?;
+                std::fs::rename(temporary, path)?;
+            }
+            self.session_handoff_announced = true;
+        }
         let shell_rails = self
             .surfaces
             .iter()
@@ -7476,8 +7808,8 @@ impl State {
                 self.metrics.frame_callbacks += send_frames(&popup.surface, elapsed) as u64;
             }
         }
-        if self.native_settings_visible() {
-            for (surface, _) in self.native_settings.surfaces() {
+        if self.native_shell_visible() {
+            for (surface, _) in self.native_shell.surfaces() {
                 self.metrics.frame_callbacks += send_frames(&surface, elapsed) as u64;
             }
         }
@@ -7502,6 +7834,15 @@ impl State {
             if self.view_mode == ViewMode::Overview {
                 self.set_overview_hovered(hovered);
             }
+        }
+        if self
+            .idle_runtime
+            .sleep_fade
+            .as_ref()
+            .is_some_and(|fade| !fade.black_submitted)
+        {
+            self.output_dirty = true;
+            self.full_output_damage = true;
         }
         if self.view_transition.is_some() {
             self.output_dirty = true;
@@ -7539,7 +7880,7 @@ impl State {
 
     fn mark_surface_dirty(&mut self, surface: &WlSurface) {
         let root = Self::root_surface(surface);
-        if self.native_settings.owns(&root) {
+        if self.native_shell.owns(&root) {
             self.output_dirty = true;
             self.full_output_damage = true;
             return;
@@ -7603,8 +7944,11 @@ impl State {
     }
 
     fn damage_cursor_motion(&mut self, previous: Point<f64, Logical>) {
-        self.damage_cursor_at(previous);
-        self.damage_cursor_at(self.pointer_location);
+        self.sync_hardware_cursor();
+        if !self.output.cursor.as_ref().is_some_and(|c| c.visible()) {
+            self.damage_cursor_at(previous);
+            self.damage_cursor_at(self.pointer_location);
+        }
         if self.dnd_icon.is_some() {
             self.damage_dnd_icon_at(previous);
             self.damage_dnd_icon_at(self.pointer_location);
@@ -7655,7 +7999,11 @@ impl State {
     }
 
     fn set_view_mode(&mut self, view_mode: ViewMode, input_at: Instant) {
+        self.gestures.remember(self.view_mode);
+        self.gestures.remember(view_mode);
         if self.view_mode != view_mode {
+            self.clear_window_previews();
+            self.cancel_touch();
             let now = Instant::now();
             let from = self
                 .view_transition
@@ -7691,10 +8039,26 @@ impl State {
             });
             self.overview_context_menu = None;
             self.workspace_close_confirmation = None;
-            self.overview_power_open = false;
             self.workspace_creation = None;
             self.workspace_title_edit = None;
             self.view_mode = view_mode;
+            if let ViewMode::Workspace(workspace) = view_mode {
+                let focus = self.workspace_models[workspace]
+                    .focused()
+                    .and_then(|window| {
+                        self.surfaces
+                            .iter()
+                            .find(|record| {
+                                record.workspace == workspace
+                                    && record.role == SurfaceRole::Client(window)
+                            })
+                            .map(|record| record.surface.clone())
+                    });
+                if let Some(keyboard) = self.seat.get_keyboard() {
+                    keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+                }
+            }
+
             // Overview hover overlays use final card geometry. Activating one
             // while the card is still zooming can composite a stationary edge
             // over moving Workspace content, so resolve hover on completion.
@@ -7710,70 +8074,6 @@ impl State {
             }
             tracing::info!(view = view_mode.label(), "Outpost view changed");
         }
-    }
-
-    fn overview_modal_open(&self) -> bool {
-        self.view_mode == ViewMode::Overview && self.overview_power_open
-    }
-
-    fn overview_control_at_pointer(&self) -> Option<OverviewControl> {
-        if self.overview_power_open {
-            overview_power_action(self.output.size, self.pointer_location, 0x110)
-                .map(OverviewControl::Power)
-        } else {
-            None
-        }
-    }
-
-    fn activate_overview_control(&mut self, control: OverviewControl) {
-        let result = match control {
-            OverviewControl::Power(action) => self.apply_overview_power_action(action),
-        };
-        self.overview_interaction.pressed = None;
-        if let Err(error) = result {
-            let _ = self.add_notification("Action unavailable", error, Instant::now());
-        }
-        self.output_dirty = true;
-        self.full_output_damage = true;
-    }
-
-    fn overview_keyboard(&mut self, key: u32, pressed: bool, reverse: bool) {
-        if key == keysyms::KEY_Escape && pressed {
-            self.overview_power_open = false;
-            self.overview_interaction = OverviewInteraction::default();
-        } else if (key == keysyms::KEY_Tab || key == keysyms::KEY_ISO_Left_Tab) && pressed {
-            let controls: Vec<OverviewControl> = if self.overview_power_open {
-                [
-                    OverviewPowerAction::Lock,
-                    OverviewPowerAction::Logout,
-                    OverviewPowerAction::Restart,
-                    OverviewPowerAction::PowerOff,
-                    OverviewPowerAction::Close,
-                ]
-                .into_iter()
-                .map(OverviewControl::Power)
-                .collect()
-            } else {
-                Vec::new()
-            };
-            self.overview_interaction
-                .focus_next(&controls, reverse || key == keysyms::KEY_ISO_Left_Tab);
-        } else if [
-            keysyms::KEY_Return,
-            keysyms::KEY_KP_Enter,
-            keysyms::KEY_space,
-        ]
-        .contains(&key)
-        {
-            if pressed {
-                self.overview_interaction.hovered = self.overview_interaction.focused;
-                self.overview_interaction.pressed = self.overview_interaction.focused;
-            } else if let Some(action) = self.overview_interaction.release() {
-                self.activate_overview_control(action);
-            }
-        }
-        self.output_dirty = true;
-        self.full_output_damage = true;
     }
 
     fn update_overview_hover(&mut self) {
@@ -7796,23 +8096,12 @@ impl State {
             }
             return;
         }
-        if self.native_settings_visible() {
+        if self.native_modal_visible() {
             self.set_overview_hovered(None);
             return;
         }
-        if self.overview_modal_open() {
-            let hovered = self.overview_control_at_pointer();
-            if self.overview_interaction.hovered != hovered {
-                self.overview_interaction.hovered = hovered;
-                self.overview_interaction.focused = None;
-                self.output_dirty = true;
-                self.full_output_damage = true;
-            }
-        }
-
         let hovered = (self.view_mode == ViewMode::Overview
             && self.workspace_close_confirmation.is_none()
-            && !self.overview_power_open
             && self.workspace_creation.is_none()
             && self.overview_context_menu.is_none())
         .then(|| {
@@ -7933,6 +8222,33 @@ impl State {
         tracing::info!(workspace = workspace + 1, "Workspace closed from Overview");
     }
 
+    fn apply_workspace_rail(&mut self, index: usize, rail: (RailEdge, i32)) {
+        self.clear_window_previews();
+        self.cancel_touch();
+        self.preferences.workspace_rails[index] = rail;
+        self.workspace_models[index].set_rail(rail.0, rail.1);
+        self.persist_preferences();
+        let r = self.workspace_models[index].rail_geometry();
+        let work = self.workspace_models[index].work_area();
+        for record in self.surfaces.iter().filter(|r| r.workspace == index) {
+            let size = match record.role {
+                SurfaceRole::Rail => Some((r.width, r.height)),
+                SurfaceRole::Empty => Some((work.width, work.height)),
+                _ => None,
+            };
+            if let Some(size) = size {
+                record
+                    .toplevel
+                    .with_pending_state(|state| state.size = Some(size.into()));
+                record.toplevel.send_configure();
+            }
+        }
+        self.configure_workspace(index);
+        self.damage_workspace(index, true);
+        self.output_dirty = true;
+        self.full_output_damage = true;
+    }
+
     fn add_workspace(&mut self, creation: WorkspaceCreationState) -> Result<usize, String> {
         let title = normalize_workspace_title(&creation.title_input, creation.target_index);
         if let Some(index) = self.workspace_active.iter().position(|active| !active) {
@@ -7949,6 +8265,7 @@ impl State {
             })?;
             self.workspace_active[index] = true;
             self.preferences.active_workspaces[index] = true;
+            self.apply_workspace_rail(index, (RailEdge::Bottom, outpost_tokens::RAIL_WIDTH));
             self.persist_preferences();
             self.scheduler.damage(
                 self.workspace_models[index].id(),
@@ -7993,6 +8310,10 @@ impl State {
             core_rect(self.output.size),
             outpost_tokens::RAIL_WIDTH,
         );
+        workspace.set_rail(
+            self.preferences.workspace_rails[index].0,
+            self.preferences.workspace_rails[index].1,
+        );
         workspace.set_layout_mode(self.preferences.layouts[index]);
         workspace.set_focus_policy(self.preferences.focus[index]);
         workspace.set_new_window_placement(self.preferences.placements[index]);
@@ -8000,6 +8321,7 @@ impl State {
             self.output.physical_size,
             index,
             &self.preferences.workspace_backgrounds[index],
+            false,
         )
         .map_err(|error| format!("The Workspace graphics could not be created: {error}"))?;
         let mut shell = spawn_workspace_shell(
@@ -8062,177 +8384,10 @@ impl State {
         Ok(index)
     }
 
-    fn apply_workspace_creation_action(
-        &mut self,
-        action: WorkspaceCreationAction,
-    ) -> Result<(), String> {
-        let Some(mut creation) = self.workspace_creation.clone() else {
-            return Ok(());
-        };
-        if action != WorkspaceCreationAction::Create {
-            creation.launch_error = None;
-        }
-        match action {
-            WorkspaceCreationAction::SelectProfile(profile) => {
-                if !self.machine_policy.allows_profile(profile) {
-                    return Err("That Workspace profile is disabled by machine policy".to_owned());
-                }
-                creation.profile = profile;
-                if profile == WorkspaceProfile::HostAccess {
-                    creation.network_access = NetworkAccess::Enabled;
-                    creation.shares.clear();
-                    creation.selected_share = None;
-                    creation.page = WorkspaceCreationPage::Main;
-                }
-            }
-            WorkspaceCreationAction::FocusTitle => {
-                creation.editing_title = true;
-            }
-            WorkspaceCreationAction::ToggleRoot => {
-                if !self.machine_policy.root_access_allowed() {
-                    return Err("Root access is disabled by machine policy".to_owned());
-                }
-                creation.root_access = match creation.root_access {
-                    RootAccess::Blocked => RootAccess::Allowed,
-                    RootAccess::Allowed => RootAccess::Blocked,
-                };
-            }
-            WorkspaceCreationAction::OpenIsolation => {
-                if creation.isolated_profile() {
-                    creation.page = WorkspaceCreationPage::Isolation;
-                }
-            }
-            WorkspaceCreationAction::OpenCapabilities => {
-                creation.page = WorkspaceCreationPage::Capabilities;
-            }
-            WorkspaceCreationAction::ToggleNetwork => {
-                if !creation.isolated_profile() {
-                    creation.network_access = NetworkAccess::Enabled;
-                    creation.page = WorkspaceCreationPage::Main;
-                    self.workspace_creation = Some(creation);
-                    return Ok(());
-                }
-                if !self.machine_policy.network_access_allowed() {
-                    return Err("Network access is disabled by machine policy".to_owned());
-                }
-                creation.network_access = match creation.network_access {
-                    NetworkAccess::Enabled => NetworkAccess::Disabled,
-                    NetworkAccess::Disabled => NetworkAccess::Enabled,
-                };
-            }
-            WorkspaceCreationAction::SelectShare(index) => {
-                if index < creation.shares.len() {
-                    creation.selected_share = Some(index);
-                    creation.share_access = creation.shares[index].access();
-                    creation.editing_share_path = None;
-                }
-            }
-            WorkspaceCreationAction::FocusHostSharePath => {
-                creation.editing_share_path = Some(SharePathField::Host);
-                creation.selected_share = None;
-            }
-            WorkspaceCreationAction::FocusWorkspaceSharePath => {
-                creation.editing_share_path = Some(SharePathField::Workspace);
-                creation.selected_share = None;
-            }
-            WorkspaceCreationAction::AddShare => {
-                commit_pending_workspace_share(&mut creation)?;
-            }
-            WorkspaceCreationAction::RemoveShare(index) => {
-                if index < creation.shares.len() {
-                    creation.shares.remove(index);
-                    creation.selected_share = creation
-                        .selected_share
-                        .filter(|selected| *selected != index)
-                        .map(|selected| selected.saturating_sub(usize::from(selected > index)))
-                        .or_else(|| {
-                            index
-                                .checked_sub(1)
-                                .or_else(|| (!creation.shares.is_empty()).then_some(0))
-                        });
-                }
-            }
-            WorkspaceCreationAction::ToggleShareAccess => {
-                let access = toggled_share_access(creation.share_access);
-                if access == ShareAccess::ReadWrite
-                    && !self.machine_policy.read_write_shares_allowed()
-                {
-                    return Err("Read/write shares are disabled by machine policy".to_owned());
-                }
-                creation.share_access = access;
-            }
-            WorkspaceCreationAction::CloseIsolation => {
-                save_workspace_isolation(&mut creation)?;
-            }
-            WorkspaceCreationAction::SaveIsolation => {
-                save_workspace_isolation(&mut creation)?;
-            }
-            WorkspaceCreationAction::ToggleCapability(capability) => {
-                if !workspace_capability_backend_available(capability) {
-                    return Err(format!(
-                        "{} is unavailable in this Outpost build",
-                        workspace_capability_title(capability)
-                    ));
-                }
-                if creation.capability_locked(capability) {
-                    return Err(format!(
-                        "{} is disabled by administrator policy",
-                        workspace_capability_title(capability)
-                    ));
-                }
-                if !creation.disabled_capabilities.remove(&capability) {
-                    creation.disabled_capabilities.insert(capability);
-                }
-            }
-            WorkspaceCreationAction::CloseCapabilities
-            | WorkspaceCreationAction::SaveCapabilities => {
-                creation.page = WorkspaceCreationPage::Main;
-            }
-            WorkspaceCreationAction::Cancel => {
-                self.workspace_creation = None;
-                if self.view_transition.is_none() {
-                    self.update_overview_hover();
-                }
-                self.output_dirty = true;
-                self.full_output_damage = true;
-                return Ok(());
-            }
-            WorkspaceCreationAction::Create => {
-                creation.editing_title = false;
-                creation.launch_error = None;
-                if creation.profile == WorkspaceProfile::HostAccess {
-                    creation.network_access = NetworkAccess::Enabled;
-                    creation.shares.clear();
-                } else {
-                    commit_pending_workspace_share(&mut creation)?;
-                }
-                match self.add_workspace(creation.clone()) {
-                    Ok(_) => {
-                        self.workspace_creation = None;
-                        return Ok(());
-                    }
-                    Err(error) => {
-                        creation.launch_error = Some(workspace_launch_error_detail(&error));
-                        self.workspace_creation = Some(creation);
-                        self.output_dirty = true;
-                        self.full_output_damage = true;
-                        return Err(error);
-                    }
-                }
-            }
-        }
-        self.workspace_creation = Some(creation);
-        self.output_dirty = true;
-        self.full_output_damage = true;
-        Ok(())
-    }
-
     fn apply_overview_power_action(&mut self, action: OverviewPowerAction) -> Result<(), String> {
-        self.overview_power_open = false;
         self.output_dirty = true;
         self.full_output_damage = true;
         match action {
-            OverviewPowerAction::Close => Ok(()),
             OverviewPowerAction::Lock => self.lock_session(),
             OverviewPowerAction::Logout => start_session_action(SessionAction::Logout)
                 .map_err(|error| format!("Log out could not be started: {error}")),
@@ -8344,6 +8499,12 @@ impl State {
     }
 
     fn begin_move(&mut self, surface: &ToplevelSurface, serial: Serial) {
+        if !self.begin_touch_interaction(surface, serial, None) {
+            self.begin_pointer_move(surface, serial);
+        }
+    }
+
+    fn begin_pointer_move(&mut self, surface: &ToplevelSurface, serial: Serial) {
         if self.pressed_serial != Some(serial) {
             return;
         }
@@ -8393,6 +8554,17 @@ impl State {
     }
 
     fn begin_resize(
+        &mut self,
+        surface: &ToplevelSurface,
+        serial: Serial,
+        edges: xdg_toplevel::ResizeEdge,
+    ) {
+        if !self.begin_touch_interaction(surface, serial, Some(edges)) {
+            self.begin_pointer_resize(surface, serial, edges);
+        }
+    }
+
+    fn begin_pointer_resize(
         &mut self,
         surface: &ToplevelSurface,
         serial: Serial,
@@ -8675,14 +8847,145 @@ impl State {
         Ok(())
     }
 
-    fn process_input(&mut self, event: InputEvent<LibinputInputBackend>) {
+    fn hardware_action(&mut self, action: hardware_keys::Action) {
+        if (self.greeter_mode || self.session_lock.is_some()) && !action.allowed_when_locked() {
+            return;
+        }
+        match action {
+            ShortcutAction::Overview => {
+                self.set_view_mode(ViewMode::Overview, Instant::now());
+                return;
+            }
+            ShortcutAction::Settings => {
+                if let Err(error) = self.open_native_settings() {
+                    tracing::warn!(%error, "settings shortcut failed");
+                }
+                return;
+            }
+            ShortcutAction::Lock => {
+                if let Err(error) = self.lock_session() {
+                    tracing::warn!(%error, "lock shortcut failed");
+                }
+                return;
+            }
+            _ => {}
+        }
+        if action == hardware_keys::Action::Screenshot {
+            // Never export a stale unlocked frame from the greeter/lock transition.
+            if self.greeter_mode
+                || self.session_lock.is_some()
+                || self.screensaver.is_covering()
+                || self.hardware_keys.pending()
+            {
+                return;
+            }
+            let mut capture = if let Some(gpu) = self.output.gpu.as_mut() {
+                match gpu.capture(self.output.front, self.output.physical_size) {
+                    Ok(frame) => frame,
+                    Err(error) => {
+                        tracing::warn!(%error, "screenshot readback failed");
+                        return;
+                    }
+                }
+            } else {
+                let scanout = &self.output.scanouts[self.output.front];
+                hardware_keys::Capture {
+                    pixels: scanout.pixels.clone(),
+                    width: self.output.physical_size.w,
+                    height: self.output.physical_size.h,
+                    stride: scanout.buffer.pitch() as i32,
+                }
+            };
+            if let Some(cursor) = self.output.cursor.as_ref() {
+                cursor.overlay_capture(&mut capture);
+            }
+            self.hardware_keys.capture(capture);
+        } else {
+            self.hardware_keys.submit(action);
+        }
+    }
+
+    fn advance_hardware_keys(&mut self) {
+        if let Some(action) = self.held_hardware_keys.tick(Instant::now()) {
+            self.hardware_action(action);
+        }
+        let mut last = None;
+        while let Some(result) = self.hardware_keys.poll() {
+            last = Some(result);
+        }
+        if let Some(result) = last {
+            let detail = match result {
+                Ok(detail) => detail,
+                Err(error) => {
+                    tracing::warn!(%error, "hardware key action failed");
+                    error
+                }
+            };
+            // Reuse a single transient notice rather than stacking key-repeat notifications.
+            let id = *self
+                .hardware_notice_id
+                .get_or_insert(self.next_notification_id);
+            let volume = detail.starts_with("Volume ");
+            if volume && detail != "Volume muted" && detail != "Volume 0%" {
+                hardware_keys::play_volume_tick();
+            }
+            if let Err(error) = self.upsert_application_notification(
+                id,
+                if volume {
+                    "Volume"
+                } else {
+                    "Hardware controls"
+                }
+                .into(),
+                detail,
+            ) {
+                tracing::warn!(%error, "hardware key feedback failed");
+            }
+            if volume && let Some(toast) = self.notification_toasts.iter_mut().find(|t| t.id == id)
+            {
+                toast.remaining = Duration::from_secs(2);
+            }
+        }
+    }
+
+    fn input_deliverable(&mut self, event: &InputEvent<LibinputInputBackend>) -> bool {
+        let waking_display = self.idle_runtime.display_asleep;
         if !matches!(
-            &event,
+            event,
+            InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
+        ) {
+            if self.idle_runtime.sleep_fade.is_some() {
+                self.output_dirty = true;
+                self.full_output_damage = true;
+            }
+            self.idle_runtime.activity(Instant::now());
+            match event {
+                InputEvent::Keyboard { event } => self.idle_runtime.held(
+                    0,
+                    u32::from(event.key_code()),
+                    event.state() == smithay::backend::input::KeyState::Pressed,
+                ),
+                InputEvent::PointerButton { event } => self.idle_runtime.held(
+                    1,
+                    event.button_code(),
+                    event.state() == ButtonState::Pressed,
+                ),
+                _ => {}
+            }
+            if self.idle_runtime.display_asleep
+                && let Err(error) = self.set_display_sleep(false)
+            {
+                tracing::warn!(%error, "display wake failed");
+                return false;
+            }
+        }
+        if !matches!(
+            event,
             InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
         ) {
             let now = Instant::now();
             let settings = self.effective_screensaver_settings();
-            let button_state = match &event {
+            let button_state = match event {
                 InputEvent::PointerButton { event } => Some(event.state()),
                 _ => None,
             };
@@ -8691,7 +8994,7 @@ impl State {
                 .as_mut()
                 .is_some_and(|preview| preview.dismisses_on_input(button_state));
             if self.screensaver_preview.is_some() && !dismiss_preview {
-                return;
+                return false;
             }
             if dismiss_preview {
                 self.screensaver_preview = None;
@@ -8699,25 +9002,40 @@ impl State {
                 self.output_dirty = true;
                 self.full_output_damage = true;
                 tracing::info!("screensaver preview dismissed by consumed input");
-                return;
+                return false;
             }
             match self.screensaver.input(now, settings) {
                 screensaver::InputDisposition::Deliver => {}
                 screensaver::InputDisposition::Consume => {
+                    self.held_hardware_keys = hardware_keys::HeldKeys::default();
                     self.output_dirty = true;
                     self.full_output_damage = true;
                     tracing::info!("screensaver dismissed by consumed wake input");
-                    return;
+                    return false;
                 }
                 screensaver::InputDisposition::ConsumeAndLock => {
+                    self.held_hardware_keys = hardware_keys::HeldKeys::default();
                     self.output_dirty = true;
                     self.full_output_damage = true;
                     if let Err(error) = self.lock_session() {
                         tracing::error!(%error, "wake at lock boundary failed closed");
                     }
-                    return;
+                    return false;
                 }
             }
+        }
+        !waking_display
+    }
+
+    fn process_input(&mut self, event: InputEvent<LibinputInputBackend>) {
+        let deliver = self.input_deliverable(&event);
+        self.process_trackpad_gesture(&event, deliver);
+        if self.process_touch_input(&event, deliver) {
+            return;
+        }
+        if !deliver {
+            self.cancel_touch();
+            return;
         }
         match event {
             InputEvent::DeviceAdded { mut device } => {
@@ -8728,6 +9046,15 @@ impl State {
                 self.input_devices.push(device);
             }
             InputEvent::DeviceRemoved { device } => {
+                self.cancel_touch();
+                self.touch
+                    .entries
+                    .retain(|(name, _), _| name != device.sysname());
+                self.idle_runtime.held.clear();
+                for contact in self.touch.entries.values() {
+                    self.idle_runtime.held(2, contact.id, true);
+                }
+                self.held_hardware_keys = hardware_keys::HeldKeys::default();
                 let sysname = device.sysname().to_owned();
                 self.input_devices
                     .retain(|current| current.sysname() != sysname);
@@ -8746,19 +9073,41 @@ impl State {
                         serial,
                         time,
                         move |state, modifiers, key| {
+                            if state.global_settings_visible()
+                                && state
+                                    .shortcut_recording_until
+                                    .is_some_and(|until| Instant::now() < until)
+                            {
+                                return smithay::input::keyboard::FilterResult::Forward;
+                            }
+                            if key_state == smithay::backend::input::KeyState::Released
+                                && state.held_hardware_keys.release(key_code.raw())
+                            {
+                                return smithay::input::keyboard::FilterResult::Intercept(());
+                            }
+                            let binding = ShortcutBinding::new(
+                                key.modified_sym().raw(),
+                                u8::from(modifiers.shift)
+                                    | (u8::from(modifiers.ctrl) << 1)
+                                    | (u8::from(modifiers.alt) << 2)
+                                    | (u8::from(modifiers.logo) << 3),
+                            );
+                            if let Some(action) = state.preferences.shortcuts.action(binding) {
+                                if let Some(action) = state.held_hardware_keys.key(
+                                    key_code.raw(),
+                                    action,
+                                    key_state == smithay::backend::input::KeyState::Pressed,
+                                    input_at,
+                                ) {
+                                    state.hardware_action(action);
+                                }
+                                return smithay::input::keyboard::FilterResult::Intercept(());
+                            }
                             if state.session_lock.is_some() {
                                 return smithay::input::keyboard::FilterResult::Forward;
                             }
-                            if state.native_settings_visible() {
+                            if state.native_modal_visible() {
                                 return smithay::input::keyboard::FilterResult::Forward;
-                            }
-                            if state.overview_modal_open() {
-                                state.overview_keyboard(
-                                    key.modified_sym().raw(),
-                                    key_state == smithay::backend::input::KeyState::Pressed,
-                                    modifiers.shift,
-                                );
-                                return smithay::input::keyboard::FilterResult::Intercept(());
                             }
                             let keysym = key
                                 .raw_latin_sym_or_raw_current_sym()
@@ -8786,65 +9135,11 @@ impl State {
                                 }
                                 return smithay::input::keyboard::FilterResult::Intercept(());
                             }
-                            if key_state == smithay::backend::input::KeyState::Pressed
-                                && let Some(creation) = state.workspace_creation.as_mut()
-                                && creation.page == WorkspaceCreationPage::Main
-                                && creation.editing_title
-                            {
-                                let modified = key.modified_sym();
-                                if modified.raw() == keysyms::KEY_Escape
-                                    || modified.raw() == keysyms::KEY_Tab
-                                    || modified.raw() == keysyms::KEY_ISO_Left_Tab
-                                    || modified.raw() == keysyms::KEY_Return
-                                    || modified.raw() == keysyms::KEY_KP_Enter
-                                {
-                                    creation.editing_title = false;
-                                } else if edit_workspace_title_input(
-                                    &mut creation.title_input,
-                                    modified.raw(),
-                                    modified.key_char(),
-                                ) {
-                                    state.output_dirty = true;
-                                    state.full_output_damage = true;
-                                }
-                                return smithay::input::keyboard::FilterResult::Intercept(());
-                            }
-                            if key_state == smithay::backend::input::KeyState::Pressed
-                                && let Some(creation) = state.workspace_creation.as_mut()
-                                && creation.page == WorkspaceCreationPage::Isolation
-                                && creation.editing_share_path.is_some()
-                            {
-                                let modified = key.modified_sym();
-                                if modified.raw() == keysyms::KEY_Escape {
-                                    creation.editing_share_path = None;
-                                } else if modified.raw() == keysyms::KEY_Tab
-                                    || modified.raw() == keysyms::KEY_ISO_Left_Tab
-                                {
-                                    creation.editing_share_path =
-                                        creation.editing_share_path.and_then(|field| {
-                                            next_share_path_field(field, modifiers.shift)
-                                        });
-                                    state.output_dirty = true;
-                                    state.full_output_damage = true;
-                                } else if edit_share_path_input(
-                                    match creation.editing_share_path {
-                                        Some(SharePathField::Host) => {
-                                            &mut creation.host_share_path_input
-                                        }
-                                        Some(SharePathField::Workspace) => {
-                                            &mut creation.workspace_share_path_input
-                                        }
-                                        None => unreachable!("editing field checked above"),
-                                    },
-                                    modified.raw(),
-                                    modified.key_char(),
-                                ) {
-                                    state.output_dirty = true;
-                                    state.full_output_damage = true;
-                                }
-                                return smithay::input::keyboard::FilterResult::Intercept(());
-                            }
                             if let Some(view) = keysym.and_then(|keysym| {
+                                if modifiers.ctrl && modifiers.shift && keysym == keysyms::KEY_space
+                                {
+                                    return None;
+                                }
                                 active_navigation_shortcut(
                                     state.view_mode,
                                     &state.workspace_active,
@@ -8877,7 +9172,9 @@ impl State {
                     self.update_overview_hover();
                 }
                 self.damage_cursor_motion(previous);
-                self.update_interactive_action();
+                if !self.touch.dragging() {
+                    self.update_interactive_action();
+                }
                 self.update_cursor_shape();
                 if self.view_transition.is_some() {
                     return;
@@ -8893,7 +9190,9 @@ impl State {
                 }
                 self.update_overview_hover();
                 self.damage_cursor_motion(previous);
-                self.update_interactive_action();
+                if !self.touch.dragging() {
+                    self.update_interactive_action();
+                }
                 self.update_cursor_shape();
                 if self.view_transition.is_some() {
                     return;
@@ -8904,7 +9203,7 @@ impl State {
                 if self.view_transition.is_some() {
                     return;
                 }
-                if (self.view_mode == ViewMode::Overview && !self.native_settings_visible())
+                if (self.view_mode == ViewMode::Overview && self.native_pointer_target().is_none())
                     || self.overview_context_menu.is_some()
                 {
                     return;
@@ -8962,424 +9261,295 @@ impl State {
                 }
             }
             InputEvent::PointerButton { event } => {
-                if transition_blocks_pointer_button(
-                    self.view_transition.is_some(),
-                    self.view_mode,
-                    self.overview_click_intercepted,
-                    event.state(),
-                ) {
-                    // The press that selects a Workspace in Overview starts the
-                    // transition before its matching release arrives. Consume
-                    // that release here, but also clear the interception latch;
-                    // otherwise the first real Workspace click is discarded.
-                    if release_finishes_intercepted_transition(event.state()) {
-                        self.overview_click_intercepted = false;
-                        self.notification_click_intercepted = false;
-                        self.compositor_resize_intercepted = false;
-                        self.pressed_serial = None;
-                    }
-                    return;
+                if self.touch.dragging() {
+                    self.cancel_touch();
                 }
-                if self.native_settings_visible() {
-                    if self.overview_click_intercepted {
-                        if event.state() == ButtonState::Released {
-                            self.overview_click_intercepted = false;
-                        }
-                        return;
-                    }
-                    self.send_pointer_motion(event.time_msec());
-                    if let Some(pointer) = self.seat.get_pointer() {
-                        pointer.button(
-                            self,
-                            &smithay::input::pointer::ButtonEvent {
-                                serial: SERIAL_COUNTER.next_serial(),
-                                time: event.time_msec(),
-                                button: event.button_code(),
-                                state: event.state(),
-                            },
-                        );
-                        pointer.frame(self);
-                    }
-                    return;
-                }
-                if self.overview_modal_open() {
-                    if event.button_code() == 0x110 {
-                        self.overview_interaction.hovered = self.overview_control_at_pointer();
-                        match event.state() {
-                            ButtonState::Pressed => {
-                                self.overview_interaction.pressed =
-                                    self.overview_interaction.hovered;
-                                self.overview_interaction.focused =
-                                    self.overview_interaction.hovered;
-                            }
-                            ButtonState::Released => {
-                                if let Some(action) = self.overview_interaction.release() {
-                                    self.activate_overview_control(action);
-                                }
-                                self.overview_click_intercepted = false;
-                            }
-                        }
-                        self.output_dirty = true;
-                        self.full_output_damage = true;
-                    }
-                    return;
-                }
-                if event.button_code() == 0x110 && self.workspace_title_edit.is_some() {
-                    let edit = self.workspace_title_edit.as_mut().unwrap();
-                    if event.state() == ButtonState::Released {
-                        edit.dragging = false;
-                        self.overview_click_intercepted = false;
-                        return;
-                    }
-                    let rect = overview_layout(self.output.size, &self.workspace_active)
-                        .into_iter()
-                        .find(|(_, index)| *index == edit.workspace)
-                        .map(|(viewport, _)| overview_title_editor_rect(viewport));
-                    if let Some(rect) = rect
-                        && rect.contains(CorePoint::new(
-                            self.pointer_location.x,
-                            self.pointer_location.y,
-                        ))
-                    {
-                        let caret = title_position_at(
-                            &edit.input,
-                            edit.caret,
-                            rect.width,
-                            self.pointer_location.x - f64::from(rect.x),
-                        );
-                        edit.move_to(caret, false);
-                        edit.dragging = true;
-                        self.output_dirty = true;
-                        self.full_output_damage = true;
-                        return;
-                    }
-                    self.finish_workspace_title_edit(true);
-                }
-                let serial = SERIAL_COUNTER.next_serial();
-                match event.state() {
-                    ButtonState::Pressed => {
-                        if self.notification_at_pointer().is_some() {
-                            self.notification_click_intercepted = true;
-                            self.activate_notification_at_pointer(event.button_code());
-                            return;
-                        }
-                        if self.view_mode == ViewMode::Overview && self.workspace_creation.is_some()
-                        {
-                            self.overview_click_intercepted = true;
-                            let creation = self.workspace_creation.as_ref().unwrap();
-                            let action = match creation.page {
-                                WorkspaceCreationPage::Main => workspace_creation_action(
-                                    self.output.size,
-                                    self.pointer_location,
-                                    event.button_code(),
-                                ),
-                                WorkspaceCreationPage::Isolation => workspace_isolation_action(
-                                    self.output.size,
-                                    self.pointer_location,
-                                    event.button_code(),
-                                    creation.shares.len(),
-                                ),
-                                WorkspaceCreationPage::Capabilities => {
-                                    workspace_capabilities_action(
-                                        self.output.size,
-                                        self.pointer_location,
-                                        event.button_code(),
-                                    )
-                                }
-                            };
-                            if let Some(action) = action
-                                && let Err(error) = self.apply_workspace_creation_action(action)
-                            {
-                                let title = if action == WorkspaceCreationAction::Create {
-                                    "Workspace could not be started"
-                                } else {
-                                    "Workspace configuration needs attention"
-                                };
-                                let detail = if action == WorkspaceCreationAction::Create {
-                                    "The complete error is shown in the Workspace dialog."
-                                        .to_owned()
-                                } else {
-                                    error.clone()
-                                };
-                                if let Err(notification_error) =
-                                    self.add_notification(title, detail, Instant::now())
-                                {
-                                    tracing::warn!(
-                                        ?notification_error,
-                                        "could not show Workspace creation failure"
-                                    );
-                                }
-                                tracing::warn!(?error, "could not create Workspace");
-                            }
-                            return;
-                        }
-                        if self.view_mode == ViewMode::Overview
-                            && let Some(action) = overview_footer_action(
-                                self.output.size,
-                                self.pointer_location,
-                                event.button_code(),
-                            )
-                        {
-                            match action {
-                                OverviewFooterAction::NewWorkspace => {
-                                    self.overview_click_intercepted = true;
-                                    let target_index = self
-                                        .workspace_active
-                                        .iter()
-                                        .position(|active| !active)
-                                        .unwrap_or(self.workspace_models.len());
-                                    self.workspace_creation =
-                                        Some(WorkspaceCreationState::for_workspace(
-                                            &self.machine_policy,
-                                            target_index,
-                                        ));
-                                    self.overview_context_menu = None;
-                                    self.workspace_close_confirmation = None;
-                                    self.set_overview_hovered(None);
-                                    self.output_dirty = true;
-                                    self.full_output_damage = true;
-                                    return;
-                                }
-                                OverviewFooterAction::Settings => {
-                                    self.overview_click_intercepted = true;
-                                    if let Err(error) = self.open_native_settings() {
-                                        let _ = self.add_notification(
-                                            "Settings unavailable",
-                                            error,
-                                            Instant::now(),
-                                        );
-                                    }
-                                    self.overview_interaction = OverviewInteraction::default();
-                                    self.overview_context_menu = None;
-                                    self.workspace_close_confirmation = None;
-                                    self.workspace_creation = None;
-                                    self.set_overview_hovered(None);
-                                    self.output_dirty = true;
-                                    self.full_output_damage = true;
-                                    return;
-                                }
-                                OverviewFooterAction::Power => {
-                                    self.overview_click_intercepted = true;
-                                    self.overview_power_open = true;
-                                    self.overview_interaction = OverviewInteraction::default();
-                                    self.overview_context_menu = None;
-                                    self.workspace_close_confirmation = None;
-                                    self.workspace_creation = None;
-                                    self.set_overview_hovered(None);
-                                    self.output_dirty = true;
-                                    self.full_output_damage = true;
-                                    return;
-                                }
-                                OverviewFooterAction::Search => {}
-                            }
-                        }
-                        let target = self.view_target().map(|target| target.0);
-                        let target_is_overlay_popup = target.as_ref().is_some_and(|target| {
-                            self.popups.iter().any(|popup| {
-                                popup.role == PopupRole::Overlay && popup.surface == *target
-                            })
-                        });
-                        if should_dismiss_overlay_popups(
-                            self.direct_surface_role(target.as_ref()),
-                            target_is_overlay_popup,
-                        ) {
-                            self.dismiss_overlay_popups_outside_target(target.as_ref());
-                        }
-                        if let Some(confirmation) = self.workspace_close_confirmation {
-                            self.overview_click_intercepted = true;
-                            match workspace_close_confirmation_action(
-                                self.output.size,
-                                self.pointer_location,
-                                event.button_code(),
-                            ) {
-                                Some(WorkspaceCloseAction::Cancel) => {
-                                    self.workspace_close_confirmation = None;
-                                    self.update_overview_hover();
-                                    self.output_dirty = true;
-                                    self.full_output_damage = true;
-                                }
-                                Some(WorkspaceCloseAction::Confirm) => {
-                                    self.close_workspace(confirmation.workspace);
-                                }
-                                None => {}
-                            }
-                            return;
-                        }
-                        if self.view_mode == ViewMode::Overview
-                            && let Some(workspace) = overview_close_hit(
-                                self.output.size,
-                                &self.workspace_active,
-                                self.pointer_location,
-                                event.button_code(),
-                            )
-                        {
-                            self.overview_click_intercepted = true;
-                            self.request_close_workspace(workspace);
-                            return;
-                        }
-                        if self.view_mode == ViewMode::Overview
-                            && let Some(workspace) = overview_title_hit(
-                                &self.workspace_models,
-                                &self.workspace_active,
-                                self.output.size,
-                                self.pointer_location,
-                                event.button_code(),
-                            )
-                        {
-                            self.overview_click_intercepted = true;
-                            self.set_overview_hovered(Some(workspace));
-                            self.begin_workspace_title_edit(workspace);
-                            return;
-                        }
-                        if self.view_mode == ViewMode::Overview && event.button_code() == 0x111 {
-                            self.overview_click_intercepted = true;
-                            self.overview_context_menu = overview_context_target(
-                                &self.workspace_models,
-                                &self.workspace_active,
-                                self.output.size,
-                                self.view_mode,
-                                self.pointer_location,
-                                event.button_code(),
-                            )
-                            .map(|workspace| OverviewContextMenu {
-                                workspace,
-                                origin: CorePoint::new(
-                                    self.pointer_location.x,
-                                    self.pointer_location.y,
-                                ),
-                            });
-                            self.output_dirty = true;
-                            self.full_output_damage = true;
-                            self.send_pointer_motion(event.time_msec());
-                            return;
-                        }
-                        if let Some(menu) = self.overview_context_menu {
-                            self.overview_click_intercepted = true;
-                            let action = overview_menu_action(
-                                self.output.size,
-                                menu,
-                                self.pointer_location,
-                                event.button_code(),
-                            );
-                            self.overview_context_menu = None;
-                            self.output_dirty = true;
-                            self.full_output_damage = true;
-                            match action {
-                                Some(OverviewMenuAction::Open) => {
-                                    self.set_view_mode(
-                                        ViewMode::Workspace(menu.workspace),
-                                        Instant::now(),
-                                    );
-                                }
-                                Some(OverviewMenuAction::Tiled) => {
-                                    self.workspace_models[menu.workspace]
-                                        .set_layout_mode(LayoutMode::Tiled);
-                                    self.configure_workspace(menu.workspace);
-                                    self.damage_workspace(menu.workspace, true);
-                                }
-                                Some(OverviewMenuAction::Floating) => {
-                                    self.workspace_models[menu.workspace]
-                                        .set_layout_mode(LayoutMode::Floating);
-                                    self.configure_workspace(menu.workspace);
-                                    self.damage_workspace(menu.workspace, true);
-                                }
-                                None => {}
-                            }
-                            return;
-                        }
-                        if let Some(view) = overview_click_target(
-                            &self.workspace_models,
-                            &self.workspace_active,
-                            self.output.size,
-                            self.view_mode,
-                            self.pointer_location,
-                            event.button_code(),
-                        ) {
-                            self.overview_click_intercepted = true;
-                            self.set_view_mode(view, Instant::now());
-                            self.send_pointer_motion(event.time_msec());
-                            return;
-                        }
-                        self.pressed_serial = Some(serial);
-                        if let Some((surface, workspace_point, _, workspace, window)) =
-                            self.view_target()
-                        {
-                            if let Some(window) = window {
-                                let _ = self.workspace_models[workspace].click_window(window);
-                                self.damage_workspace(workspace, false);
-                            }
-                            if let Some(keyboard) = self.seat.get_keyboard() {
-                                keyboard.set_focus(self, Some(surface), serial);
-                            }
-                            if event.button_code() == 0x110
-                                && self.workspace_models[workspace].layout_mode()
-                                    == LayoutMode::Floating
-                                && let Some(window) = window
-                                && let Some(geometry) =
-                                    self.workspace_models[workspace].window_geometry(window)
-                                && let Some(edges) = floating_resize_edge(
-                                    geometry,
-                                    CorePoint::new(workspace_point.x, workspace_point.y),
-                                    FLOATING_RESIZE_MARGIN,
-                                )
-                            {
-                                self.interactive_action = Some(InteractiveAction::Resize {
-                                    workspace,
-                                    window,
-                                    start: CorePoint::new(workspace_point.x, workspace_point.y),
-                                    geometry,
-                                    edges,
-                                });
-                                self.compositor_resize_intercepted = true;
-                                return;
-                            }
-                        }
-                    }
-                    ButtonState::Released => {
-                        if self.notification_click_intercepted {
-                            self.notification_click_intercepted = false;
-                            return;
-                        }
-                        if self.overview_click_intercepted {
-                            self.overview_click_intercepted = false;
-                            return;
-                        }
-                        if self.compositor_resize_intercepted {
-                            self.update_interactive_action();
-                            self.interactive_action = None;
-                            self.clear_snap_preview();
-                            self.pressed_serial = None;
-                            self.compositor_resize_intercepted = false;
-                            self.update_cursor_shape();
-                            return;
-                        }
-                        self.update_interactive_action();
-                        self.finish_interactive_action();
-                        self.interactive_action = None;
-                        self.clear_snap_preview();
-                        self.pressed_serial = None;
-                        self.update_cursor_shape();
-                    }
-                }
-                // Pointer motion is suppressed while the Overview zoom is
-                // running. Re-evaluate the final Workspace target before
-                // delivering the button so a stationary pointer can click
-                // the rail on its first attempt.
-                self.send_pointer_motion(event.time_msec());
-                if let Some(pointer) = self.seat.get_pointer() {
-                    pointer.button(
-                        self,
-                        &smithay::input::pointer::ButtonEvent {
-                            button: event.button_code(),
-                            state: event.state(),
-                            serial,
-                            time: event.time_msec(),
-                        },
-                    );
-                    pointer.frame(self);
-                }
+                self.process_pointer_button(event.button_code(), event.state(), event.time_msec());
             }
             _ => {}
+        }
+    }
+
+    fn process_pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
+        if transition_blocks_pointer_button(
+            self.view_transition.is_some(),
+            self.view_mode,
+            self.overview_click_intercepted,
+            state,
+        ) {
+            // The press that selects a Workspace in Overview starts the
+            // transition before its matching release arrives. Consume
+            // that release here, but also clear the interception latch;
+            // otherwise the first real Workspace click is discarded.
+            if release_finishes_intercepted_transition(state) {
+                self.overview_click_intercepted = false;
+                self.notification_click_intercepted = false;
+                self.compositor_resize_intercepted = false;
+                self.pressed_serial = None;
+            }
+            return;
+        }
+        if self.native_modal_visible()
+            || self.native_pointer_target().is_some()
+            || !self.native_shell.pointer_buttons.is_empty()
+        {
+            if state == ButtonState::Pressed {
+                self.native_shell.pointer_buttons.insert(button);
+                self.focus_native_shell();
+            } else {
+                self.native_shell.pointer_buttons.remove(&button);
+            }
+            if self.overview_click_intercepted {
+                if state == ButtonState::Released {
+                    self.overview_click_intercepted = false;
+                }
+                return;
+            }
+            self.send_pointer_motion(time);
+            if let Some(pointer) = self.seat.get_pointer() {
+                pointer.button(
+                    self,
+                    &smithay::input::pointer::ButtonEvent {
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time,
+                        button,
+                        state,
+                    },
+                );
+                pointer.frame(self);
+            }
+            return;
+        }
+        if button == 0x110 && self.workspace_title_edit.is_some() {
+            let edit = self.workspace_title_edit.as_mut().unwrap();
+            if state == ButtonState::Released {
+                edit.dragging = false;
+                self.overview_click_intercepted = false;
+                return;
+            }
+            let rect = overview_layout(self.output.size, &self.workspace_active)
+                .into_iter()
+                .find(|(_, index)| *index == edit.workspace)
+                .map(|(viewport, _)| overview_title_editor_rect(viewport));
+            if let Some(rect) = rect
+                && rect.contains(CorePoint::new(
+                    self.pointer_location.x,
+                    self.pointer_location.y,
+                ))
+            {
+                let caret = title_position_at(
+                    &edit.input,
+                    edit.caret,
+                    rect.width,
+                    self.pointer_location.x - f64::from(rect.x),
+                );
+                edit.move_to(caret, false);
+                edit.dragging = true;
+                self.output_dirty = true;
+                self.full_output_damage = true;
+                return;
+            }
+            self.finish_workspace_title_edit(true);
+        }
+        let serial = SERIAL_COUNTER.next_serial();
+        match state {
+            ButtonState::Pressed => {
+                if self.notification_at_pointer().is_some() {
+                    self.notification_click_intercepted = true;
+                    self.activate_notification_at_pointer(button);
+                    return;
+                }
+                let target = self.view_target().map(|target| target.0);
+                let target_is_overlay_popup = target.as_ref().is_some_and(|target| {
+                    self.popups
+                        .iter()
+                        .any(|popup| popup.role == PopupRole::Overlay && popup.surface == *target)
+                });
+                if should_dismiss_overlay_popups(
+                    self.direct_surface_role(target.as_ref()),
+                    target_is_overlay_popup,
+                ) {
+                    self.dismiss_overlay_popups_outside_target(target.as_ref());
+                }
+                if let Some(confirmation) = self.workspace_close_confirmation {
+                    self.overview_click_intercepted = true;
+                    match workspace_close_confirmation_action(
+                        self.output.size,
+                        self.pointer_location,
+                        button,
+                    ) {
+                        Some(WorkspaceCloseAction::Cancel) => {
+                            self.workspace_close_confirmation = None;
+                            self.update_overview_hover();
+                            self.output_dirty = true;
+                            self.full_output_damage = true;
+                        }
+                        Some(WorkspaceCloseAction::Confirm) => {
+                            self.close_workspace(confirmation.workspace);
+                        }
+                        None => {}
+                    }
+                    return;
+                }
+                if self.view_mode == ViewMode::Overview
+                    && let Some(workspace) = overview_close_hit(
+                        self.output.size,
+                        &self.workspace_active,
+                        self.pointer_location,
+                        button,
+                    )
+                {
+                    self.overview_click_intercepted = true;
+                    self.request_close_workspace(workspace);
+                    return;
+                }
+                if self.view_mode == ViewMode::Overview
+                    && let Some(workspace) = overview_title_hit(
+                        &self.workspace_models,
+                        &self.workspace_active,
+                        self.output.size,
+                        self.pointer_location,
+                        button,
+                    )
+                {
+                    self.overview_click_intercepted = true;
+                    self.set_overview_hovered(Some(workspace));
+                    self.begin_workspace_title_edit(workspace);
+                    return;
+                }
+                if self.view_mode == ViewMode::Overview && button == 0x111 {
+                    self.overview_click_intercepted = true;
+                    self.overview_context_menu = overview_context_target(
+                        &self.workspace_models,
+                        &self.workspace_active,
+                        self.output.size,
+                        self.view_mode,
+                        self.pointer_location,
+                        button,
+                    )
+                    .map(|workspace| OverviewContextMenu {
+                        workspace,
+                        origin: CorePoint::new(self.pointer_location.x, self.pointer_location.y),
+                    });
+                    self.output_dirty = true;
+                    self.full_output_damage = true;
+                    self.send_pointer_motion(time);
+                    return;
+                }
+                if let Some(menu) = self.overview_context_menu {
+                    self.overview_click_intercepted = true;
+                    let action =
+                        overview_menu_action(self.output.size, menu, self.pointer_location, button);
+                    self.overview_context_menu = None;
+                    self.output_dirty = true;
+                    self.full_output_damage = true;
+                    match action {
+                        Some(OverviewMenuAction::Open) => {
+                            self.set_view_mode(ViewMode::Workspace(menu.workspace), Instant::now());
+                        }
+                        Some(OverviewMenuAction::Tiled) => {
+                            self.workspace_models[menu.workspace]
+                                .set_layout_mode(LayoutMode::Tiled);
+                            self.configure_workspace(menu.workspace);
+                            self.damage_workspace(menu.workspace, true);
+                        }
+                        Some(OverviewMenuAction::Floating) => {
+                            self.workspace_models[menu.workspace]
+                                .set_layout_mode(LayoutMode::Floating);
+                            self.configure_workspace(menu.workspace);
+                            self.damage_workspace(menu.workspace, true);
+                        }
+                        None => {}
+                    }
+                    return;
+                }
+                if let Some(view) = overview_click_target(
+                    &self.workspace_models,
+                    &self.workspace_active,
+                    self.output.size,
+                    self.view_mode,
+                    self.pointer_location,
+                    button,
+                ) {
+                    self.overview_click_intercepted = true;
+                    self.set_view_mode(view, Instant::now());
+                    self.send_pointer_motion(time);
+                    return;
+                }
+                self.pressed_serial = Some(serial);
+                if let Some((surface, workspace_point, _, workspace, window)) = self.view_target() {
+                    if let Some(window) = window {
+                        let _ = self.workspace_models[workspace].click_window(window);
+                        self.damage_workspace(workspace, false);
+                    }
+                    if let Some(keyboard) = self.seat.get_keyboard() {
+                        keyboard.set_focus(self, Some(surface), serial);
+                    }
+                    if button == 0x110
+                        && self.workspace_models[workspace].layout_mode() == LayoutMode::Floating
+                        && let Some(window) = window
+                        && let Some(geometry) =
+                            self.workspace_models[workspace].window_geometry(window)
+                        && let Some(edges) = floating_resize_edge(
+                            geometry,
+                            CorePoint::new(workspace_point.x, workspace_point.y),
+                            FLOATING_RESIZE_MARGIN,
+                        )
+                    {
+                        self.interactive_action = Some(InteractiveAction::Resize {
+                            workspace,
+                            window,
+                            start: CorePoint::new(workspace_point.x, workspace_point.y),
+                            geometry,
+                            edges,
+                        });
+                        self.compositor_resize_intercepted = true;
+                        return;
+                    }
+                }
+            }
+            ButtonState::Released => {
+                if self.notification_click_intercepted {
+                    self.notification_click_intercepted = false;
+                    return;
+                }
+                if self.overview_click_intercepted {
+                    self.overview_click_intercepted = false;
+                    return;
+                }
+                if self.compositor_resize_intercepted {
+                    self.update_interactive_action();
+                    self.interactive_action = None;
+                    self.clear_snap_preview();
+                    self.pressed_serial = None;
+                    self.compositor_resize_intercepted = false;
+                    self.update_cursor_shape();
+                    return;
+                }
+                self.update_interactive_action();
+                self.finish_interactive_action();
+                self.interactive_action = None;
+                self.clear_snap_preview();
+                self.pressed_serial = None;
+                self.update_cursor_shape();
+            }
+        }
+        // Pointer motion is suppressed while the Overview zoom is
+        // running. Re-evaluate the final Workspace target before
+        // delivering the button so a stationary pointer can click
+        // the rail on its first attempt.
+        self.send_pointer_motion(time);
+        if let Some(pointer) = self.seat.get_pointer() {
+            pointer.button(
+                self,
+                &smithay::input::pointer::ButtonEvent {
+                    button,
+                    state,
+                    serial,
+                    time,
+                },
+            );
+            pointer.frame(self);
         }
     }
 
@@ -9425,7 +9595,18 @@ impl State {
     }
 
     fn send_pointer_motion(&mut self, time: u32) {
-        if self.native_settings_visible() {
+        if let ViewMode::Workspace(index) = self.view_mode
+            && !self.workspace_models[index]
+                .rail_geometry()
+                .contains(CorePoint::new(
+                    self.pointer_location.x,
+                    self.pointer_location.y,
+                ))
+        {
+            self.clear_window_previews();
+        }
+
+        if self.native_shell_visible() {
             let under = self.native_pointer_target();
             if let Some(pointer) = self.seat.get_pointer() {
                 pointer.motion(
@@ -10235,50 +10416,6 @@ fn overview_close_hit(
         })
 }
 
-fn overview_footer_action(
-    size: Size<i32, Physical>,
-    point: Point<f64, Logical>,
-    button: u32,
-) -> Option<OverviewFooterAction> {
-    if button != 0x110 {
-        return None;
-    }
-    overview_footer_action_at(size, point)
-}
-
-fn overview_footer_action_at(
-    size: Size<i32, Physical>,
-    point: Point<f64, Logical>,
-) -> Option<OverviewFooterAction> {
-    let point = CorePoint::new(point.x, point.y);
-    overview_footer_actions(size)
-        .into_iter()
-        .find_map(|(action, rect)| rect.contains(point).then_some(action))
-}
-
-fn overview_footer_actions(size: Size<i32, Physical>) -> [(OverviewFooterAction, CoreRect); 4] {
-    let center = size.w / 2;
-    let top = size.h - 76;
-    [
-        (
-            OverviewFooterAction::Search,
-            CoreRect::new(center - 318, top, 126, 48),
-        ),
-        (
-            OverviewFooterAction::NewWorkspace,
-            CoreRect::new(center - 180, top, 210, 48),
-        ),
-        (
-            OverviewFooterAction::Settings,
-            CoreRect::new(center + 42, top, 150, 48),
-        ),
-        (
-            OverviewFooterAction::Power,
-            CoreRect::new(center + 204, top, 114, 48),
-        ),
-    ]
-}
-
 fn workspace_view_source(view: &WorkspaceView, scale: f64) -> Rectangle<f64, Logical> {
     let source = smithay_rect(view.view.source).to_f64();
     Rectangle::new(
@@ -10454,37 +10591,6 @@ fn workspace_close_confirmation_frame(size: Size<i32, Physical>) -> CoreRect {
     CoreRect::new((size.w - 480) / 2, (size.h - 220) / 2, 480, 220)
 }
 
-fn overview_power_frame(size: Size<i32, Physical>) -> CoreRect {
-    CoreRect::new((size.w - 420) / 2, (size.h - 360) / 2, 420, 360)
-}
-
-fn overview_power_action(
-    size: Size<i32, Physical>,
-    point: Point<f64, Logical>,
-    button: u32,
-) -> Option<OverviewPowerAction> {
-    if button != 0x110 {
-        return None;
-    }
-    let frame = overview_power_frame(size);
-    let point = CorePoint::new(point.x, point.y);
-    let actions = [
-        OverviewPowerAction::Lock,
-        OverviewPowerAction::Logout,
-        OverviewPowerAction::Restart,
-        OverviewPowerAction::PowerOff,
-    ];
-    for (index, action) in actions.into_iter().enumerate() {
-        let row = CoreRect::new(frame.x + 28, frame.y + 82 + index as i32 * 52, 364, 42);
-        if row.contains(point) {
-            return Some(action);
-        }
-    }
-    CoreRect::new(frame.x + 124, frame.y + 302, 172, 38)
-        .contains(point)
-        .then_some(OverviewPowerAction::Close)
-}
-
 fn workspace_close_confirmation_action(
     size: Size<i32, Physical>,
     point: Point<f64, Logical>,
@@ -10506,99 +10612,6 @@ fn workspace_close_confirmation_action(
     }
 }
 
-fn workspace_creation_frame(size: Size<i32, Physical>) -> CoreRect {
-    let width = 760.min(size.w.saturating_sub(48)).max(1);
-    let height = 510.min(size.h.saturating_sub(48)).max(1);
-    CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
-}
-
-fn workspace_creation_profile_rects(
-    size: Size<i32, Physical>,
-) -> [(WorkspaceProfile, CoreRect); 3] {
-    let frame = workspace_creation_frame(size);
-    let gap = 12;
-    let width = (frame.width - 48 - gap * 2) / 3;
-    [
-        (
-            WorkspaceProfile::HostAccess,
-            CoreRect::new(frame.x + 24, frame.y + 160, width, 128),
-        ),
-        (
-            WorkspaceProfile::Ephemeral,
-            CoreRect::new(frame.x + 24 + width + gap, frame.y + 160, width, 128),
-        ),
-        (
-            WorkspaceProfile::Sandboxed,
-            CoreRect::new(frame.x + 24 + (width + gap) * 2, frame.y + 160, width, 128),
-        ),
-    ]
-}
-
-fn workspace_creation_action(
-    size: Size<i32, Physical>,
-    point: Point<f64, Logical>,
-    button: u32,
-) -> Option<WorkspaceCreationAction> {
-    if button != 0x110 {
-        return None;
-    }
-    let frame = workspace_creation_frame(size);
-    let point = CorePoint::new(point.x, point.y);
-    if !frame.contains(point) {
-        return Some(WorkspaceCreationAction::Cancel);
-    }
-    if workspace_creation_title_rect(size).contains(point) {
-        return Some(WorkspaceCreationAction::FocusTitle);
-    }
-    if let Some(profile) = workspace_creation_profile_rects(size)
-        .into_iter()
-        .find_map(|(profile, rect)| rect.contains(point).then_some(profile))
-    {
-        return Some(WorkspaceCreationAction::SelectProfile(profile));
-    }
-    if CoreRect::new(frame.x + 24, frame.y + 300, frame.width - 48, 58).contains(point) {
-        return Some(WorkspaceCreationAction::ToggleRoot);
-    }
-    let (isolation, capabilities) = workspace_creation_configuration_rects(size);
-    if isolation.contains(point) {
-        return Some(WorkspaceCreationAction::OpenIsolation);
-    }
-    if capabilities.contains(point) {
-        return Some(WorkspaceCreationAction::OpenCapabilities);
-    }
-    let (cancel, create) = workspace_creation_footer_rects(size);
-    if cancel.contains(point) {
-        return Some(WorkspaceCreationAction::Cancel);
-    }
-    if create.contains(point) {
-        return Some(WorkspaceCreationAction::Create);
-    }
-    None
-}
-
-fn workspace_creation_configuration_rects(size: Size<i32, Physical>) -> (CoreRect, CoreRect) {
-    let frame = workspace_creation_frame(size);
-    let gap = 12;
-    let width = (frame.width - 48 - gap) / 2;
-    (
-        CoreRect::new(frame.x + 24, frame.y + 366, width, 52),
-        CoreRect::new(frame.x + 24 + width + gap, frame.y + 366, width, 52),
-    )
-}
-
-fn workspace_creation_title_rect(size: Size<i32, Physical>) -> CoreRect {
-    let frame = workspace_creation_frame(size);
-    CoreRect::new(frame.x + 24, frame.y + 96, frame.width - 48, 46)
-}
-
-fn workspace_creation_footer_rects(size: Size<i32, Physical>) -> (CoreRect, CoreRect) {
-    let frame = workspace_creation_frame(size);
-    let bottom = frame.bottom() - 24;
-    let create = CoreRect::new(frame.right() - 24 - 190, bottom - 44, 190, 44);
-    let cancel = CoreRect::new(create.x - 16 - 150, bottom - 44, 150, 44);
-    (cancel, create)
-}
-
 fn workspace_launch_error_detail(error: &str) -> String {
     let detail = error
         .strip_prefix("The Workspace supervisor could not be started: ")
@@ -10612,176 +10625,6 @@ fn workspace_launch_error_detail(error: &str) -> String {
     } else {
         detail.to_owned()
     }
-}
-
-fn wrap_text_lines(context: &cairo::Context, text: &str, max_width: f64) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut current = String::new();
-    for word in text.split_whitespace() {
-        let candidate = if current.is_empty() {
-            word.to_owned()
-        } else {
-            format!("{current} {word}")
-        };
-        if !current.is_empty()
-            && context
-                .text_extents(&candidate)
-                .is_ok_and(|extents| extents.width() > max_width)
-        {
-            lines.push(current);
-            current = word.to_owned();
-        } else {
-            current = candidate;
-        }
-    }
-    if !current.is_empty() {
-        lines.push(current);
-    }
-    lines
-}
-
-fn draw_centered_text(
-    context: &cairo::Context,
-    rect: CoreRect,
-    text: &str,
-) -> Result<(), cairo::Error> {
-    let extents = context.text_extents(text)?;
-    context.move_to(
-        f64::from(rect.x) + (f64::from(rect.width) - extents.width()) / 2.0 - extents.x_bearing(),
-        f64::from(rect.y) + (f64::from(rect.height) - extents.height()) / 2.0 - extents.y_bearing(),
-    );
-    context.show_text(text)
-}
-
-const ISOLATION_SHARE_ROWS: usize = 3;
-
-fn workspace_add_share_rect(frame: CoreRect) -> CoreRect {
-    CoreRect::new(frame.x + (frame.width - 210) / 2, frame.y + 408, 210, 40)
-}
-
-fn workspace_isolation_footer_rects(frame: CoreRect) -> (CoreRect, CoreRect) {
-    let save = CoreRect::new(frame.right() - 204, frame.y + 460, 180, 40);
-    let back = CoreRect::new(save.x - 122, frame.y + 460, 110, 40);
-    (back, save)
-}
-
-fn workspace_isolation_frame(size: Size<i32, Physical>) -> CoreRect {
-    let width = 660.min(size.w.saturating_sub(64)).max(1);
-    let height = 520.min(size.h.saturating_sub(64)).max(1);
-    CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
-}
-
-fn workspace_isolation_action(
-    size: Size<i32, Physical>,
-    point: Point<f64, Logical>,
-    button: u32,
-    share_count: usize,
-) -> Option<WorkspaceCreationAction> {
-    if button != 0x110 {
-        return None;
-    }
-    let frame = workspace_isolation_frame(size);
-    let point = CorePoint::new(point.x, point.y);
-    if !frame.contains(point) {
-        return Some(WorkspaceCreationAction::CloseIsolation);
-    }
-    if CoreRect::new(frame.x + 24, frame.y + 92, frame.width - 48, 58).contains(point) {
-        return Some(WorkspaceCreationAction::ToggleNetwork);
-    }
-    for index in 0..share_count.min(ISOLATION_SHARE_ROWS) {
-        let row = CoreRect::new(
-            frame.x + 24,
-            frame.y + 212 + index as i32 * 46,
-            frame.width - 48,
-            40,
-        );
-        if CoreRect::new(row.right() - 82, row.y + 5, 72, 30).contains(point) {
-            return Some(WorkspaceCreationAction::RemoveShare(index));
-        }
-        if row.contains(point) {
-            return Some(WorkspaceCreationAction::SelectShare(index));
-        }
-    }
-    let host_width = 202;
-    let destination_width = 202;
-    if CoreRect::new(frame.x + 24, frame.y + 358, host_width, 38).contains(point) {
-        return Some(WorkspaceCreationAction::FocusHostSharePath);
-    }
-    if CoreRect::new(frame.x + 234, frame.y + 358, destination_width, 38).contains(point) {
-        return Some(WorkspaceCreationAction::FocusWorkspaceSharePath);
-    }
-    if CoreRect::new(frame.x + 444, frame.y + 358, 192, 38).contains(point) {
-        return Some(WorkspaceCreationAction::ToggleShareAccess);
-    }
-    if workspace_add_share_rect(frame).contains(point) {
-        return Some(WorkspaceCreationAction::AddShare);
-    }
-    let (back, save) = workspace_isolation_footer_rects(frame);
-    if back.contains(point) {
-        return Some(WorkspaceCreationAction::CloseIsolation);
-    }
-    if save.contains(point) {
-        return Some(WorkspaceCreationAction::SaveIsolation);
-    }
-    None
-}
-
-fn workspace_capabilities_frame(size: Size<i32, Physical>) -> CoreRect {
-    let width = 760.min(size.w.saturating_sub(64)).max(1);
-    let height = 560.min(size.h.saturating_sub(64)).max(1);
-    CoreRect::new((size.w - width) / 2, (size.h - height) / 2, width, height)
-}
-
-fn workspace_capability_rects(size: Size<i32, Physical>) -> [(WorkspaceCapability, CoreRect); 17] {
-    let frame = workspace_capabilities_frame(size);
-    let column_width = (frame.width - 72) / 2;
-    WorkspaceCapability::ALL.map(|capability| {
-        let index = WorkspaceCapability::ALL
-            .iter()
-            .position(|candidate| *candidate == capability)
-            .expect("capability belongs to the canonical list");
-        let column = index / 9;
-        let row = index % 9;
-        (
-            capability,
-            CoreRect::new(
-                frame.x + 24 + column as i32 * (column_width + 24),
-                frame.y + 92 + row as i32 * 42,
-                column_width,
-                38,
-            ),
-        )
-    })
-}
-
-fn workspace_capabilities_action(
-    size: Size<i32, Physical>,
-    point: Point<f64, Logical>,
-    button: u32,
-) -> Option<WorkspaceCreationAction> {
-    if button != 0x110 {
-        return None;
-    }
-    let frame = workspace_capabilities_frame(size);
-    let point = CorePoint::new(point.x, point.y);
-    if !frame.contains(point) {
-        return Some(WorkspaceCreationAction::CloseCapabilities);
-    }
-    if let Some(capability) = workspace_capability_rects(size)
-        .into_iter()
-        .find_map(|(capability, rect)| rect.contains(point).then_some(capability))
-    {
-        return Some(WorkspaceCreationAction::ToggleCapability(capability));
-    }
-    let save = CoreRect::new(frame.right() - 204, frame.bottom() - 64, 180, 40);
-    let back = CoreRect::new(save.x - 122, save.y, 110, 40);
-    if back.contains(point) {
-        return Some(WorkspaceCreationAction::CloseCapabilities);
-    }
-    if save.contains(point) {
-        return Some(WorkspaceCreationAction::SaveCapabilities);
-    }
-    None
 }
 
 fn workspace_capability_title(capability: WorkspaceCapability) -> &'static str {
@@ -10803,54 +10646,6 @@ fn workspace_capability_title(capability: WorkspaceCapability) -> &'static str {
         WorkspaceCapability::SystemConfiguration => "System configuration",
         WorkspaceCapability::Theming => "Theming",
         WorkspaceCapability::Usb => "USB devices",
-    }
-}
-
-fn edit_share_path_input(input: &mut String, keysym: u32, text: Option<char>) -> bool {
-    match keysym {
-        keysyms::KEY_BackSpace => {
-            input.pop();
-            true
-        }
-        keysyms::KEY_Delete => {
-            input.clear();
-            true
-        }
-        _ => {
-            let Some(character) = text.filter(|character| !character.is_control()) else {
-                return false;
-            };
-            if input.len() >= 4096 {
-                return true;
-            }
-            input.push(character);
-            true
-        }
-    }
-}
-
-fn edit_workspace_title_input(input: &mut String, keysym: u32, text: Option<char>) -> bool {
-    match keysym {
-        keysyms::KEY_BackSpace => {
-            input.pop();
-            true
-        }
-        keysyms::KEY_Delete => {
-            input.clear();
-            true
-        }
-        _ => {
-            let Some(character) = text.filter(|character| !character.is_control()) else {
-                return false;
-            };
-            if input.chars().count() >= MAX_WORKSPACE_TITLE_CHARS
-                || input.len() + character.len_utf8() > MAX_WORKSPACE_TITLE_BYTES
-            {
-                return true;
-            }
-            input.push(character);
-            true
-        }
     }
 }
 
@@ -11112,8 +10907,8 @@ impl XdgShellHandler for State {
     }
 
     fn popup_destroyed(&mut self, surface: PopupSurface) {
-        if self.native_settings.owns(surface.wl_surface()) {
-            self.native_settings
+        if self.native_shell.owns(surface.wl_surface()) {
+            self.native_shell
                 .popups
                 .retain(|(popup, _)| popup.wl_surface() != surface.wl_surface());
             self.output_dirty = true;
@@ -11124,16 +10919,16 @@ impl XdgShellHandler for State {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
-        if self.native_settings.owns(surface.wl_surface()) {
-            self.native_settings
+        if self.native_shell.owns(surface.wl_surface()) {
+            self.native_shell
                 .windows
                 .retain(|(window, _)| window.wl_surface() != surface.wl_surface());
             let focus = self
-                .native_settings
+                .native_shell
                 .windows
                 .last()
                 .map(|(window, _)| window.wl_surface().clone());
-            if self.native_settings_visible()
+            if self.native_shell_visible()
                 && let Some(keyboard) = self.seat.get_keyboard()
             {
                 keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
@@ -11164,6 +10959,10 @@ impl SeatHandler for State {
         }
         set_data_device_focus(&self.display_handle, seat, client.clone());
         set_primary_focus(&self.display_handle, seat, client);
+        // Use the callback surface: querying the keyboard here would re-lock it.
+        self.publish_window_focus(
+            focused.and_then(|surface| self.client_window_for_surface(surface)),
+        );
         for workspace in 0..self.workspace_models.len() {
             if self.workspace_active[workspace] {
                 self.damage_workspace(workspace, false);
@@ -11299,18 +11098,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if path.is_file() {
                 continue;
             }
-            // Poll the existing bounded renderer in this helper, never on the compositor loop.
+            // Asset-generation command only; Settings loads packaged stills.
+            // Use a representative scene time, not reduced-motion opening stars.
             for _ in 0..1000 {
                 screensaver_worker::poll();
-                if let Some(pixels) =
-                    screensaver_pixels((320, 180).into(), kind, Duration::from_millis(12345), true)
-                {
+                if let Some(pixels) = screensaver_pixels(
+                    (640, 360).into(),
+                    kind,
+                    Duration::from_secs(if kind == ScreensaverKind::OrbitGarden {
+                        30
+                    } else {
+                        12
+                    }),
+                    false,
+                ) {
                     let surface = cairo::ImageSurface::create_for_data(
                         (*pixels).clone(),
                         cairo::Format::ARgb32,
-                        320,
-                        180,
-                        1280,
+                        640,
+                        360,
+                        2560,
                     )?;
                     let temporary = path.with_extension("tmp");
                     surface.write_to_png(&mut File::create(&temporary)?)?;
@@ -11318,6 +11125,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(20));
+            }
+            if !path.is_file() {
+                return Err(format!("Could not generate {} preview", kind.label()).into());
             }
         }
         return Ok(());
@@ -11410,6 +11220,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut seat = seat_state.new_wl_seat(&display_handle, "outpost");
     seat.add_keyboard(Default::default(), 200, 25)?;
     seat.add_pointer();
+    seat.add_touch();
 
     let mut libinput_context =
         Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
@@ -11421,18 +11232,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handle()
         .insert_source(session_notifier, move |event, _, state| match event {
             SessionEvent::PauseSession => {
+                state.cancel_touch();
+                state.touch.entries.clear();
+                state.native_shell.pointer_buttons.clear();
+                state.idle_runtime.held.clear();
+                state.held_hardware_keys = hardware_keys::HeldKeys::default();
+                state.shortcut_recording_until = None;
                 session_input.suspend();
+                if let Some(cursor) = state.output.cursor.as_mut() {
+                    let _ = cursor.hide();
+                    cursor.invalidate();
+                }
                 state.output.device.pause();
                 state.output.flip_pending = false;
                 state.output.flip_deadline = None;
                 tracing::info!("seat paused; display and input suspended");
             }
             SessionEvent::ActivateSession => {
+                state.idle_runtime.activity(Instant::now());
+                state.idle_runtime.held.clear();
                 if let Err(error) = state.output.device.activate(false) {
                     tracing::warn!(?error, "could not activate DRM device");
                 }
+                if state.idle_runtime.display_asleep
+                    && let Err(error) = state.set_display_sleep(false)
+                {
+                    tracing::warn!(%error, "display wake after resume failed");
+                }
                 if let Err(error) = session_input.resume() {
                     tracing::warn!(?error, "could not resume input");
+                }
+                if let Some(cursor) = state.output.cursor.as_mut() {
+                    cursor.invalidate();
                 }
                 state.output.flip_pending = true;
                 state.output.flip_deadline = Some(Instant::now());
@@ -11514,7 +11345,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Ok((mut stream, _)) => {
                         let peer = peer_process_id(&stream).ok();
                         let system_settings = peer.is_some_and(|pid| {
-                            state.native_settings.child.as_mut().is_some_and(|child| {
+                            state.native_shell.child.as_mut().is_some_and(|child| {
                                 child.id() == pid && matches!(child.try_wait(), Ok(None))
                             })
                         });
@@ -11593,6 +11424,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .collect::<Vec<_>>();
     for (index, workspace) in workspace_models.iter_mut().enumerate() {
+        if !greeter_mode {
+            workspace.set_rail(
+                preferences.workspace_rails[index].0,
+                preferences.workspace_rails[index].1,
+            );
+        }
         workspace.set_layout_mode(preferences.layouts[index]);
         workspace.set_focus_policy(preferences.focus[index]);
         workspace.set_new_window_placement(preferences.placements[index]);
@@ -11635,11 +11472,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .get(index)
                     .map(String::as_str)
                     .unwrap_or("default"),
+                greeter_mode,
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut state = State {
-        native_settings: NativeSettings::default(),
+        idle_runtime: idle::Runtime::new()?,
+        hardware_keys: hardware_keys::Worker::new()?,
+        held_hardware_keys: hardware_keys::HeldKeys::default(),
+        hardware_notice_id: None,
+        shortcut_recording_until: None,
+        native_shell: NativeShell::default(),
         greeter_mode,
         session_lock: None,
         screensaver: screensaver::Controller::new(Instant::now()),
@@ -11672,6 +11515,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             f64::from(output_size.h) / 2.0,
         )
             .into(),
+        touch: touch::Contacts::default(),
+        gestures: gestures::Gestures::default(),
         cursor_image: CursorImageStatus::default_named(),
         dnd_icon: None,
         cursor_buffer: default_cursor_buffer(),
@@ -11697,7 +11542,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         next_content_frame_at: Instant::now(),
         pending_input_at: None,
         start_time: Instant::now(),
-        session_fade_started: (!greeter_mode).then(Instant::now),
+        session_fade_started: None,
+        session_fade_pending: !greeter_mode,
+        session_handoff_announced: false,
         _session: session,
         output,
         wl_output,
@@ -11728,8 +11575,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         workspace_resource_samples: vec![None; workspace_count],
         overview_context_menu: None,
         workspace_close_confirmation: None,
-        overview_power_open: false,
-        overview_interaction: OverviewInteraction::default(),
         workspace_creation: None,
         workspace_title_edit: None,
         interactive_action: None,
@@ -11810,17 +11655,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         state.recover_stalled_output();
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
+        state.advance_idle(Instant::now());
         state.advance_screensaver(Instant::now());
         state.advance_session_lock();
-        state.advance_native_settings();
+        state.advance_native_shell();
         state.recover_workspace_shells(Instant::now());
         state.reload_machine_policy_if_needed(Instant::now());
+        state.advance_hardware_keys();
         state.advance_wheel_animation();
         state.begin_pending_clipboard_capture();
         state.finish_clipboard_captures();
         state.reap_exited_workspace_supervisors();
         state.render_if_dirty()?;
         state.display_handle.flush_clients()?;
+    }
+}
+
+// Permission/busy errors describe temporary DRM ownership during suspend or VT
+// changes. Other failures retain the existing GPU fallback/error handling.
+fn transient_output_access_error(mut error: &(dyn std::error::Error + 'static)) -> bool {
+    loop {
+        if let Some(error) = error.downcast_ref::<io::Error>()
+            && matches!(
+                error.raw_os_error(),
+                Some(libc::EACCES | libc::EPERM | libc::EBUSY | libc::EAGAIN | libc::EINTR)
+            )
+        {
+            return true;
+        }
+        match error.source() {
+            Some(source) => error = source,
+            None => return false,
+        }
     }
 }
 
@@ -11866,6 +11732,54 @@ fn blocked_output_wait(
 #[cfg(test)]
 mod resume_scheduling_tests {
     use super::*;
+    #[test]
+    fn temporary_drm_errors_preserve_session_and_recovery_is_bounded() {
+        for code in [
+            libc::EACCES,
+            libc::EPERM,
+            libc::EBUSY,
+            libc::EAGAIN,
+            libc::EINTR,
+        ] {
+            assert!(transient_output_access_error(
+                &io::Error::from_raw_os_error(code)
+            ));
+        }
+        assert!(!transient_output_access_error(
+            &io::Error::from_raw_os_error(libc::EINVAL)
+        ));
+        let now = Instant::now();
+        let mut pending = true;
+        let mut deadline = Some(now);
+        assert!(
+            recover_pending_flip(true, &mut pending, &mut deadline, now, || Err::<(), _>(
+                io::Error::from_raw_os_error(libc::EACCES)
+            ))
+            .unwrap()
+            .is_err()
+        );
+        assert!(pending);
+        assert_eq!(deadline, Some(now + Duration::from_secs(1)));
+        assert!(
+            recover_pending_flip::<()>(true, &mut pending, &mut deadline, now, || panic!(
+                "must not retry before deadline"
+            ))
+            .is_none()
+        );
+        assert!(
+            recover_pending_flip(
+                true,
+                &mut pending,
+                &mut deadline,
+                now + Duration::from_secs(1),
+                || Ok::<_, ()>(())
+            )
+            .unwrap()
+            .is_ok()
+        );
+        assert!(!pending);
+        assert_eq!(deadline, None);
+    }
     #[test]
     fn lost_flip_recovers_once_and_releases_rendering() {
         let now = Instant::now();
@@ -11992,6 +11906,14 @@ fn frame_pacing_wait(now: Instant, next_content_frame_at: Instant, urgent: bool)
     }
 }
 
+// Keep one clock for the whole animation. Late rendering skips elapsed slots
+// instead of moving the clock or issuing a burst of catch-up frames.
+fn next_screensaver_frame(started: Instant, now: Instant) -> Instant {
+    let remainder =
+        now.saturating_duration_since(started).as_nanos() % SCREENSAVER_FRAME_INTERVAL.as_nanos();
+    now + SCREENSAVER_FRAME_INTERVAL - Duration::from_nanos(remainder as u64)
+}
+
 fn defer_screensaver_frame(
     now: Instant,
     next_content_frame_at: Instant,
@@ -12020,6 +11942,7 @@ const fn compositor_frame_needed(
 #[allow(clippy::too_many_arguments)]
 fn render_workspace(
     renderer: &mut PixmanRenderer,
+    gpu: Option<&mut DesktopGpu>,
     buffers: &mut WorkspaceBuffers,
     workspace: &Workspace,
     surfaces: &[SurfaceRecord],
@@ -12032,15 +11955,55 @@ fn render_workspace(
     focused_window: Option<WindowId>,
     snap_preview: Option<CoreRect>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let WorkspaceBuffers {
-        framebuffer,
-        wallpaper,
-        tint: _,
-    } = buffers;
-    let mut context = framebuffer.render();
+    if let Some(gpu) = gpu {
+        let damage = if buffers.gpu.is_none() {
+            workspace.output()
+        } else {
+            damage
+        };
+        if buffers.gpu.is_none() {
+            let texture = gpu
+                .renderer
+                .create_buffer(Fourcc::Xrgb8888, (physical_size.w, physical_size.h).into())?;
+            buffers.gpu = Some(TextureRenderBuffer::from_texture(
+                &gpu.renderer,
+                texture,
+                1,
+                Transform::Normal,
+                None,
+            ));
+        }
+        let mut context = buffers.gpu.as_mut().unwrap().render();
+        context.draw(|texture| -> Result<_, Box<dyn std::error::Error>> {
+            let renderer = &mut gpu.renderer;
+            let mut target = renderer.bind(texture)?;
+            draw_workspace(
+                renderer,
+                &mut target,
+                &buffers.wallpaper,
+                workspace,
+                surfaces,
+                popups,
+                index,
+                damage,
+                physical_size,
+                scale,
+                palette,
+                focused_window,
+                snap_preview,
+            )?;
+            Ok(vec![
+                smithay_rect(damage)
+                    .to_physical_precise_round(scale)
+                    .to_logical(1)
+                    .to_buffer(1, Transform::Normal, &physical_size.to_logical(1)),
+            ])
+        })?;
+        return Ok(());
+    }
+    let mut context = buffers.framebuffer.render();
     context.draw(|bytes| -> Result<_, Box<dyn std::error::Error>> {
-        // SAFETY: the image and renderer frame are dropped before this draw
-        // closure returns and releases the Workspace framebuffer slice.
+        // SAFETY: image and target are dropped before this borrowed slice returns.
         let mut image: pixman::Image<'static, 'static> = unsafe {
             pixman::Image::from_raw_mut(
                 pixman::FormatCode::X8R8G8B8,
@@ -12051,14 +12014,59 @@ fn render_workspace(
                 false,
             )?
         };
-        let scene = workspace.scene_plan();
-        let modal_present = workspace.modal().is_some();
-        let has_panel_backdrop = !modal_present
-            && popups
-                .iter()
-                .any(|popup| popup.workspace == index && popup.workflow_panel);
-        let elements = scene_entries_front_to_back(&scene)
-            .filter_map(|entry| match entry.target {
+        let mut target = renderer.bind(&mut image)?;
+        draw_workspace(
+            renderer,
+            &mut target,
+            &buffers.wallpaper,
+            workspace,
+            surfaces,
+            popups,
+            index,
+            damage,
+            physical_size,
+            scale,
+            palette,
+            focused_window,
+            snap_preview,
+        )?;
+        Ok(vec![
+            smithay_rect(damage)
+                .to_physical_precise_round(scale)
+                .to_logical(1)
+                .to_buffer(1, Transform::Normal, &physical_size.to_logical(1)),
+        ])
+    })?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_workspace<R: Renderer + ImportAll + ImportMem>(
+    renderer: &mut R,
+    target: &mut R::Framebuffer<'_>,
+    wallpaper: &MemoryRenderBuffer,
+    workspace: &Workspace,
+    surfaces: &[SurfaceRecord],
+    popups: &[PopupRecord],
+    index: usize,
+    damage: CoreRect,
+    physical_size: Size<i32, Physical>,
+    scale: f64,
+    palette: outpost_tokens::Palette,
+    focused_window: Option<WindowId>,
+    snap_preview: Option<CoreRect>,
+) -> Result<(), Box<dyn std::error::Error>>
+where
+    R::Error: 'static,
+    R::TextureId: Clone + Send + 'static,
+{
+    let scene = workspace.scene_plan();
+    let modal_present = workspace.modal().is_some();
+    let preview = workspace.previewed_window();
+    let elements = scene_entries_front_to_back(&scene)
+        .filter_map(|entry| {
+            let dim = preview_dims_target(preview, entry.target);
+            let record = match entry.target {
                 SceneTarget::Client(window) => surfaces
                     .iter()
                     .find(|record| {
@@ -12068,7 +12076,7 @@ fn render_workspace(
                         (
                             &record.surface,
                             entry.geometry,
-                            Some(focused_window == Some(window)),
+                            Some(preview.or(focused_window) == Some(window)),
                             false,
                             false,
                         )
@@ -12095,224 +12103,158 @@ fn render_workspace(
                         )
                     }),
                 _ => None,
-            })
-            .flat_map(|(surface, geometry, focused, overlay, rail)| {
-                let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
-                let clip = smithay_rect(geometry).to_physical_precise_round(scale);
-                let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
-                let surfaces = render_elements_from_surface_tree(
-                    renderer,
-                    surface,
-                    origin,
-                    scale,
-                    1.0,
-                    Kind::Unspecified,
-                )
-                .into_iter()
-                .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
-                .map(move |element| (WorkspaceRenderElement::from(element), overlay, rail));
-                let borders = focused
-                    .map(|focused| {
-                        window_border_elements(geometry, scale, focused, palette)
-                            .into_iter()
-                            .map(|element| (WorkspaceRenderElement::from(element), false, false))
-                    })
-                    .into_iter()
-                    .flatten();
-                borders.chain(surfaces)
-            })
-            .collect::<Vec<_>>();
-        let mut base_elements = Vec::new();
-        let mut rail_elements = Vec::new();
-        let mut overlay_elements = Vec::new();
-        for (element, overlay, rail) in elements {
-            if overlay {
-                overlay_elements.push(element);
-            } else if rail {
-                rail_elements.push(element);
-            } else {
-                base_elements.push(element);
-            }
-        }
-        let modal = scene.entries().iter().find_map(|entry| {
-            let SceneTarget::Modal(surface) = entry.target else {
-                return None;
             };
-            surfaces
-                .iter()
-                .find(|record| {
-                    record.workspace == index && record.role == SurfaceRole::Modal(surface)
-                })
-                .map(|record| (&record.surface, entry.geometry))
-        });
-        let modal_elements = modal
-            .map(|(surface, geometry)| {
-                let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
-                let clip = smithay_rect(geometry).to_physical_precise_round(scale);
-                let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
-                render_elements_from_surface_tree(
-                    renderer,
-                    surface,
-                    origin,
-                    scale,
-                    1.0,
-                    Kind::Unspecified,
-                )
-                .into_iter()
-                .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
-            })
-            .into_iter()
-            .flatten()
-            .collect::<Vec<CropRenderElement<WaylandSurfaceRenderElement<PixmanRenderer>>>>();
-        let wallpaper = MemoryRenderBufferRenderElement::from_buffer(
-            renderer,
-            (0.0, 0.0),
-            wallpaper,
-            None,
-            Some(Rectangle::from_size(physical_size.to_logical(1)).to_f64()),
-            Some((workspace.output().width, workspace.output().height).into()),
-            Kind::Unspecified,
-        )?;
-        let damage = if has_panel_backdrop {
-            Rectangle::from_size(physical_size)
-        } else {
-            smithay_rect(damage).to_physical_precise_round(scale)
-        };
-        let mut target = renderer.bind(&mut image)?;
-        let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
-        let canvas = palette.canvas.as_srgba_f32();
-        frame.clear(
-            Color32F::new(canvas[0], canvas[1], canvas[2], canvas[3]),
-            &[damage],
-        )?;
-        draw_render_elements(&mut frame, scale, &[wallpaper], &[damage])?;
-        let rail = Rectangle::<i32, Logical>::new(
-            (workspace.output().x, workspace.output().y).into(),
-            (
-                workspace.work_area().x - workspace.output().x,
-                workspace.output().height,
-            )
-                .into(),
-        );
-        let rail_color = palette.rail.as_srgba_f32();
-        let rail = rail.to_physical_precise_round(scale);
-        if let Some(rail_damage) = rail.intersection(damage) {
-            frame.clear(
-                Color32F::new(rail_color[0], rail_color[1], rail_color[2], rail_color[3]),
-                &[rail_damage],
-            )?;
-        }
-        draw_render_elements(&mut frame, scale, &rail_elements, &[damage])?;
-        let rail_edge = smithay_rect(rail_edge_rect(workspace.output(), workspace.work_area()))
-            .to_physical_precise_round(scale);
-        if let Some(rail_edge_damage) = rail_edge.intersection(damage) {
-            let color = outpost_tokens::RAIL_EDGE.as_srgba_f32();
-            frame.clear(
-                Color32F::new(color[0], color[1], color[2], color[3]),
-                &[rail_edge_damage],
-            )?;
-        }
-        // The rail divider belongs to the desktop background. Application
-        // surfaces and their popups must remain above it when they overlap
-        // the rail.
-        draw_render_elements(&mut frame, scale, &base_elements, &[damage])?;
-        if let Some(geometry) = snap_preview {
-            let preview = snap_preview_border_elements(geometry, scale, palette);
-            draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &preview, &[damage])?;
-        }
-        if modal_present {
-            let scrim_color = outpost_tokens::Color(4, 5, 6, 184).as_srgba_f32();
-            let scrim = solid_color_rect_element(workspace.work_area(), scale, scrim_color);
-            draw_render_elements::<PixmanRenderer, _, _>(&mut frame, scale, &[scrim], &[damage])?;
-            draw_render_elements(&mut frame, scale, &modal_elements, &[damage])?;
-        }
-        frame.finish()?.wait()?;
-        if has_panel_backdrop {
-            let backdrop = workspace.work_area();
-            let backdrop_start =
-                ((backdrop.x - workspace.output().x) as f64 * scale).round() as usize;
-            let backdrop_end = (backdrop_start
-                + (f64::from(backdrop.width) * scale).round() as usize)
-                .min(physical_size.w as usize);
-            soft_blur_xrgb8888_region(
-                bytes,
-                physical_size.w as usize,
-                physical_size.h as usize,
-                backdrop_start,
-                backdrop_end,
-            );
-            let mut target = renderer.bind(&mut image)?;
-            let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
-            let backdrop_color = PANEL_BACKDROP_COLOR.as_srgba_f32();
-            let backdrop = solid_color_rect_element(backdrop, scale, backdrop_color);
-            draw_render_elements::<PixmanRenderer, _, _>(
-                &mut frame,
+            record.map(|record| (record, dim))
+        })
+        .flat_map(|((surface, geometry, focused, overlay, rail), dim)| {
+            let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
+            let clip = smithay_rect(geometry).to_physical_precise_round(scale);
+            let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
+            let surfaces = render_elements_from_surface_tree(
+                renderer,
+                surface,
+                origin,
                 scale,
-                &[backdrop],
-                &[damage],
-            )?;
-            draw_render_elements(&mut frame, scale, &overlay_elements, &[damage])?;
-            frame.finish()?.wait()?;
-        } else if !overlay_elements.is_empty() {
-            let mut target = renderer.bind(&mut image)?;
-            let mut frame = renderer.render(&mut target, physical_size, Transform::Normal)?;
-            draw_render_elements(&mut frame, scale, &overlay_elements, &[damage])?;
-            frame.finish()?.wait()?;
+                1.0,
+                Kind::Unspecified,
+            )
+            .into_iter()
+            .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
+            .map(move |element| (WorkspaceRenderElement::from(element), overlay, rail));
+            let borders = focused
+                .map(|focused| {
+                    window_border_elements(geometry, scale, focused, palette)
+                        .into_iter()
+                        .map(|element| (WorkspaceRenderElement::from(element), false, false))
+                })
+                .into_iter()
+                .flatten();
+            let shade = dim.then(|| {
+                (
+                    WorkspaceRenderElement::from(solid_color_rect_element(
+                        geometry,
+                        scale,
+                        [0.0, 0.0, 0.0, 0.48],
+                    )),
+                    overlay,
+                    rail,
+                )
+            });
+            shade.into_iter().chain(borders).chain(surfaces)
+        })
+        .collect::<Vec<_>>();
+    let mut base_elements = Vec::new();
+    let mut rail_elements = Vec::new();
+    let mut overlay_elements = Vec::new();
+    for (element, overlay, rail) in elements {
+        if overlay {
+            overlay_elements.push(element);
+        } else if rail {
+            rail_elements.push(element);
+        } else {
+            base_elements.push(element);
         }
-        Ok(vec![Rectangle::new(
-            (damage.loc.x, damage.loc.y).into(),
-            (damage.size.w, damage.size.h).into(),
-        )])
-    })?;
+    }
+    let modal = scene.entries().iter().find_map(|entry| {
+        let SceneTarget::Modal(surface) = entry.target else {
+            return None;
+        };
+        surfaces
+            .iter()
+            .find(|record| record.workspace == index && record.role == SurfaceRole::Modal(surface))
+            .map(|record| (&record.surface, entry.geometry))
+    });
+    let modal_elements = modal
+        .map(|(surface, geometry)| {
+            let origin = surface_tree_origin(geometry, xdg_window_geometry(surface));
+            let clip = smithay_rect(geometry).to_physical_precise_round(scale);
+            let origin = Point::<i32, Logical>::from(origin).to_physical_precise_round(scale);
+            render_elements_from_surface_tree(
+                renderer,
+                surface,
+                origin,
+                scale,
+                1.0,
+                Kind::Unspecified,
+            )
+            .into_iter()
+            .filter_map(move |element| CropRenderElement::from_element(element, scale, clip))
+        })
+        .into_iter()
+        .flatten()
+        .collect::<Vec<CropRenderElement<WaylandSurfaceRenderElement<R>>>>();
+    let wallpaper = MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        (0.0, 0.0),
+        wallpaper,
+        None,
+        Some(Rectangle::from_size(physical_size.to_logical(1)).to_f64()),
+        Some((workspace.output().width, workspace.output().height).into()),
+        Kind::Unspecified,
+    )?;
+    let damage = smithay_rect(damage).to_physical_precise_round(scale);
+    let mut frame = renderer.render(target, physical_size, Transform::Normal)?;
+    let canvas = palette.canvas.as_srgba_f32();
+    frame.clear(
+        Color32F::new(canvas[0], canvas[1], canvas[2], canvas[3]),
+        &[damage],
+    )?;
+    draw_render_elements(&mut frame, scale, &[wallpaper], &[damage])?;
+    let rail = smithay_rect(workspace.rail_geometry());
+    let rail_color = palette.rail.as_srgba_f32();
+    let rail = rail.to_physical_precise_round(scale);
+    if let Some(rail_damage) = rail.intersection(damage) {
+        frame.clear(
+            Color32F::new(rail_color[0], rail_color[1], rail_color[2], rail_color[3]),
+            &[rail_damage],
+        )?;
+    }
+    draw_render_elements(&mut frame, scale, &rail_elements, &[damage])?;
+    let rail_edge = smithay_rect(rail_edge_rect(workspace.output(), workspace.work_area()))
+        .to_physical_precise_round(scale);
+    if let Some(rail_edge_damage) = rail_edge.intersection(damage) {
+        let color = outpost_tokens::RAIL_EDGE.as_srgba_f32();
+        frame.clear(
+            Color32F::new(color[0], color[1], color[2], color[3]),
+            &[rail_edge_damage],
+        )?;
+    }
+    // The rail divider belongs to the desktop background. Application
+    // surfaces and their popups must remain above it when they overlap
+    // the rail.
+    draw_render_elements(&mut frame, scale, &base_elements, &[damage])?;
+    if let Some(geometry) = snap_preview {
+        let preview = snap_preview_border_elements(geometry, scale, palette);
+        draw_render_elements::<R, _, _>(&mut frame, scale, &preview, &[damage])?;
+    }
+    if modal_present {
+        let scrim_color = outpost_tokens::Color(4, 5, 6, 184).as_srgba_f32();
+        let scrim = solid_color_rect_element(workspace.work_area(), scale, scrim_color);
+        draw_render_elements::<R, _, _>(&mut frame, scale, &[scrim], &[damage])?;
+        draw_render_elements(&mut frame, scale, &modal_elements, &[damage])?;
+    }
+    frame.finish()?.wait()?;
+    // Sidebar panels leave the live Workspace visible and undimmed.
+    if !overlay_elements.is_empty() {
+        let mut frame = renderer.render(target, physical_size, Transform::Normal)?;
+        draw_render_elements(&mut frame, scale, &overlay_elements, &[damage])?;
+        frame.finish()?.wait()?;
+    }
     Ok(())
 }
 
-fn soft_blur_xrgb8888_region(
-    bytes: &mut [u8],
-    width: usize,
-    height: usize,
-    start_x: usize,
-    end_x: usize,
-) {
-    let end_x = end_x.min(width);
-    if width == 0 || height == 0 || start_x >= end_x || bytes.len() < width * height * 4 {
-        return;
-    }
-    for y in (0..height).step_by(2) {
-        let has_bottom = y + 1 < height;
-        for x in (start_x..end_x).step_by(2) {
-            let has_right = x + 1 < end_x;
-            let top_left = (y * width + x) * 4;
-            let top_right = top_left + usize::from(has_right) * 4;
-            let bottom_left = top_left + usize::from(has_bottom) * width * 4;
-            let bottom_right = bottom_left + usize::from(has_right) * 4;
-            let count = (1 + usize::from(has_right)) * (1 + usize::from(has_bottom));
-            let mut sums = [0_u32; 3];
-            for channel in 0..3 {
-                sums[channel] = u32::from(bytes[top_left + channel]);
-                if has_right {
-                    sums[channel] += u32::from(bytes[top_right + channel]);
-                }
-                if has_bottom {
-                    sums[channel] += u32::from(bytes[bottom_left + channel]);
-                    if has_right {
-                        sums[channel] += u32::from(bytes[bottom_right + channel]);
-                    }
-                }
-                sums[channel] /= count as u32;
-            }
-            for offset in [top_left, top_right, bottom_left, bottom_right] {
-                for channel in 0..3 {
-                    bytes[offset + channel] = sums[channel] as u8;
-                }
-                bytes[offset + 3] = 0xff;
-            }
-        }
-    }
-}
-
 fn rail_edge_rect(output: CoreRect, work_area: CoreRect) -> CoreRect {
-    CoreRect::new(work_area.x - 1, output.y, 1, output.height)
+    if work_area.x > output.x {
+        CoreRect::new(work_area.x - 1, output.y, 1, output.height)
+    } else if work_area.y > output.y {
+        CoreRect::new(output.x, work_area.y - 1, output.width, 1)
+    } else if work_area.width < output.width {
+        CoreRect::new(work_area.x + work_area.width, output.y, 1, output.height)
+    } else if work_area.height < output.height {
+        CoreRect::new(output.x, work_area.y + work_area.height, output.width, 1)
+    } else {
+        CoreRect::new(output.x, output.y, 0, 0)
+    }
 }
 
 fn create_workspace_wallpaper(
@@ -12353,6 +12295,9 @@ fn create_workspace_wallpaper(
 
 fn builtin_background_bytes(id: &str) -> Option<&'static [u8]> {
     match id {
+        "summary-wallpaper" => Some(include_bytes!(
+            "../../../design/backgrounds/summary-wallpaper.png"
+        )),
         "aurora-fold" => Some(include_bytes!(
             "../../../design/backgrounds/aurora-fold.png"
         )),
@@ -12414,7 +12359,6 @@ fn builtin_background_bytes(id: &str) -> Option<&'static [u8]> {
         "horizon-beacon" => Some(include_bytes!(
             "../../../design/backgrounds/horizon-beacon.png"
         )),
-        "basin-grid" => Some(include_bytes!("../../../design/backgrounds/basin-grid.png")),
         "last-light-porch" => Some(include_bytes!(
             "../../../design/backgrounds/last-light-porch.png"
         )),
@@ -12465,51 +12409,26 @@ fn sample_surface_tint(
     let width = surface.width().max(1) as usize;
     let height = surface.height().max(1) as usize;
     let stride = surface.stride().max(0) as usize;
-    let mut step = 1_usize;
-    while width.div_ceil(step).saturating_mul(height.div_ceil(step)) > 4096 {
-        step += 1;
-    }
+    let opaque = surface.format() == cairo::Format::Rgb24;
     let Ok(data) = surface.data() else {
         return fallback;
     };
-    let mut red = 0_u64;
-    let mut green = 0_u64;
-    let mut blue = 0_u64;
-    let mut count = 0_u64;
-    for y in (0..height).step_by(step) {
-        for x in (0..width).step_by(step) {
-            let offset = y.saturating_mul(stride).saturating_add(x.saturating_mul(4));
-            let Some(pixel) = data.get(offset..offset.saturating_add(4)) else {
-                continue;
-            };
-            let pixel = u32::from_ne_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]);
-            let alpha = (pixel >> 24) as u8;
-            let r = (pixel >> 16) as u8;
-            let g = (pixel >> 8) as u8;
-            let b = pixel as u8;
-            let maximum = r.max(g).max(b);
-            let minimum = r.min(g).min(b);
-            let luminance = (u16::from(r) * 3 + u16::from(g) * 6 + u16::from(b)) / 10;
-            if alpha < 224
-                || maximum.saturating_sub(minimum) < 12
-                || !(18..=238).contains(&luminance)
-            {
-                continue;
-            }
-            red += u64::from(r);
-            green += u64::from(g);
-            blue += u64::from(b);
-            count += 1;
-        }
-    }
-    let (Some(red), Some(green), Some(blue)) = (
-        red.checked_div(count),
-        green.checked_div(count),
-        blue.checked_div(count),
-    ) else {
-        return fallback;
-    };
-    outpost_tokens::WorkspaceTint(red as u8, green as u8, blue as u8)
+    outpost_tokens::sample_background_tint(
+        width,
+        height,
+        |x, y| {
+            let offset = y.checked_mul(stride)?.checked_add(x.checked_mul(4)?)?;
+            let pixel =
+                u32::from_ne_bytes(data.get(offset..offset.checked_add(4)?)?.try_into().ok()?);
+            Some([
+                (pixel >> 16) as u8,
+                (pixel >> 8) as u8,
+                pixel as u8,
+                if opaque { 255 } else { (pixel >> 24) as u8 },
+            ])
+        },
+        fallback,
+    )
 }
 
 fn workspace_tint(selection: &str) -> outpost_tokens::WorkspaceTint {
@@ -12605,10 +12524,16 @@ fn create_direct_output(
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "DRM output has no mode"))?;
     let crtc = select_crtc(&device, &resources, &connector)?;
     let (width, height) = mode.size();
-    let scanouts = [
+    let handoff_surface = load_login_handoff((i32::from(width), i32::from(height)).into());
+    let mut scanouts = [
         create_scanout_buffer(&device, width, height)?,
         create_scanout_buffer(&device, width, height)?,
     ];
+    if let Some(surface) = handoff_surface.as_ref() {
+        for scanout in &mut scanouts {
+            prime_handoff_scanout(&device, scanout, surface)?;
+        }
+    }
     device.set_crtc(
         crtc,
         Some(scanouts[0].framebuffer),
@@ -12622,9 +12547,10 @@ fn create_direct_output(
     ))?;
     let output_size = (i32::from(width), i32::from(height)).into();
     let overview_chrome_state = OverviewChromeState {
+        tint: workspace_tint(overview_background),
+        captions: Vec::new(),
         active: vec![true, true],
         hovered: None,
-        hovered_action: None,
     };
     let overview_wallpaper = create_overview_wallpaper(output_size, overview_background)?;
     let overview_chrome = create_overview_chrome(
@@ -12637,6 +12563,13 @@ fn create_direct_output(
 
     Ok((
         DirectOutput {
+            cursor: hardware_cursor::HardwareCursor::new(&device, crtc).ok(),
+            gpu: DesktopGpu::new(&device, output_size)
+                .map_err(|error| {
+                    tracing::info!(%error, "desktop CPU fallback");
+                    error
+                })
+                .ok(),
             device,
             crtc,
             scanouts,
@@ -12652,19 +12585,39 @@ fn create_direct_output(
             overview_wallpaper,
             overview_chrome,
             overview_chrome_state,
+            overview_captions: Vec::new(),
             overview_hover_overlay: None,
             overview_hover_state: (vec![true, true], None),
             overview_menu_buffer: None,
             overview_menu_state: None,
             workspace_close_confirmation_buffer: None,
             workspace_close_confirmation_state: None,
-            overview_power_buffer: None,
-            overview_power_state: None,
-            workspace_creation_buffer: None,
-            workspace_creation_state: None,
             zoom_notice: None,
             notification_toasts: None,
-            session_transition_overlay: create_session_transition_overlay(output_size)?,
+            session_transition_overlay: if let Some(mut surface) = handoff_surface {
+                surface.flush();
+                let data = surface.data()?;
+                MemoryRenderBuffer::from_slice(
+                    &data,
+                    Fourcc::Argb8888,
+                    (output_size.w, output_size.h),
+                    1,
+                    Transform::Normal,
+                    Some(vec![Rectangle::from_size(
+                        (output_size.w, output_size.h).into(),
+                    )]),
+                )
+            } else {
+                create_session_transition_overlay(output_size)?
+            },
+            sleep_transition_overlay: MemoryRenderBuffer::from_slice(
+                &[0, 0, 0, 255],
+                Fourcc::Argb8888,
+                (1, 1),
+                1,
+                Transform::Normal,
+                None,
+            ),
         },
         notifier,
     ))
@@ -12714,9 +12667,10 @@ fn create_overview_chrome(
                 overview_card_frame(*view),
                 state.hovered == Some(*workspace),
             )?;
+            if let Some((title, profile, count)) = state.captions.get(*workspace) {
+                draw_overview_caption(&context, *view, title, profile, *count)?;
+            }
         }
-
-        draw_overview_actions(&context, size, state.hovered_action)?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -12732,6 +12686,62 @@ fn create_overview_chrome(
     ))
 }
 
+fn load_login_handoff(size: Size<i32, Physical>) -> Option<cairo::ImageSurface> {
+    use outpost_login_manager::handoff;
+    if env::var(handoff::TOKEN_ENV)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .is_none()
+        || env::var_os("OUTPOST_GREETER_MODE").is_some()
+    {
+        return None;
+    }
+    let bytes = handoff::read_image(Path::new(handoff::IMAGE), 0).ok()?;
+    let image = cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(bytes)).ok()?;
+    compose_handoff_image(&image, size).ok()
+}
+
+fn compose_handoff_image(
+    image: &cairo::ImageSurface,
+    size: Size<i32, Physical>,
+) -> Result<cairo::ImageSurface, cairo::Error> {
+    let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, size.w, size.h)?;
+    let context = cairo::Context::new(&surface)?;
+    context.set_source_rgb(0.0, 0.0, 0.0);
+    context.paint()?;
+    let scale = (f64::from(size.w) / f64::from(image.width()))
+        .min(f64::from(size.h) / f64::from(image.height()));
+    context.translate(
+        (f64::from(size.w) - f64::from(image.width()) * scale) / 2.0,
+        (f64::from(size.h) - f64::from(image.height()) * scale) / 2.0,
+    );
+    context.scale(scale, scale);
+    context.set_source_surface(image, 0.0, 0.0)?;
+    context.paint()?;
+    drop(context);
+    Ok(surface)
+}
+
+fn prime_handoff_scanout(
+    device: &drm::DrmDevice,
+    scanout: &mut ScanoutBuffer,
+    surface: &cairo::ImageSurface,
+) -> Result<(), Box<dyn std::error::Error>> {
+    surface.flush();
+    surface.with_data(|data| {
+        for (source, dest) in data
+            .chunks(surface.stride() as usize)
+            .zip(scanout.pixels.chunks_mut(scanout.buffer.pitch() as usize))
+        {
+            let len = surface.width() as usize * 4;
+            dest[..len].copy_from_slice(&source[..len]);
+        }
+    })?;
+    let mut mapping = device.map_dumb_buffer(&mut scanout.buffer)?;
+    mapping.as_mut()[..scanout.pixels.len()].copy_from_slice(&scanout.pixels);
+    Ok(())
+}
+
 fn create_session_transition_overlay(
     physical_size: Size<i32, Physical>,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
@@ -12739,7 +12749,7 @@ fn create_session_transition_overlay(
         cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
     {
         let context = cairo::Context::new(&surface)?;
-        context.set_source_rgb(7.0 / 255.0, 19.0 / 255.0, 21.0 / 255.0);
+        context.set_source_rgb(0.0, 0.0, 0.0);
         context.paint()?;
     }
     surface.flush();
@@ -12883,6 +12893,50 @@ fn screensaver_pixels(
         reduced,
     })
 }
+// Keep one renderer-owned upload allocation. Cloning MemoryRenderBuffer shares
+// its texture cache; repeated presentation of the same frame requires no upload.
+struct ScreensaverUpload {
+    size: Size<i32, Physical>,
+    pixels: std::rc::Rc<Vec<u8>>,
+    buffer: MemoryRenderBuffer,
+}
+impl ScreensaverUpload {
+    fn new(size: Size<i32, Physical>, pixels: std::rc::Rc<Vec<u8>>) -> Self {
+        let buffer = MemoryRenderBuffer::from_slice(
+            &pixels,
+            Fourcc::Argb8888,
+            (size.w, size.h),
+            1,
+            Transform::Normal,
+            Some(vec![Rectangle::from_size((size.w, size.h).into())]),
+        );
+        Self {
+            size,
+            pixels,
+            buffer,
+        }
+    }
+    fn update(&mut self, size: Size<i32, Physical>, pixels: std::rc::Rc<Vec<u8>>) {
+        if self.size != size {
+            *self = Self::new(size, pixels);
+        } else if !std::rc::Rc::ptr_eq(&self.pixels, &pixels) {
+            self.buffer
+                .render()
+                .draw(|data| {
+                    data.copy_from_slice(&pixels);
+                    Ok::<_, std::convert::Infallible>(vec![Rectangle::from_size(
+                        (size.w, size.h).into(),
+                    )])
+                })
+                .unwrap();
+            self.pixels = pixels;
+        }
+    }
+}
+thread_local! {
+    static SCREENSAVER_UPLOAD: std::cell::RefCell<Option<ScreensaverUpload>> = const { std::cell::RefCell::new(None) };
+}
+
 fn create_screensaver_buffer(
     size: Size<i32, Physical>,
     kind: ScreensaverKind,
@@ -12890,14 +12944,14 @@ fn create_screensaver_buffer(
     reduced: bool,
 ) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
     if let Some(pixels) = screensaver_pixels(size, kind, elapsed, reduced) {
-        return Ok(MemoryRenderBuffer::from_slice(
-            &pixels,
-            Fourcc::Argb8888,
-            (size.w, size.h),
-            1,
-            Transform::Normal,
-            Some(vec![Rectangle::from_size((size.w, size.h).into())]),
-        ));
+        return Ok(SCREENSAVER_UPLOAD.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            match cache.as_mut() {
+                Some(upload) => upload.update(size, pixels),
+                None => *cache = Some(ScreensaverUpload::new(size, pixels)),
+            }
+            cache.as_ref().unwrap().buffer.clone()
+        }));
     }
     // This cover is compositor-owned: renderer failure never exposes a locked Workspace.
     create_session_transition_overlay(size)
@@ -14589,6 +14643,42 @@ fn draw_overview_card(
     context.stroke()
 }
 
+fn overview_caption_text(title: &str, profile: &str, app_count: u32) -> String {
+    let noun = if app_count == 1 { "app" } else { "apps" };
+    format!("{title}  ·  {profile}  ·  {app_count} {noun}")
+}
+
+fn draw_overview_caption(
+    context: &cairo::Context,
+    viewport: CoreRect,
+    title: &str,
+    profile: &str,
+    app_count: u32,
+) -> Result<(), cairo::Error> {
+    context.save()?;
+    context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+    context.set_font_size(13.0);
+    let mut label = overview_caption_text(title, profile, app_count);
+    while context.text_extents(&label)?.width() > f64::from(viewport.width.saturating_sub(16))
+        && label.chars().count() > 2
+    {
+        label.pop();
+        label.pop();
+        label.push('…');
+    }
+    let extents = context.text_extents(&label)?;
+    let x = f64::from(viewport.x) + (f64::from(viewport.width) - extents.width()) / 2.0
+        - extents.x_bearing();
+    let y = f64::from(viewport.y + viewport.height + 20);
+    context.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+    context.move_to(x, y + 1.0);
+    context.show_text(&label)?;
+    context.set_source_rgba(0.98, 0.96, 0.92, 0.94);
+    context.move_to(x, y);
+    context.show_text(&label)?;
+    context.restore()
+}
+
 fn draw_close_control(context: &cairo::Context, button: CoreRect) -> Result<(), cairo::Error> {
     let x = f64::from(button.x) + f64::from(button.width) / 2.0;
     let y = f64::from(button.y) + f64::from(button.height) / 2.0;
@@ -14775,121 +14865,6 @@ fn format_memory_kib(memory_kib: u64) -> String {
     }
 }
 
-fn draw_overview_feedback(
-    c: &cairo::Context,
-    rect: CoreRect,
-    action: OverviewControl,
-    state: OverviewInteraction,
-) -> Result<(), cairo::Error> {
-    if state.hovered == Some(action) || state.active(action) {
-        rounded_rectangle(c, rect, 7.0);
-        if state.active(action) {
-            c.set_source_rgba(0.0, 0.0, 0.0, 0.30);
-        } else {
-            c.set_source_rgba(1.0, 0.78, 0.45, 0.13);
-        }
-        c.fill()?;
-    }
-    if state.focused == Some(action) || state.active(action) {
-        rounded_rectangle(c, rect, 7.0);
-        c.set_source_rgba(1.0, 0.70, 0.28, 0.9);
-        c.set_line_width(1.5);
-        c.stroke()?;
-    }
-    Ok(())
-}
-
-fn create_overview_power_panel(
-    physical_size: Size<i32, Physical>,
-    size: Size<i32, Physical>,
-    scale: f64,
-    interaction: OverviewInteraction,
-) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
-    let mut surface =
-        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
-    {
-        let context = cairo::Context::new(&surface)?;
-        context.scale(scale, scale);
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.58);
-        context.paint()?;
-
-        let frame = overview_power_frame(size);
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.025, 0.055, 0.058, 0.995);
-        context.fill_preserve()?;
-        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
-        context.set_line_width(1.0);
-        context.stroke()?;
-
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(25.0);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 47));
-        context.show_text("Power and session")?;
-
-        let actions = [
-            ("Lock", "Secure this session"),
-            ("Log Out", "End this Outpost session"),
-            ("Restart", "Restart this computer"),
-            ("Power Off", "Shut down this computer"),
-        ];
-        for (index, (title, detail)) in actions.into_iter().enumerate() {
-            let row = CoreRect::new(frame.x + 28, frame.y + 82 + index as i32 * 52, 364, 42);
-            rounded_rectangle(&context, row, 7.0);
-            context.set_source_rgba(
-                if index == 3 { 0.31 } else { 0.12 },
-                if index == 3 { 0.13 } else { 0.16 },
-                if index == 3 { 0.09 } else { 0.16 },
-                0.98,
-            );
-            context.fill()?;
-            let action = [
-                OverviewPowerAction::Lock,
-                OverviewPowerAction::Logout,
-                OverviewPowerAction::Restart,
-                OverviewPowerAction::PowerOff,
-            ][index];
-            draw_overview_feedback(&context, row, OverviewControl::Power(action), interaction)?;
-            context.set_source_rgb(0.95, 0.93, 0.89);
-            context.set_font_size(13.0);
-            context.move_to(f64::from(row.x + 14), f64::from(row.y + 18));
-            context.show_text(title)?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_source_rgb(0.66, 0.66, 0.62);
-            context.set_font_size(10.5);
-            context.move_to(f64::from(row.x + 14), f64::from(row.y + 34));
-            context.show_text(detail)?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        }
-
-        let close = CoreRect::new(frame.x + 124, frame.y + 302, 172, 38);
-        rounded_rectangle(&context, close, 7.0);
-        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
-        context.fill()?;
-        draw_overview_feedback(
-            &context,
-            close,
-            OverviewControl::Power(OverviewPowerAction::Close),
-            interaction,
-        )?;
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.set_font_size(13.0);
-        draw_centered_text(&context, close, "Cancel")?;
-    }
-    surface.flush();
-    let data = surface.data()?;
-    Ok(MemoryRenderBuffer::from_slice(
-        &data,
-        Fourcc::Argb8888,
-        (physical_size.w, physical_size.h),
-        1,
-        Transform::Normal,
-        Some(vec![Rectangle::from_size(
-            (physical_size.w, physical_size.h).into(),
-        )]),
-    ))
-}
-
 fn create_workspace_close_confirmation(
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
@@ -14942,689 +14917,6 @@ fn create_workspace_close_confirmation(
         context.show_text("Cancel")?;
         context.move_to(f64::from(confirm.x + 25), f64::from(confirm.y + 25));
         context.show_text("Close Workspace")?;
-    }
-    surface.flush();
-    let data = surface.data()?;
-    Ok(MemoryRenderBuffer::from_slice(
-        &data,
-        Fourcc::Argb8888,
-        (physical_size.w, physical_size.h),
-        1,
-        Transform::Normal,
-        Some(vec![Rectangle::from_size(
-            (physical_size.w, physical_size.h).into(),
-        )]),
-    ))
-}
-
-fn create_workspace_creation(
-    physical_size: Size<i32, Physical>,
-    size: Size<i32, Physical>,
-    scale: f64,
-    creation: WorkspaceCreationState,
-) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
-    if creation.page == WorkspaceCreationPage::Isolation {
-        return create_workspace_isolation(physical_size, size, scale, creation);
-    }
-    if creation.page == WorkspaceCreationPage::Capabilities {
-        return create_workspace_capabilities(physical_size, size, scale, creation);
-    }
-    let mut surface =
-        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
-    {
-        let context = cairo::Context::new(&surface)?;
-        context.scale(scale, scale);
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.60);
-        context.paint()?;
-
-        let frame = workspace_creation_frame(size);
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.025, 0.055, 0.058, 0.99);
-        context.fill()?;
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
-        context.set_line_width(1.0);
-        context.stroke()?;
-
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.set_font_size(28.0);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 48));
-        context.show_text("New Workspace")?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        context.set_font_size(13.0);
-        context.set_source_rgb(0.67, 0.67, 0.63);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 76));
-        context.show_text("Choose the boundary before this Workspace starts. These settings are sealed while it runs.")?;
-
-        let title_rect = workspace_creation_title_rect(size);
-        rounded_rectangle(&context, title_rect, 8.0);
-        context.set_source_rgba(0.12, 0.14, 0.14, 0.98);
-        context.fill()?;
-        rounded_rectangle(&context, title_rect, 8.0);
-        context.set_source_rgba(
-            0.97,
-            0.69,
-            0.28,
-            if creation.editing_title { 0.92 } else { 0.34 },
-        );
-        context.set_line_width(if creation.editing_title { 1.5 } else { 1.0 });
-        context.stroke()?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        context.set_font_size(14.0);
-        context.set_source_rgb(0.95, 0.93, 0.88);
-        context.move_to(f64::from(title_rect.x + 14), f64::from(title_rect.y + 29));
-        context.show_text(&creation.title_input)?;
-        if creation.editing_title {
-            let extents = context.text_extents(&creation.title_input)?;
-            let cursor_x = f64::from(title_rect.x + 14) + extents.x_advance() + 1.0;
-            context.move_to(cursor_x, f64::from(title_rect.y + 12));
-            context.line_to(cursor_x, f64::from(title_rect.bottom() - 11));
-            context.set_line_width(1.2);
-            context.stroke()?;
-        }
-
-        for (profile, rect) in workspace_creation_profile_rects(size) {
-            let selected = profile == creation.profile;
-            let allowed = creation.profile_allowed(profile);
-            rounded_rectangle(&context, rect, 9.0);
-            context.set_source_rgba(
-                if selected { 0.22 } else { 0.08 },
-                if selected { 0.16 } else { 0.11 },
-                if selected { 0.08 } else { 0.11 },
-                if allowed { 0.98 } else { 0.48 },
-            );
-            context.fill()?;
-            rounded_rectangle(&context, rect, 9.0);
-            if selected {
-                context.set_source_rgba(0.97, 0.69, 0.28, 0.96);
-                context.set_line_width(1.8);
-            } else {
-                context.set_source_rgba(0.48, 0.49, 0.46, 0.58);
-                context.set_line_width(1.0);
-            }
-            context.stroke()?;
-
-            let (title, lines) = match profile {
-                WorkspaceProfile::HostAccess => (
-                    "Host Access",
-                    [
-                        "Uses your normal files",
-                        "and host environment.",
-                        "No extra filesystem guardrails.",
-                    ],
-                ),
-                WorkspaceProfile::Ephemeral => (
-                    "Ephemeral",
-                    [
-                        "Temporary writable state.",
-                        "Everything is discarded",
-                        "when the Workspace closes.",
-                    ],
-                ),
-                WorkspaceProfile::Sandboxed => (
-                    "Sandboxed",
-                    [
-                        "Private home and temp paths.",
-                        "Host access requires",
-                        "an explicit folder share.",
-                    ],
-                ),
-            };
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-            context.set_font_size(16.0);
-            if allowed {
-                context.set_source_rgb(0.95, 0.92, 0.87);
-            } else {
-                context.set_source_rgb(0.48, 0.48, 0.45);
-            }
-            context.move_to(f64::from(rect.x + 16), f64::from(rect.y + 31));
-            context.show_text(title)?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(12.0);
-            context.set_source_rgb(0.70, 0.70, 0.66);
-            for (line, text) in lines.iter().enumerate() {
-                context.move_to(
-                    f64::from(rect.x + 16),
-                    f64::from(rect.y + 62 + line as i32 * 21),
-                );
-                context.show_text(text)?;
-            }
-            if !allowed {
-                context.set_source_rgb(0.72, 0.50, 0.25);
-                context.move_to(f64::from(rect.x + 16), f64::from(rect.bottom() - 12));
-                context.show_text("Disabled by machine policy")?;
-            }
-        }
-
-        let y = frame.y + 300;
-        let title = "Allow root access";
-        let detail = workspace_root_access_detail(creation.profile, creation.network_access);
-        let enabled = creation.root_access == RootAccess::Allowed;
-        {
-            context.set_source_rgba(0.82, 0.82, 0.77, 0.16);
-            context.set_line_width(1.0);
-            context.move_to(f64::from(frame.x + 28), f64::from(y + 57));
-            context.line_to(f64::from(frame.x + frame.width - 28), f64::from(y + 57));
-            context.stroke()?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-            context.set_font_size(15.0);
-            context.set_source_rgb(0.91, 0.89, 0.84);
-            context.move_to(f64::from(frame.x + 28), f64::from(y + 23));
-            context.show_text(title)?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(11.5);
-            context.set_source_rgb(0.65, 0.65, 0.61);
-            context.move_to(f64::from(frame.x + 28), f64::from(y + 44));
-            context.show_text(detail)?;
-            let locked = creation.root_locked;
-            if locked {
-                context.set_source_rgb(0.72, 0.50, 0.25);
-                context.move_to(f64::from(frame.x + frame.width - 236), f64::from(y + 24));
-                context.show_text("Locked by machine policy")?;
-            }
-
-            let toggle = CoreRect::new(frame.x + frame.width - 92, y + 11, 58, 32);
-            rounded_rectangle(&context, toggle, 16.0);
-            if locked {
-                context.set_source_rgba(0.13, 0.15, 0.15, 0.72);
-            } else if enabled {
-                context.set_source_rgba(0.66, 0.40, 0.12, 1.0);
-            } else {
-                context.set_source_rgba(0.18, 0.21, 0.21, 1.0);
-            }
-            context.fill()?;
-            context.arc(
-                f64::from(if enabled {
-                    toggle.right() - 16
-                } else {
-                    toggle.x + 16
-                }),
-                f64::from(toggle.y + 16),
-                12.0,
-                0.0,
-                std::f64::consts::TAU,
-            );
-            context.set_source_rgb(0.91, 0.89, 0.84);
-            context.fill()?;
-        }
-
-        let (isolation, capabilities) = workspace_creation_configuration_rects(size);
-        for (configure, enabled, title, detail) in [
-            (
-                isolation,
-                creation.isolated_profile(),
-                "Isolation…",
-                format!(
-                    "{} · {} shared folder{}",
-                    if creation.network_access == NetworkAccess::Enabled {
-                        "Network on"
-                    } else {
-                        "Airgapped"
-                    },
-                    creation.shares.len(),
-                    if creation.shares.len() == 1 { "" } else { "s" },
-                ),
-            ),
-            (capabilities, true, "Capabilities…", {
-                let configurable = WorkspaceCapability::ALL
-                    .into_iter()
-                    .filter(|capability| workspace_capability_backend_available(*capability))
-                    .count();
-                let enabled = WorkspaceCapability::ALL
-                    .into_iter()
-                    .filter(|capability| {
-                        workspace_capability_backend_available(*capability)
-                            && creation.capability_enabled(*capability)
-                    })
-                    .count();
-                format!("{enabled} of {configurable} configurable")
-            }),
-        ] {
-            rounded_rectangle(&context, configure, 8.0);
-            context.set_source_rgba(0.12, 0.16, 0.16, if enabled { 0.98 } else { 0.52 });
-            context.fill()?;
-            rounded_rectangle(&context, configure, 8.0);
-            context.set_source_rgba(0.40, 0.42, 0.40, 0.78);
-            context.set_line_width(1.0);
-            context.stroke()?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-            context.set_font_size(14.0);
-            context.set_source_rgba(0.93, 0.91, 0.86, if enabled { 1.0 } else { 0.45 });
-            context.move_to(f64::from(configure.x + 18), f64::from(configure.y + 22));
-            context.show_text(title)?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(11.5);
-            context.set_source_rgb(0.66, 0.66, 0.62);
-            context.move_to(f64::from(configure.x + 18), f64::from(configure.y + 41));
-            context.show_text(&detail)?;
-            context.set_font_size(20.0);
-            context.move_to(
-                f64::from(configure.right() - 30),
-                f64::from(configure.y + 34),
-            );
-            context.show_text("›")?;
-        }
-
-        if let Some(error) = creation.launch_error.as_deref() {
-            let error_frame = CoreRect::new(frame.x + 24, frame.y + 424, frame.width - 48, 54);
-            rounded_rectangle(&context, error_frame, 7.0);
-            context.set_source_rgba(0.32, 0.12, 0.08, 0.82);
-            context.fill()?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-            context.set_font_size(12.0);
-            context.set_source_rgb(0.97, 0.69, 0.28);
-            context.move_to(f64::from(error_frame.x + 14), f64::from(error_frame.y + 20));
-            context.show_text("Workspace did not start")?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(11.0);
-            context.set_source_rgb(0.91, 0.86, 0.80);
-            for (line, text) in wrap_text_lines(&context, error, f64::from(error_frame.width - 28))
-                .into_iter()
-                .take(2)
-                .enumerate()
-            {
-                context.move_to(
-                    f64::from(error_frame.x + 14),
-                    f64::from(error_frame.y + 38 + line as i32 * 14),
-                );
-                context.show_text(&text)?;
-            }
-        }
-
-        let (cancel, create) = workspace_creation_footer_rects(size);
-        rounded_rectangle(&context, cancel, 8.0);
-        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
-        context.fill()?;
-        rounded_rectangle(&context, create, 8.0);
-        context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
-        context.fill()?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(14.0);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        draw_centered_text(&context, cancel, "Cancel")?;
-        draw_centered_text(&context, create, "Start Workspace")?;
-    }
-    surface.flush();
-    let data = surface.data()?;
-    Ok(MemoryRenderBuffer::from_slice(
-        &data,
-        Fourcc::Argb8888,
-        (physical_size.w, physical_size.h),
-        1,
-        Transform::Normal,
-        Some(vec![Rectangle::from_size(
-            (physical_size.w, physical_size.h).into(),
-        )]),
-    ))
-}
-
-fn create_workspace_isolation(
-    physical_size: Size<i32, Physical>,
-    size: Size<i32, Physical>,
-    scale: f64,
-    creation: WorkspaceCreationState,
-) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
-    let mut surface =
-        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
-    {
-        let context = cairo::Context::new(&surface)?;
-        context.scale(scale, scale);
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.64);
-        context.paint()?;
-        let frame = workspace_isolation_frame(size);
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.025, 0.055, 0.058, 0.995);
-        context.fill()?;
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
-        context.set_line_width(1.0);
-        context.stroke()?;
-
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(24.0);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 42));
-        context.show_text("Isolation settings")?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        context.set_font_size(12.5);
-        context.set_source_rgb(0.67, 0.67, 0.63);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 68));
-        context
-            .show_text("Network and host-folder access are sealed when this Workspace starts.")?;
-
-        let network = CoreRect::new(frame.x + 24, frame.y + 92, frame.width - 48, 58);
-        context.set_source_rgba(0.82, 0.82, 0.77, 0.14);
-        context.move_to(f64::from(network.x), f64::from(network.bottom()));
-        context.line_to(f64::from(network.right()), f64::from(network.bottom()));
-        context.stroke()?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(15.0);
-        context.set_source_rgb(0.91, 0.89, 0.84);
-        context.move_to(f64::from(network.x + 4), f64::from(network.y + 23));
-        context.show_text("Network access")?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        context.set_font_size(11.5);
-        context.set_source_rgb(0.65, 0.65, 0.61);
-        context.move_to(f64::from(network.x + 4), f64::from(network.y + 44));
-        context
-            .show_text("Off keeps only private loopback. On allows the isolated outbound path.")?;
-        let toggle = CoreRect::new(network.right() - 68, network.y + 11, 58, 32);
-        rounded_rectangle(&context, toggle, 16.0);
-        let network_enabled = creation.network_access == NetworkAccess::Enabled;
-        if creation.network_locked {
-            context.set_source_rgba(0.13, 0.15, 0.15, 0.72);
-        } else if network_enabled {
-            context.set_source_rgba(0.66, 0.40, 0.12, 1.0);
-        } else {
-            context.set_source_rgba(0.18, 0.21, 0.21, 1.0);
-        }
-        context.fill()?;
-        context.arc(
-            f64::from(if network_enabled {
-                toggle.right() - 16
-            } else {
-                toggle.x + 16
-            }),
-            f64::from(toggle.y + 16),
-            12.0,
-            0.0,
-            std::f64::consts::TAU,
-        );
-        context.set_source_rgb(0.91, 0.89, 0.84);
-        context.fill()?;
-
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(14.0);
-        context.set_source_rgb(0.91, 0.89, 0.84);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 184));
-        context.show_text("Shared folders")?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        context.set_font_size(11.0);
-        context.set_source_rgb(0.63, 0.63, 0.59);
-        context.move_to(f64::from(frame.x + 146), f64::from(frame.y + 184));
-        context.show_text("Only these host paths cross the disposable boundary")?;
-
-        for index in 0..ISOLATION_SHARE_ROWS {
-            let row = CoreRect::new(
-                frame.x + 24,
-                frame.y + 212 + index as i32 * 46,
-                frame.width - 48,
-                40,
-            );
-            if let Some(share) = creation.shares.get(index) {
-                rounded_rectangle(&context, row, 6.0);
-                if creation.selected_share == Some(index) {
-                    context.set_source_rgba(0.38, 0.25, 0.10, 0.92);
-                } else {
-                    context.set_source_rgba(0.10, 0.14, 0.14, 0.94);
-                }
-                context.fill()?;
-                context.select_font_face(
-                    "Sans",
-                    cairo::FontSlant::Normal,
-                    cairo::FontWeight::Normal,
-                );
-                context.set_font_size(12.5);
-                context.set_source_rgb(0.91, 0.89, 0.84);
-                let mapping = format!(
-                    "{}  →  {}",
-                    share.host_path().display(),
-                    share.workspace_path().display()
-                );
-                let label = if mapping.chars().count() > 38 {
-                    format!(
-                        "…{}",
-                        mapping
-                            .chars()
-                            .rev()
-                            .take(37)
-                            .collect::<String>()
-                            .chars()
-                            .rev()
-                            .collect::<String>()
-                    )
-                } else {
-                    mapping
-                };
-                context.move_to(f64::from(row.x + 12), f64::from(row.y + 25));
-                context.show_text(&label)?;
-                context.set_source_rgb(0.71, 0.67, 0.57);
-                context.move_to(f64::from(row.right() - 178), f64::from(row.y + 25));
-                context.show_text(match share.access() {
-                    ShareAccess::ReadOnly => "Read only",
-                    ShareAccess::ReadWrite => "Read/write",
-                })?;
-                let remove = CoreRect::new(row.right() - 82, row.y + 5, 72, 30);
-                rounded_rectangle(&context, remove, 5.0);
-                context.set_source_rgba(0.20, 0.23, 0.23, 0.98);
-                context.fill()?;
-                context.set_source_rgb(0.91, 0.89, 0.84);
-                context.set_font_size(11.0);
-                draw_centered_text(&context, remove, "Remove")?;
-            } else if index == 0 && creation.shares.is_empty() {
-                context.set_source_rgb(0.52, 0.52, 0.49);
-                context.move_to(f64::from(row.x + 12), f64::from(row.y + 25));
-                context.show_text("No host folders shared")?;
-            }
-        }
-
-        for (field, path_field, value, placeholder) in [
-            (
-                SharePathField::Host,
-                CoreRect::new(frame.x + 24, frame.y + 358, 202, 38),
-                creation.host_share_path_input.as_str(),
-                "Source, e.g. /tmp",
-            ),
-            (
-                SharePathField::Workspace,
-                CoreRect::new(frame.x + 234, frame.y + 358, 202, 38),
-                creation.workspace_share_path_input.as_str(),
-                "Destination (optional)",
-            ),
-        ] {
-            rounded_rectangle(&context, path_field, 6.0);
-            context.set_source_rgba(0.08, 0.11, 0.11, 1.0);
-            context.fill()?;
-            rounded_rectangle(&context, path_field, 6.0);
-            let editing = creation.editing_share_path == Some(field);
-            context.set_source_rgba(
-                if editing { 0.92 } else { 0.38 },
-                if editing { 0.58 } else { 0.41 },
-                if editing { 0.20 } else { 0.40 },
-                0.92,
-            );
-            context.stroke()?;
-            context.set_font_size(11.0);
-            context.set_source_rgb(0.83, 0.82, 0.78);
-            context.move_to(f64::from(path_field.x + 10), f64::from(path_field.y + 24));
-            context.show_text(if value.is_empty() { placeholder } else { value })?;
-        }
-
-        let access = CoreRect::new(frame.x + 444, frame.y + 358, 192, 38);
-        rounded_rectangle(&context, access, 6.0);
-        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
-        context.fill()?;
-        context.set_source_rgb(0.91, 0.89, 0.84);
-        context.set_font_size(12.0);
-        context.move_to(f64::from(access.x + 14), f64::from(access.y + 24));
-        context.show_text(match creation.share_access {
-            ShareAccess::ReadOnly => "Access: Read only",
-            ShareAccess::ReadWrite => "Access: Read/write",
-        })?;
-
-        let add = workspace_add_share_rect(frame);
-        let add_enabled = !creation.host_share_path_input.is_empty();
-        rounded_rectangle(&context, add, 7.0);
-        context.set_source_rgba(
-            if add_enabled { 0.13 } else { 0.11 },
-            if add_enabled { 0.17 } else { 0.14 },
-            if add_enabled { 0.17 } else { 0.14 },
-            if add_enabled { 0.98 } else { 0.58 },
-        );
-        context.fill_preserve()?;
-        context.set_line_width(1.5);
-        context.set_source_rgba(
-            if add_enabled { 0.92 } else { 0.38 },
-            if add_enabled { 0.58 } else { 0.41 },
-            if add_enabled { 0.20 } else { 0.40 },
-            if add_enabled { 0.92 } else { 0.52 },
-        );
-        context.stroke()?;
-
-        let add_label = "Add shared folder";
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(12.0);
-        let label_extents = context.text_extents(add_label)?;
-        let group_width = 18.0 + 9.0 + label_extents.width();
-        let group_x = f64::from(add.x) + (f64::from(add.width) - group_width) / 2.0;
-        let icon_x = group_x + 9.0;
-        let icon_y = f64::from(add.y) + f64::from(add.height) / 2.0;
-        context.arc(icon_x, icon_y, 9.0, 0.0, std::f64::consts::TAU);
-        context.set_source_rgba(
-            if add_enabled { 0.92 } else { 0.34 },
-            if add_enabled { 0.58 } else { 0.36 },
-            if add_enabled { 0.20 } else { 0.35 },
-            if add_enabled { 1.0 } else { 0.68 },
-        );
-        context.fill()?;
-        context.set_source_rgb(0.08, 0.10, 0.10);
-        context.set_line_width(1.6);
-        context.move_to(icon_x - 4.0, icon_y);
-        context.line_to(icon_x + 4.0, icon_y);
-        context.move_to(icon_x, icon_y - 4.0);
-        context.line_to(icon_x, icon_y + 4.0);
-        context.stroke()?;
-        context.set_source_rgb(
-            if add_enabled { 0.94 } else { 0.48 },
-            if add_enabled { 0.92 } else { 0.48 },
-            if add_enabled { 0.87 } else { 0.46 },
-        );
-        context.move_to(group_x + 27.0, f64::from(add.y + 25));
-        context.show_text(add_label)?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-
-        let (back, save) = workspace_isolation_footer_rects(frame);
-        rounded_rectangle(&context, back, 7.0);
-        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
-        context.fill()?;
-        rounded_rectangle(&context, save, 7.0);
-        context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
-        context.fill()?;
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.set_font_size(13.0);
-        draw_centered_text(&context, back, "Back")?;
-        draw_centered_text(&context, save, "Save configuration")?;
-    }
-    surface.flush();
-    let data = surface.data()?;
-    Ok(MemoryRenderBuffer::from_slice(
-        &data,
-        Fourcc::Argb8888,
-        (physical_size.w, physical_size.h),
-        1,
-        Transform::Normal,
-        Some(vec![Rectangle::from_size(
-            (physical_size.w, physical_size.h).into(),
-        )]),
-    ))
-}
-
-fn create_workspace_capabilities(
-    physical_size: Size<i32, Physical>,
-    size: Size<i32, Physical>,
-    scale: f64,
-    creation: WorkspaceCreationState,
-) -> Result<MemoryRenderBuffer, Box<dyn std::error::Error>> {
-    let mut surface =
-        cairo::ImageSurface::create(cairo::Format::ARgb32, physical_size.w, physical_size.h)?;
-    {
-        let context = cairo::Context::new(&surface)?;
-        context.scale(scale, scale);
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.64);
-        context.paint()?;
-        let frame = workspace_capabilities_frame(size);
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.025, 0.055, 0.058, 0.995);
-        context.fill()?;
-        rounded_rectangle(&context, frame, 14.0);
-        context.set_source_rgba(0.31, 0.34, 0.33, 0.96);
-        context.set_line_width(1.0);
-        context.stroke()?;
-
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(24.0);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 42));
-        context.show_text("Workspace capabilities")?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-        context.set_font_size(12.5);
-        context.set_source_rgb(0.67, 0.67, 0.63);
-        context.move_to(f64::from(frame.x + 28), f64::from(frame.y + 68));
-        context.show_text(
-            "Disable access for the complete Workspace environment. Administrator locks cannot be changed.",
-        )?;
-
-        for (capability, row) in workspace_capability_rects(size) {
-            let backend_available = workspace_capability_backend_available(capability);
-            let enabled = backend_available && creation.capability_enabled(capability);
-            let locked = !backend_available || creation.capability_locked(capability);
-            rounded_rectangle(&context, row, 6.0);
-            context.set_source_rgba(0.09, 0.13, 0.13, if locked { 0.66 } else { 0.96 });
-            context.fill()?;
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(12.0);
-            if locked {
-                context.set_source_rgb(0.66, 0.57, 0.42);
-            } else {
-                context.set_source_rgb(0.91, 0.89, 0.84);
-            }
-            context.move_to(f64::from(row.x + 12), f64::from(row.y + 24));
-            let title = if backend_available {
-                workspace_capability_title(capability).to_owned()
-            } else {
-                format!("{} · Unavailable", workspace_capability_title(capability))
-            };
-            context.show_text(&title)?;
-
-            let toggle = CoreRect::new(row.right() - 48, row.y + 7, 40, 24);
-            rounded_rectangle(&context, toggle, 12.0);
-            if locked {
-                context.set_source_rgba(0.13, 0.15, 0.15, 0.72);
-            } else if enabled {
-                context.set_source_rgba(0.66, 0.40, 0.12, 1.0);
-            } else {
-                context.set_source_rgba(0.18, 0.21, 0.21, 1.0);
-            }
-            context.fill()?;
-            context.arc(
-                f64::from(if enabled {
-                    toggle.right() - 12
-                } else {
-                    toggle.x + 12
-                }),
-                f64::from(toggle.y + 12),
-                9.0,
-                0.0,
-                std::f64::consts::TAU,
-            );
-            context.set_source_rgb(0.91, 0.89, 0.84);
-            context.fill()?;
-        }
-
-        let save = CoreRect::new(frame.right() - 204, frame.bottom() - 64, 180, 40);
-        let back = CoreRect::new(save.x - 122, save.y, 110, 40);
-        rounded_rectangle(&context, back, 8.0);
-        context.set_source_rgba(0.14, 0.18, 0.18, 0.98);
-        context.fill()?;
-        rounded_rectangle(&context, save, 8.0);
-        context.set_source_rgba(0.58, 0.35, 0.12, 0.98);
-        context.fill()?;
-        context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
-        context.set_font_size(13.0);
-        context.set_source_rgb(0.96, 0.94, 0.90);
-        draw_centered_text(&context, back, "Back")?;
-        draw_centered_text(&context, save, "Save capabilities")?;
     }
     surface.flush();
     let data = surface.data()?;
@@ -15972,103 +15264,23 @@ fn create_notification_toasts(
     ))
 }
 
-fn draw_overview_actions(
-    context: &cairo::Context,
+// GPU renderers draw each damage rectangle independently. Overlapping regions
+// would alpha-blend the same scene repeatedly, unlike Pixman's region clipping.
+// In particular, consecutive full Settings redraws accumulate in both scanouts.
+fn disjoint_output_damage(
+    damage: Vec<Rectangle<i32, Physical>>,
     size: Size<i32, Physical>,
-    hovered: Option<OverviewFooterAction>,
-) -> Result<(), cairo::Error> {
-    let baseline = f64::from(size.h) - 43.0;
-    let actions = overview_footer_actions(size);
-    if let Some((_, frame)) = actions.iter().find(|(action, _)| Some(*action) == hovered) {
-        let center_x = f64::from(frame.x) + f64::from(frame.width) / 2.0;
-        // Center the glow on the visible glyph row rather than the taller hit target.
-        let center_y = baseline - 5.0;
-        context.save()?;
-        context.translate(center_x, center_y);
-        context.scale(
-            (f64::from(frame.width) + 16.0) / 2.0,
-            (f64::from(frame.height) + 16.0) / 2.0,
-        );
-        context.arc(0.0, 0.0, 1.0, 0.0, std::f64::consts::TAU);
-        let glow = cairo::RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
-        glow.add_color_stop_rgba(0.0, 0.82, 0.58, 0.25, 0.16);
-        glow.add_color_stop_rgba(0.52, 0.82, 0.58, 0.25, 0.09);
-        glow.add_color_stop_rgba(1.0, 0.82, 0.58, 0.25, 0.0);
-        context.set_source(&glow)?;
-        context.fill()?;
-        context.restore()?;
+) -> Vec<Rectangle<i32, Physical>> {
+    let bounds = Rectangle::from_size(size);
+    let mut regions = Vec::new();
+    for rect in damage
+        .into_iter()
+        .filter_map(|rect| rect.intersection(bounds))
+    {
+        let uncovered = rect.subtract_rects(regions.iter().copied());
+        regions.extend(uncovered);
     }
-    context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-    context.set_font_size(18.0);
-    context.set_source_rgb(0.882, 0.847, 0.808);
-    let search = actions[0].1;
-    let new_workspace = actions[1].1;
-    let settings = actions[2].1;
-    let power = actions[3].1;
-    context.move_to(f64::from(search.x + 53), baseline);
-    context.show_text("Search")?;
-    context.move_to(f64::from(new_workspace.x + 60), baseline);
-    context.show_text("New Workspace")?;
-    context.move_to(f64::from(settings.x + 65), baseline);
-    context.show_text("Settings")?;
-    context.move_to(f64::from(power.x + 48), baseline);
-    context.show_text("Power")?;
-    context.set_line_width(1.0);
-    context.set_source_rgba(0.88, 0.85, 0.81, 0.35);
-    for x in [
-        search.right() + 9,
-        new_workspace.right() + 9,
-        settings.right() + 9,
-    ] {
-        let x = f64::from(x);
-        context.move_to(x, baseline - 23.0);
-        context.line_to(x, baseline + 7.0);
-    }
-    context.stroke()?;
-    context.set_source_rgb(0.882, 0.847, 0.808);
-    context.set_line_width(2.0);
-    context.arc(
-        f64::from(search.x + 31),
-        baseline - 6.0,
-        8.0,
-        0.0,
-        std::f64::consts::TAU,
-    );
-    context.stroke()?;
-    context.move_to(f64::from(search.x + 37), baseline);
-    context.line_to(f64::from(search.x + 43), baseline + 6.0);
-    context.stroke()?;
-    let new_workspace_icon_x = f64::from(new_workspace.x + 33);
-    context.move_to(new_workspace_icon_x, baseline - 13.0);
-    context.line_to(new_workspace_icon_x, baseline + 5.0);
-    context.move_to(new_workspace_icon_x - 9.0, baseline - 4.0);
-    context.line_to(new_workspace_icon_x + 9.0, baseline - 4.0);
-    context.stroke()?;
-    let gear_x = f64::from(settings.x + 39);
-    let gear_y = baseline - 5.0;
-    context.arc(gear_x, gear_y, 7.0, 0.0, std::f64::consts::TAU);
-    context.stroke()?;
-    context.arc(gear_x, gear_y, 2.5, 0.0, std::f64::consts::TAU);
-    context.stroke()?;
-    for step in 0..8 {
-        let angle = f64::from(step) * std::f64::consts::FRAC_PI_4;
-        context.move_to(gear_x + angle.cos() * 8.0, gear_y + angle.sin() * 8.0);
-        context.line_to(gear_x + angle.cos() * 11.0, gear_y + angle.sin() * 11.0);
-    }
-    context.stroke()?;
-    let power_x = f64::from(power.x + 27);
-    let power_y = baseline - 5.0;
-    context.arc(
-        power_x,
-        power_y,
-        10.0,
-        -std::f64::consts::FRAC_PI_3,
-        std::f64::consts::PI + std::f64::consts::FRAC_PI_3,
-    );
-    context.stroke()?;
-    context.move_to(power_x, power_y - 14.0);
-    context.line_to(power_x, power_y - 2.0);
-    context.stroke()
+    regions
 }
 
 fn copy_scanout_damage(
@@ -16159,6 +15371,32 @@ fn constrain_popup_geometry(
     (rendered, configured_local)
 }
 
+fn anchor_rail_popup(
+    edge: RailEdge,
+    status: bool,
+    work: CoreRect,
+    mut geometry: CoreRect,
+) -> CoreRect {
+    let gap = outpost_tokens::PANEL_RAIL_GAP;
+    match edge {
+        RailEdge::Right => geometry.x = work.x + work.width - gap - geometry.width,
+        RailEdge::Top => {
+            geometry.y = work.y + gap;
+            if status {
+                geometry.x = work.x + work.width - gap - geometry.width;
+            }
+        }
+        RailEdge::Bottom => {
+            geometry.y = work.y + work.height - gap - geometry.height;
+            if status {
+                geometry.x = work.x + work.width - gap - geometry.width;
+            }
+        }
+        RailEdge::Left => {}
+    }
+    geometry.clamp_within(work)
+}
+
 fn rail_panel_geometry(
     parent_origin: CorePoint,
     requested_local: Rectangle<i32, Logical>,
@@ -16168,12 +15406,12 @@ fn rail_panel_geometry(
     let width = requested_local
         .size
         .w
-        .min(work_area.width.saturating_sub(gap));
+        .min(work_area.width.saturating_sub(gap * 2));
     let height = requested_local
         .size
         .h
         .min(outpost_tokens::workflow_panel_height(work_area.height))
-        .min(work_area.height.saturating_sub(gap));
+        .min(work_area.height.saturating_sub(gap * 2));
     let rendered = CoreRect::new(work_area.x + gap, work_area.y + gap, width, height);
     let configured_local = Rectangle::new(
         (
@@ -16195,11 +15433,11 @@ fn rail_status_popup_geometry(
     let width = requested_local
         .size
         .w
-        .min(work_area.width.saturating_sub(gap));
+        .min(work_area.width.saturating_sub(gap * 2));
     let height = requested_local
         .size
         .h
-        .min(work_area.height.saturating_sub(gap));
+        .min(work_area.height.saturating_sub(gap * 2));
     let rendered = CoreRect::new(
         work_area.x + gap,
         work_area.y + work_area.height - gap - height,
@@ -16225,8 +15463,8 @@ fn is_workflow_panel(
 ) -> bool {
     role == PopupRole::Overlay
         && parent_is_rail
-        && requested_width >= outpost_tokens::PANEL_WIDTH
-        && requested_height >= outpost_tokens::PANEL_HEIGHT
+        && requested_width >= outpost_tokens::PANEL_MIN_WIDTH
+        && requested_height >= outpost_tokens::PANEL_MIN_HEIGHT
 }
 
 fn is_status_popup(
@@ -16237,7 +15475,7 @@ fn is_status_popup(
 ) -> bool {
     role == PopupRole::Overlay
         && parent_is_rail
-        && (outpost_tokens::STATUS_POPUP_MIN_WIDTH..outpost_tokens::PANEL_WIDTH)
+        && (outpost_tokens::STATUS_POPUP_MIN_WIDTH..outpost_tokens::PANEL_MIN_WIDTH)
             .contains(&requested_width)
         && requested_height > outpost_tokens::STATUS_CONTROL_TARGET
 }
@@ -16274,7 +15512,7 @@ fn select_crtc(
 }
 
 fn paint_startup_canvas(bytes: &mut [u8], pitch: usize, width: usize, height: usize) {
-    let outpost_tokens::Color(red, green, blue, _) = outpost_tokens::CANVAS;
+    let (red, green, blue) = (0, 0, 0);
     bytes.fill(0);
     for row in bytes.chunks_mut(pitch).take(height) {
         let visible_len = (width * 4).min(row.len());
@@ -16308,6 +15546,37 @@ mod tests {
     }
 
     #[test]
+    fn screensaver_upload_reuses_identity_and_only_damages_new_pixels() {
+        use smithay::backend::renderer::element::Element;
+        let mut renderer = PixmanRenderer::new().unwrap();
+        let pixels = std::rc::Rc::new(vec![255; 8 * 8 * 4]);
+        let size = (8, 8).into();
+        let mut upload = ScreensaverUpload::new(size, pixels.clone());
+        let mut identity = |buffer: &MemoryRenderBuffer| {
+            let element = MemoryRenderBufferRenderElement::from_buffer(
+                &mut renderer,
+                (0.0, 0.0),
+                buffer,
+                None,
+                None,
+                None,
+                Kind::Unspecified,
+            )
+            .unwrap();
+            (element.id().clone(), element.current_commit())
+        };
+        let initial = identity(&upload.buffer);
+        upload.update(size, pixels);
+        assert_eq!(identity(&upload.buffer), initial);
+        upload.update(size, std::rc::Rc::new(vec![128; 8 * 8 * 4]));
+        let changed = identity(&upload.buffer);
+        assert_eq!(changed.0, initial.0);
+        assert_ne!(changed.1, initial.1);
+        upload.update((4, 4).into(), std::rc::Rc::new(vec![255; 4 * 4 * 4]));
+        assert_ne!(identity(&upload.buffer).0, initial.0);
+    }
+
+    #[test]
     fn privileged_shell_commands_name_their_enforcement_capability() {
         assert_eq!(
             shell_command_capability(&["v1", "appearance", "light"]),
@@ -16330,6 +15599,37 @@ mod tests {
             None
         );
         assert_eq!(shell_command_capability(&["v1", "overview"]), None);
+        for key in [
+            "display-sleep-seconds",
+            "sleep-ac-seconds",
+            "sleep-battery-seconds",
+        ] {
+            assert_eq!(
+                shell_command_capability(&["v1", "idle-setting", key, "600"]),
+                Some(WorkspaceCapability::PowerActions)
+            );
+        }
+        assert_eq!(
+            shell_command_capability(&["v1", "idle-setting", "hot-corner.top-left", "lock"]),
+            Some(WorkspaceCapability::Keybindings)
+        );
+    }
+
+    #[test]
+    fn shortcut_editing_and_recording_obey_keybinding_policy() {
+        for words in [
+            vec!["v1", "shortcut", "mute", "none"],
+            vec!["v1", "shortcut-record", "begin"],
+        ] {
+            assert_eq!(
+                shell_command_capability(&words),
+                Some(WorkspaceCapability::Keybindings)
+            );
+        }
+        assert!(!ShortcutAction::Screenshot.allowed_when_locked());
+        assert!(!ShortcutAction::Settings.allowed_when_locked());
+        assert!(!ShortcutAction::Overview.allowed_when_locked());
+        assert!(ShortcutAction::BrightnessUp.allowed_when_locked());
     }
 
     #[test]
@@ -16341,10 +15641,10 @@ mod tests {
         ] {
             assert!(!workspace_capability_backend_available(capability));
         }
-        assert!(workspace_capability_backend_available(
+        assert!(!workspace_capability_backend_available(
             WorkspaceCapability::Theming
         ));
-        assert!(workspace_capability_backend_available(
+        assert!(!workspace_capability_backend_available(
             WorkspaceCapability::PowerActions
         ));
     }
@@ -16405,7 +15705,7 @@ mod tests {
             requested,
             CoreRect::new(64, 0, 1216, 600),
         );
-        assert_eq!(compact, CoreRect::new(72, 8, 855, 480));
+        assert_eq!(compact, CoreRect::new(72, 8, 855, 540));
     }
 
     #[test]
@@ -16449,7 +15749,7 @@ mod tests {
     }
 
     #[test]
-    fn rail_clicks_preserve_the_panel_backdrop_during_modal_replacement() {
+    fn rail_clicks_preserve_panels_during_replacement() {
         assert!(!should_dismiss_overlay_popups(
             Some(SurfaceRole::Rail),
             false
@@ -16492,7 +15792,7 @@ mod tests {
     }
 
     #[test]
-    fn rail_tooltips_never_activate_the_workflow_panel_backdrop() {
+    fn rail_tooltips_are_not_workflow_panels() {
         assert!(is_workflow_panel(
             PopupRole::Overlay,
             true,
@@ -16512,28 +15812,6 @@ mod tests {
             outpost_tokens::PANEL_WIDTH + 2,
             outpost_tokens::PANEL_HEIGHT + 2,
         ));
-    }
-
-    #[test]
-    fn panel_backdrop_blur_softens_scene_pixels_without_losing_opacity() {
-        let mut pixels = vec![0_u8; 3 * 3 * 4];
-        for pixel in pixels.as_chunks_mut::<4>().0 {
-            pixel[3] = 0xff;
-        }
-        pixels[(4 * 4)..(4 * 4 + 3)].fill(0xff);
-
-        soft_blur_xrgb8888_region(&mut pixels, 3, 3, 0, 3);
-
-        assert!(pixels[4 * 4] < 0xff);
-        assert!(pixels[4 * 4] > 0);
-        assert!(pixels[3 * 4] > 0);
-        assert!(
-            pixels
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|pixel| pixel[3] == 0xff)
-        );
     }
 
     #[test]
@@ -16593,6 +15871,28 @@ mod tests {
     }
 
     #[test]
+    fn screensaver_cadence_does_not_drift_with_render_completion() {
+        let start = Instant::now();
+        let interval = SCREENSAVER_FRAME_INTERVAL;
+        for frame in 0..120u32 {
+            let slot = start + interval * frame;
+            for jitter in [0, 1, 4, 10, 15] {
+                assert_eq!(
+                    next_screensaver_frame(start, slot + Duration::from_millis(jitter)),
+                    slot + interval,
+                );
+            }
+        }
+        // Slow frames skip missed slots; no zero-delay catch-up or accumulated drift.
+        let late = start + interval * 8 + Duration::from_millis(3);
+        assert_eq!(next_screensaver_frame(start, late), start + interval * 9);
+        assert_eq!(
+            next_screensaver_frame(start, start + interval),
+            start + interval * 2
+        );
+    }
+
+    #[test]
     fn screensaver_frames_are_bounded_without_delaying_wake_input() {
         let now = Instant::now();
         let next = now + SCREENSAVER_FRAME_INTERVAL;
@@ -16610,6 +15910,35 @@ mod tests {
     }
 
     #[test]
+    fn repeated_settings_damage_blends_every_pixel_once() {
+        let size = Size::from((12, 10));
+        let full = Rectangle::from_size(size);
+        let frames = [
+            vec![full, full, Rectangle::new((2, 2).into(), (5, 5).into())],
+            vec![
+                Rectangle::new((-2, -1).into(), (7, 6).into()),
+                Rectangle::new((3, 3).into(), (6, 5).into()),
+                Rectangle::new((7, 0).into(), (7, 10).into()),
+                Rectangle::new((30, 30).into(), (2, 2).into()),
+            ],
+            vec![],
+        ];
+        for input in frames {
+            let output = disjoint_output_damage(input.clone(), size);
+            for y in 0..size.h {
+                for x in 0..size.w {
+                    let point = Point::from((x, y));
+                    let expected = usize::from(input.iter().any(|r| r.contains(point)));
+                    let actual = output.iter().filter(|r| r.contains(point)).count();
+                    assert_eq!(actual, expected, "pixel {x},{y}: {output:?}");
+                }
+            }
+            assert!(output.iter().all(|r| r.intersection(full) == Some(*r)));
+            assert_eq!(disjoint_output_damage(output.clone(), size), output);
+        }
+    }
+
+    #[test]
     fn queued_damage_for_the_inactive_scanout_schedules_a_followup_frame() {
         assert!(compositor_frame_needed(false, false, true));
         assert!(!compositor_frame_needed(false, false, false));
@@ -16621,7 +15950,7 @@ mod tests {
         let mut pixels = vec![0xff; pitch * 2];
         paint_startup_canvas(&mut pixels, pitch, 2, 2);
 
-        let outpost_tokens::Color(red, green, blue, _) = outpost_tokens::CANVAS;
+        let (red, green, blue) = (0, 0, 0);
         for row in pixels.chunks_exact(pitch) {
             assert_eq!(&row[..8], &[blue, green, red, 0, blue, green, red, 0]);
             assert_eq!(&row[8..], &[0, 0, 0, 0]);
@@ -16637,6 +15966,35 @@ mod tests {
         assert!(!overview_is_ready(0, 1, 1));
         assert!(!overview_is_ready(1, 0, 1));
         assert!(!overview_is_ready(0, 0, 0));
+    }
+
+    #[test]
+    fn rail_preview_dims_only_other_windows_and_their_popups() {
+        let selected = WindowId(1);
+        let other = WindowId(2);
+        assert!(!preview_dims_target(None, SceneTarget::Client(other)));
+        assert!(!preview_dims_target(
+            Some(selected),
+            SceneTarget::Client(selected)
+        ));
+        assert!(preview_dims_target(
+            Some(selected),
+            SceneTarget::Client(other)
+        ));
+        assert!(preview_dims_target(
+            Some(selected),
+            SceneTarget::Popup {
+                surface: SurfaceId(1),
+                owner: other
+            }
+        ));
+        for target in [
+            SceneTarget::Rail,
+            SceneTarget::Wallpaper,
+            SceneTarget::Overlay(SurfaceId(1)),
+        ] {
+            assert!(!preview_dims_target(Some(selected), target));
+        }
     }
 
     #[test]
@@ -16663,7 +16021,12 @@ mod tests {
         assert_eq!(window_border_color(true, palette), palette.focus);
         assert_eq!(
             window_border_color(false, palette),
-            outpost_tokens::Color(palette.accent.0, palette.accent.1, palette.accent.2, 210)
+            outpost_tokens::Color(
+                palette.text_muted.0,
+                palette.text_muted.1,
+                palette.text_muted.2,
+                100
+            )
         );
         assert_ne!(
             window_border_color(true, palette),
@@ -16711,9 +16074,13 @@ mod tests {
                 1.0,
                 &wallpaper,
                 OverviewChromeState {
+                    tint: workspace_tint("ember-reach"),
+                    captions: vec![
+                        ("Workspace A".into(), "Host Access".into(), 1),
+                        ("Workspace B".into(), "Sandboxed".into(), 0),
+                    ],
                     active: vec![true, true],
                     hovered,
-                    hovered_action: None,
                 },
             )
             .unwrap();
@@ -16746,28 +16113,6 @@ mod tests {
                     scanout[y * pitch + x],
                     if copied { pixels[y * pitch + x] } else { 255 }
                 );
-            }
-        }
-    }
-
-    #[test]
-    fn panel_backdrop_reaches_physical_output_edges_at_all_zoom_levels() {
-        for (width, height) in [(1280, 800), (2880, 1800), (3840, 2160)] {
-            for zoom in ZOOM_STEPS {
-                let size = logical_output_size((width, height).into(), zoom);
-                let area = CoreRect::new(
-                    outpost_tokens::RAIL_WIDTH,
-                    0,
-                    size.w - outpost_tokens::RAIL_WIDTH,
-                    size.h,
-                );
-                let scale = f64::from(zoom) / 100.0;
-                let backdrop =
-                    solid_color_rect_element(area, scale, PANEL_BACKDROP_COLOR.as_srgba_f32());
-                let actual = backdrop.geometry(scale.into());
-                assert_eq!(actual, smithay_rect(area).to_physical_precise_round(scale));
-                assert!((actual.loc.x + actual.size.w - width).abs() <= 2);
-                assert!((actual.size.h - height).abs() <= 2);
             }
         }
     }
@@ -17027,7 +16372,7 @@ mod tests {
         };
         assert!((fade_out.opacity_at(now + OVERVIEW_HOVER_FADE_DURATION / 2) - 0.5).abs() < 0.001);
         assert_eq!(OVERVIEW_HOVER_SCRIM_ALPHA, 0.46);
-        assert_eq!(OVERVIEW_CARD_INSET, 0);
+        assert_eq!(OVERVIEW_CARD_INSET, 3);
         assert_eq!(frame.x, viewport.x - OVERVIEW_CARD_INSET);
         assert_eq!(frame.y, viewport.y - OVERVIEW_CARD_INSET);
         assert_eq!(frame.width, viewport.width + OVERVIEW_CARD_INSET * 2);
@@ -17180,68 +16525,6 @@ mod tests {
     }
 
     #[test]
-    fn overview_footer_owns_workspace_creation_settings_and_power() {
-        let size = Size::<i32, Physical>::from((1280, 800));
-        assert_eq!(
-            overview_footer_actions(size),
-            [
-                (
-                    OverviewFooterAction::Search,
-                    CoreRect::new(322, 724, 126, 48),
-                ),
-                (
-                    OverviewFooterAction::NewWorkspace,
-                    CoreRect::new(460, 724, 210, 48),
-                ),
-                (
-                    OverviewFooterAction::Settings,
-                    CoreRect::new(682, 724, 150, 48),
-                ),
-                (
-                    OverviewFooterAction::Power,
-                    CoreRect::new(844, 724, 114, 48),
-                ),
-            ]
-        );
-        assert_eq!(
-            overview_footer_action_at(size, (430.0, 750.0).into()),
-            Some(OverviewFooterAction::Search)
-        );
-        assert_eq!(
-            overview_footer_action(size, (560.0, 750.0).into(), 0x110),
-            Some(OverviewFooterAction::NewWorkspace)
-        );
-        assert_eq!(
-            overview_footer_action(size, (750.0, 750.0).into(), 0x110),
-            Some(OverviewFooterAction::Settings)
-        );
-        assert_eq!(
-            overview_footer_action(size, (880.0, 750.0).into(), 0x110),
-            Some(OverviewFooterAction::Power)
-        );
-        assert_eq!(
-            overview_footer_action(size, (560.0, 750.0).into(), 0x111),
-            None
-        );
-        assert_eq!(overview_footer_action_at(size, (560.0, 700.0).into()), None);
-
-        let power = overview_power_frame(size);
-        assert_eq!(power, CoreRect::new(430, 220, 420, 360));
-        assert_eq!(
-            overview_power_action(size, (640.0, 323.0).into(), 0x110),
-            Some(OverviewPowerAction::Lock)
-        );
-        assert_eq!(
-            overview_power_action(size, (640.0, 479.0).into(), 0x110),
-            Some(OverviewPowerAction::PowerOff)
-        );
-        assert_eq!(
-            overview_power_action(size, (640.0, 541.0).into(), 0x110),
-            Some(OverviewPowerAction::Close)
-        );
-    }
-
-    #[test]
     fn bundled_workspace_tint_comes_from_actual_artwork() {
         for selection in ["frostline-station", "ember-reach", "default"] {
             let mut image = load_background_surface(
@@ -17258,6 +16541,34 @@ mod tests {
             workspace_tint("frostline-station"),
             workspace_tint("ember-reach")
         );
+    }
+
+    #[test]
+    fn graphite_current_keeps_global_and_workspace_palettes_neutral() {
+        let tint = workspace_tint("graphite-current");
+        assert_eq!(tint.0, tint.1);
+        assert_eq!(tint.1, tint.2);
+        for appearance in [
+            outpost_tokens::Appearance::Dark,
+            outpost_tokens::Appearance::Light,
+        ] {
+            let palette = outpost_tokens::workspace_palette(
+                outpost_tokens::Theme::default(),
+                outpost_tokens::Accent::default(),
+                appearance,
+                Some(tint),
+            );
+            for color in [
+                palette.canvas,
+                palette.rail,
+                palette.surface,
+                palette.accent,
+                palette.focus,
+            ] {
+                assert_eq!(color.0, color.1);
+                assert_eq!(color.1, color.2);
+            }
+        }
     }
 
     #[test]
@@ -17279,337 +16590,21 @@ mod tests {
             context.set_source_rgb(0.4, 0.4, 0.4);
             context.paint().unwrap();
         }
-        assert_eq!(sample_surface_tint(&mut neutral, fallback), fallback);
-    }
-
-    #[test]
-    fn workspace_creation_defaults_and_actions_are_explicit() {
-        let size = Size::<i32, Physical>::from((1280, 800));
         assert_eq!(
-            WorkspaceCreationState::default(),
-            WorkspaceCreationState {
-                target_index: 1,
-                title_input: String::new(),
-                editing_title: false,
-                profile: WorkspaceProfile::HostAccess,
-                root_access: RootAccess::Allowed,
-                network_access: NetworkAccess::Enabled,
-                disabled_capabilities: BTreeSet::new(),
-                administrator_disabled_capabilities: BTreeSet::new(),
-                shares: Vec::new(),
-                selected_share: None,
-                share_access: ShareAccess::ReadOnly,
-                host_share_path_input: String::new(),
-                workspace_share_path_input: String::new(),
-                editing_share_path: None,
-                page: WorkspaceCreationPage::Main,
-                allowed_profiles: [true; 3],
-                root_locked: false,
-                network_locked: false,
-                launch_error: None,
-            }
+            sample_surface_tint(&mut neutral, fallback),
+            outpost_tokens::WorkspaceTint(102, 102, 102)
         );
-        assert_eq!(
-            workspace_creation_frame(size),
-            CoreRect::new(260, 145, 760, 510)
-        );
-        let profiles = workspace_creation_profile_rects(size);
-        assert_eq!(profiles[0].0, WorkspaceProfile::HostAccess);
-        assert_eq!(profiles[1].0, WorkspaceProfile::Ephemeral);
-        assert_eq!(profiles[2].0, WorkspaceProfile::Sandboxed);
-        assert_eq!(
-            workspace_creation_action(size, (640.0, 265.0).into(), 0x110),
-            Some(WorkspaceCreationAction::FocusTitle)
-        );
-        assert_eq!(
-            workspace_root_access_detail(WorkspaceProfile::HostAccess, NetworkAccess::Enabled),
-            "Permits normal authenticated sudo on the host."
-        );
-        assert_eq!(
-            workspace_root_access_detail(WorkspaceProfile::HostAccess, NetworkAccess::Disabled),
-            "Permits normal authenticated sudo on the host."
-        );
-        assert_eq!(
-            workspace_root_access_detail(WorkspaceProfile::Sandboxed, NetworkAccess::Enabled),
-            "Permits authenticated sudo inside the isolated Workspace."
-        );
-        for (profile, rect) in profiles {
-            assert_eq!(
-                workspace_creation_action(
-                    size,
-                    (f64::from(rect.x + 10), f64::from(rect.y + 10)).into(),
-                    0x110,
-                ),
-                Some(WorkspaceCreationAction::SelectProfile(profile))
-            );
+        for value in [0.0, 1.0] {
+            let context = cairo::Context::new(&neutral).unwrap();
+            context.set_source_rgb(value, value, value);
+            context.paint().unwrap();
+            drop(context);
+            let tint = sample_surface_tint(&mut neutral, fallback);
+            assert_eq!(tint.0, tint.1);
+            assert_eq!(tint.1, tint.2);
         }
-        assert_eq!(
-            workspace_creation_action(size, (300.0, 470.0).into(), 0x110),
-            Some(WorkspaceCreationAction::ToggleRoot)
-        );
-        assert_eq!(
-            workspace_creation_action(size, (300.0, 535.0).into(), 0x110),
-            Some(WorkspaceCreationAction::OpenIsolation)
-        );
-        assert_eq!(
-            workspace_creation_action(size, (900.0, 535.0).into(), 0x110),
-            Some(WorkspaceCreationAction::OpenCapabilities)
-        );
-        assert_eq!(
-            workspace_creation_footer_rects(size),
-            (
-                CoreRect::new(640, 587, 150, 44),
-                CoreRect::new(806, 587, 190, 44),
-            )
-        );
-        assert_eq!(
-            workspace_creation_action(size, (900.0, 590.0).into(), 0x110),
-            Some(WorkspaceCreationAction::Create)
-        );
-        assert_eq!(
-            workspace_creation_action(size, (40.0, 40.0).into(), 0x110),
-            Some(WorkspaceCreationAction::Cancel)
-        );
-        assert_eq!(
-            workspace_creation_action(size, (900.0, 590.0).into(), 0x111),
-            None
-        );
-
-        let isolation = workspace_isolation_frame(size);
-        assert_eq!(isolation, CoreRect::new(310, 140, 660, 520));
-        assert_eq!(
-            workspace_isolation_footer_rects(isolation),
-            (
-                CoreRect::new(644, 600, 110, 40),
-                CoreRect::new(766, 600, 180, 40)
-            )
-        );
-        assert_eq!(
-            workspace_isolation_action(
-                size,
-                (f64::from(isolation.x + 40), f64::from(isolation.y + 110)).into(),
-                0x110,
-                0,
-            ),
-            Some(WorkspaceCreationAction::ToggleNetwork)
-        );
-        assert_eq!(
-            workspace_isolation_action(
-                size,
-                (f64::from(isolation.x + 40), f64::from(isolation.y + 370)).into(),
-                0x110,
-                0,
-            ),
-            Some(WorkspaceCreationAction::FocusHostSharePath)
-        );
-        assert_eq!(
-            workspace_isolation_action(
-                size,
-                (f64::from(isolation.x + 300), f64::from(isolation.y + 370)).into(),
-                0x110,
-                0,
-            ),
-            Some(WorkspaceCreationAction::FocusWorkspaceSharePath)
-        );
-        assert_eq!(
-            workspace_isolation_action(
-                size,
-                (
-                    f64::from(isolation.right() - 40),
-                    f64::from(isolation.y + 370)
-                )
-                    .into(),
-                0x110,
-                0,
-            ),
-            Some(WorkspaceCreationAction::ToggleShareAccess)
-        );
-        assert_eq!(
-            workspace_isolation_action(
-                size,
-                (
-                    f64::from(isolation.x + isolation.width / 2),
-                    f64::from(isolation.y + 425)
-                )
-                    .into(),
-                0x110,
-                0,
-            ),
-            Some(WorkspaceCreationAction::AddShare)
-        );
-        assert_eq!(
-            workspace_isolation_action(
-                size,
-                (
-                    f64::from(isolation.right() - 50),
-                    f64::from(isolation.y + 230)
-                )
-                    .into(),
-                0x110,
-                1,
-            ),
-            Some(WorkspaceCreationAction::RemoveShare(0))
-        );
-        assert_eq!(
-            workspace_isolation_action(size, (850.0, 620.0).into(), 0x110, 0),
-            Some(WorkspaceCreationAction::SaveIsolation)
-        );
-        assert_eq!(
-            workspace_isolation_action(size, (700.0, 620.0).into(), 0x110, 0),
-            Some(WorkspaceCreationAction::CloseIsolation)
-        );
-
-        let policy = MachinePolicy::parse(
-            "version=1\nallowed-profiles=sandboxed\nallow-root=no\nallow-network=no\nallow-read-write-shares=no\nrequire-selinux-enforcing=yes\nrequired-selinux-policy=mls\n",
-        )
-        .unwrap();
-        assert_eq!(
-            WorkspaceCreationState::constrained_by(&policy),
-            WorkspaceCreationState {
-                target_index: 1,
-                title_input: String::new(),
-                editing_title: false,
-                profile: WorkspaceProfile::Sandboxed,
-                root_access: RootAccess::Blocked,
-                network_access: NetworkAccess::Disabled,
-                disabled_capabilities: BTreeSet::new(),
-                administrator_disabled_capabilities: BTreeSet::new(),
-                shares: Vec::new(),
-                selected_share: None,
-                share_access: ShareAccess::ReadOnly,
-                host_share_path_input: String::new(),
-                workspace_share_path_input: String::new(),
-                editing_share_path: None,
-                page: WorkspaceCreationPage::Main,
-                allowed_profiles: [false, false, true],
-                root_locked: true,
-                network_locked: true,
-                launch_error: None,
-            }
-        );
-
-        let locked_policy = MachinePolicy::parse(
-            "version=2\nallowed-profiles=host-access,ephemeral,sandboxed\nallowed-capabilities=none\nallow-root=yes\nallow-network=yes\nallow-read-write-shares=yes\nrequire-selinux-enforcing=no\nrequired-selinux-policy=any\n",
-        )
-        .unwrap();
-        let locked = WorkspaceCreationState::constrained_by(&locked_policy);
-        assert_eq!(
-            locked.disabled_capabilities,
-            WorkspaceCapability::ALL.into_iter().collect()
-        );
-        assert_eq!(
-            locked.administrator_disabled_capabilities,
-            WorkspaceCapability::ALL.into_iter().collect()
-        );
-        let camera = workspace_capability_rects(size)
-            .into_iter()
-            .find(|(capability, _)| *capability == WorkspaceCapability::Camera)
-            .unwrap()
-            .1;
-        assert_eq!(
-            workspace_capabilities_action(
-                size,
-                (f64::from(camera.x + 4), f64::from(camera.y + 4)).into(),
-                0x110,
-            ),
-            Some(WorkspaceCreationAction::ToggleCapability(
-                WorkspaceCapability::Camera
-            ))
-        );
-
-        let share = parse_workspace_share(
-            "7:read-write:2f7372762f70726f6a656374:2f776f726b73706163652f70726f6a656374",
-        )
-        .expect("valid folder share should parse");
-        assert_eq!(share.id(), 7);
-        assert_eq!(share.host_path(), Path::new("/srv/project"));
-        assert_eq!(share.workspace_path(), Path::new("/workspace/project"));
-        assert_eq!(share.access(), ShareAccess::ReadWrite);
-        assert!(parse_workspace_share("7:read-write:relative").is_none());
-
-        let mut path = String::new();
-        assert!(edit_share_path_input(
-            &mut path,
-            keysyms::KEY_slash,
-            Some('/')
-        ));
-        assert!(edit_share_path_input(&mut path, keysyms::KEY_h, Some('h')));
-        assert_eq!(path, "/h");
-        assert!(edit_share_path_input(
-            &mut path,
-            keysyms::KEY_BackSpace,
-            None
-        ));
-        assert_eq!(path, "/");
-
-        assert_eq!(
-            toggled_share_access(ShareAccess::ReadOnly),
-            ShareAccess::ReadWrite
-        );
-        assert_eq!(
-            toggled_share_access(ShareAccess::ReadWrite),
-            ShareAccess::ReadOnly
-        );
-
-        let normalized = fs::canonicalize("/tmp/").expect("/tmp should be available");
-        let share = FolderShare::new(1, normalized, PathBuf::from("/tmp"), ShareAccess::ReadOnly)
-            .expect("a trailing slash should normalize before creating a share");
-        let writable = FolderShare::new(
-            share.id(),
-            share.host_path().to_path_buf(),
-            share.workspace_path().to_path_buf(),
-            ShareAccess::ReadWrite,
-        )
-        .expect("a selected share should toggle to read/write");
-        assert_eq!(writable.access(), ShareAccess::ReadWrite);
-
-        let mut pending = WorkspaceCreationState {
-            profile: WorkspaceProfile::Sandboxed,
-            host_share_path_input: "/tmp".to_owned(),
-            workspace_share_path_input: "/tmp2".to_owned(),
-            ..WorkspaceCreationState::default()
-        };
-        assert_eq!(commit_pending_workspace_share(&mut pending), Ok(true));
-        assert_eq!(pending.shares.len(), 1);
-        assert_eq!(pending.shares[0].workspace_path(), Path::new("/tmp2"));
-        assert!(pending.host_share_path_input.is_empty());
-        assert!(pending.workspace_share_path_input.is_empty());
-        assert_eq!(commit_pending_workspace_share(&mut pending), Ok(false));
-
-        pending.host_share_path_input = "/tmp".to_owned();
-        assert_eq!(commit_pending_workspace_share(&mut pending), Ok(true));
-        assert_eq!(pending.shares[1].workspace_path(), Path::new("/tmp"));
-
-        pending.page = WorkspaceCreationPage::Isolation;
-        pending.editing_share_path = Some(SharePathField::Host);
-        assert_eq!(save_workspace_isolation(&mut pending), Ok(()));
-        assert_eq!(pending.page, WorkspaceCreationPage::Main);
-        assert_eq!(pending.editing_share_path, None);
-
-        assert_eq!(
-            workspace_launch_error_detail(
-                "The Workspace supervisor could not be started: outpost-workspace-launcher: share mount: Permission denied"
-            ),
-            "share mount: Permission denied"
-        );
-
-        pending.workspace_share_path_input = "/tmp3".to_owned();
-        assert_eq!(
-            commit_pending_workspace_share(&mut pending),
-            Err("Enter a host folder before setting a Workspace destination".to_owned())
-        );
-        assert_eq!(
-            next_share_path_field(SharePathField::Host, false),
-            Some(SharePathField::Workspace)
-        );
-        assert_eq!(
-            next_share_path_field(SharePathField::Workspace, false),
-            None
-        );
-        assert_eq!(
-            next_share_path_field(SharePathField::Workspace, true),
-            Some(SharePathField::Host)
-        );
+        let mut transparent = cairo::ImageSurface::create(cairo::Format::ARgb32, 8, 8).unwrap();
+        assert_eq!(sample_surface_tint(&mut transparent, fallback), fallback);
     }
 
     #[test]
@@ -17630,54 +16625,6 @@ mod tests {
             Some(WorkspaceCapability::PersistentStorage)
         );
         assert_eq!(portal_workspace_capability(Capability::OpenFile), None);
-    }
-
-    #[test]
-    fn overview_buttons_require_matching_press_and_release() {
-        let lock = OverviewControl::Power(OverviewPowerAction::Lock);
-        let off = OverviewControl::Power(OverviewPowerAction::PowerOff);
-        let mut interaction = OverviewInteraction {
-            hovered: Some(lock),
-            ..Default::default()
-        };
-        assert_eq!(
-            interaction.release(),
-            None,
-            "opening release must not activate"
-        );
-        interaction.pressed = Some(lock);
-        assert!(interaction.active(lock));
-        interaction.hovered = None;
-        assert!(!interaction.active(lock));
-        assert_eq!(interaction.release(), None, "drag-away cancels");
-        interaction.pressed = Some(lock);
-        interaction.hovered = Some(off);
-        assert_eq!(
-            interaction.release(),
-            None,
-            "another button must not activate"
-        );
-        interaction.pressed = Some(lock);
-        interaction.hovered = Some(lock);
-        assert_eq!(interaction.release(), Some(lock));
-        assert_eq!(interaction.release(), None, "no duplicate activation");
-    }
-
-    #[test]
-    fn overview_keyboard_focus_wraps_and_cancels_a_held_button() {
-        let actions = [
-            OverviewControl::Power(OverviewPowerAction::Lock),
-            OverviewControl::Power(OverviewPowerAction::Close),
-        ];
-        let mut state = OverviewInteraction::default();
-        state.focus_next(&actions, false);
-        assert_eq!(state.focused, Some(actions[0]));
-        state.pressed = state.focused;
-        state.focus_next(&actions, true);
-        assert_eq!(state.focused, Some(actions[1]));
-        assert_eq!(state.release(), None);
-        state.focus_next(&actions, false);
-        assert_eq!(state.focused, Some(actions[0]));
     }
 
     #[test]
@@ -17807,6 +16754,21 @@ mod tests {
     }
 
     #[test]
+    fn greeter_starts_black_instead_of_exposing_workspace_artwork() {
+        let mut buffers =
+            create_workspace_buffers((64, 40).into(), 0, "nomad-trail", true).unwrap();
+        buffers
+            .wallpaper
+            .render()
+            .draw(|pixels| {
+                assert_eq!(pixels.len(), 64 * 40 * 4);
+                assert!(pixels.iter().all(|byte| *byte == 0));
+                Ok::<_, std::convert::Infallible>(Vec::new())
+            })
+            .unwrap();
+    }
+
+    #[test]
     fn greeter_does_not_start_authenticated_desktop_portals() {
         assert!(!should_publish_portal_environment(true));
         assert!(should_publish_portal_environment(false));
@@ -17830,10 +16792,10 @@ mod tests {
     }
 
     #[test]
-    fn launched_firefox_uses_supported_compact_chrome_preferences() {
-        let preferences = firefox_user_js(100);
-        assert!(preferences.contains("browser.uidensity\", 1"));
-        assert!(preferences.contains("browser.compactmode.show\", true"));
+    fn launched_firefox_inherits_display_scale_and_normal_density() {
+        let preferences = firefox_user_js();
+        assert!(preferences.contains("browser.uidensity\", 0"));
+        assert!(!preferences.contains("browser.compactmode.show"));
         assert!(
             preferences.contains("toolkit.legacyUserProfileCustomizations.stylesheets\", true")
         );
@@ -17843,10 +16805,7 @@ mod tests {
         );
         assert!(preferences.contains("mousewheel.default.delta_multiplier_x\", 25"));
         assert!(preferences.contains("mousewheel.default.delta_multiplier_y\", 25"));
-        assert!(preferences.contains("layout.css.devPixelsPerPx\", \"1.0\""));
-        assert!(firefox_user_js(85).contains("layout.css.devPixelsPerPx\", \"0.85\""));
-        assert!(firefox_user_js(100).contains("layout.css.devPixelsPerPx\", \"1.0\""));
-        assert!(firefox_user_js(115).contains("layout.css.devPixelsPerPx\", \"1.15\""));
+        assert!(preferences.contains("layout.css.devPixelsPerPx\", \"-1.0\""));
     }
 
     #[test]
@@ -17890,10 +16849,13 @@ mod tests {
     #[test]
     fn preferences_round_trip_all_supported_settings() {
         let preferences = Preferences {
+            idle: outpost_platform::idle::Settings::default(),
+            shortcuts: Shortcuts::parse("shortcut.mute=6d:8\nshortcut.settings=73:10\n"),
             appearance: AppearanceMode::Light,
             theme: outpost_tokens::Theme::Aurora,
             accent: outpost_tokens::Accent::Teal,
             workspace_appearances: vec![None; 3],
+            workspace_rails: vec![(RailEdge::Left, 56); 3],
             workspace_backgrounds: vec![
                 "aurora-fold".to_owned(),
                 "ember-reach".to_owned(),
@@ -18711,20 +17673,6 @@ mod tests {
         assert_eq!(named.workspace_names, ["Research", "Workspace 2"]);
         let restored = Preferences::parse(&named.serialize());
         assert_eq!(restored.workspace_names, named.workspace_names);
-
-        let mut input = String::new();
-        assert!(edit_workspace_title_input(
-            &mut input,
-            keysyms::KEY_R,
-            Some('R')
-        ));
-        assert_eq!(input, "R");
-        assert!(edit_workspace_title_input(
-            &mut input,
-            keysyms::KEY_BackSpace,
-            None
-        ));
-        assert!(input.is_empty());
     }
 
     #[test]
@@ -18760,11 +17708,61 @@ mod tests {
     }
 
     #[test]
+    fn first_workspace_allows_root_without_elevating_existing_profiles() {
+        let fresh = Preferences::fresh(0);
+        assert_eq!(fresh.workspace_profiles[0], WorkspaceProfile::HostAccess);
+        assert_eq!(fresh.workspace_root_access[0], RootAccess::Allowed);
+        assert_eq!(
+            Preferences::parse(&fresh.serialize()).workspace_root_access[0],
+            RootAccess::Allowed
+        );
+        for existing in ["", "workspace-count=1\n", "workspace.1.root=blocked\n"] {
+            assert_eq!(
+                Preferences::parse(existing).workspace_root_access[0],
+                RootAccess::Blocked
+            );
+        }
+        let policy = MachinePolicy::parse(
+            "version=1\nallowed-profiles=host-access\nallow-root=no\nallow-network=yes\nallow-read-write-shares=yes\nrequire-selinux-enforcing=no\nrequired-selinux-policy=any\n",
+        ).unwrap();
+        let requested = WorkspacePolicy::new(PlatformWorkspaceId::new(1).unwrap())
+            .with_profile(fresh.workspace_profiles[0])
+            .with_root_access(fresh.workspace_root_access[0]);
+        assert_eq!(
+            policy
+                .restrict(requested)
+                .unwrap()
+                .seal()
+                .unwrap()
+                .root_access(),
+            RootAccess::Blocked
+        );
+    }
+
+    #[test]
+    fn overview_inherits_initial_login_artwork_only_for_new_profiles() {
+        let path = std::env::temp_dir().join(format!(
+            "outpost-initial-overview-{}.conf",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut preferences =
+            Preferences::load_with_initial_background(&path, Some("tidal-glass".into())).unwrap();
+        assert_eq!(preferences.overview_background, "tidal-glass");
+        preferences.overview_background = "graphite-current".into();
+        preferences.save(&path).unwrap();
+        let restored =
+            Preferences::load_with_initial_background(&path, Some("tidal-glass".into())).unwrap();
+        assert_eq!(restored.overview_background, "graphite-current");
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn fresh_profiles_coordinate_factory_artwork_without_linking_selections() {
         let first = Preferences::fresh(0);
         let second = Preferences::fresh(1);
-        assert_eq!(first.overview_background, "ember-reach");
-        assert_eq!(second.overview_background, "ember-reach");
+        assert_eq!(first.overview_background, "aurora-fold");
+        assert_eq!(second.overview_background, "aurora-fold");
         assert_eq!(first.workspace_backgrounds[0], "frontier-signal");
         assert_eq!(second.workspace_backgrounds[0], "canyon-relay");
 
@@ -18773,6 +17771,120 @@ mod tests {
         );
         assert_eq!(restored.overview_background, "moonstone-drift");
         assert_eq!(restored.workspace_backgrounds[0], "solar-veil");
+    }
+
+    #[test]
+    fn native_panel_sizes_survive_compositor_configure_on_every_rail_edge() {
+        for (width, height) in [(800, 600), (1280, 800), (3840, 2160)] {
+            for edge in [
+                RailEdge::Left,
+                RailEdge::Right,
+                RailEdge::Top,
+                RailEdge::Bottom,
+            ] {
+                for thickness in [44, 56, 68] {
+                    let work = if matches!(edge, RailEdge::Top | RailEdge::Bottom) {
+                        CoreRect::new(0, thickness, width, height - thickness)
+                    } else {
+                        CoreRect::new(thickness, 0, width - thickness, height)
+                    };
+                    for compact in [false, true] {
+                        let size = outpost_tokens::panel_size_in_work_area(
+                            (work.width, work.height),
+                            (1440, 1000),
+                            compact,
+                        );
+                        let requested = Rectangle::from_size(size.into());
+                        let (_, configured) = if compact {
+                            rail_status_popup_geometry(CorePoint::new(0.0, 0.0), requested, work)
+                        } else {
+                            rail_panel_geometry(CorePoint::new(0.0, 0.0), requested, work)
+                        };
+                        assert_eq!(
+                            configured.size, requested.size,
+                            "{edge:?} {thickness} {width}x{height}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rail_panels_anchor_inward_at_each_edge() {
+        let output = CoreRect::new(0, 0, 1280, 800);
+        let mut model = Workspace::new(WorkspaceId(1), "Test", output, 62);
+        for edge in [
+            RailEdge::Left,
+            RailEdge::Right,
+            RailEdge::Top,
+            RailEdge::Bottom,
+        ] {
+            model.set_rail(edge, 62);
+            let work = model.work_area();
+            let origin = model.rail_geometry();
+            let (base, _) = rail_panel_geometry(
+                CorePoint::new(origin.x as f64, origin.y as f64),
+                Rectangle::new((0, 0).into(), (600, 380).into()),
+                work,
+            );
+            let panel = anchor_rail_popup(edge, false, work, base);
+            let gap = outpost_tokens::PANEL_RAIL_GAP;
+            assert_eq!(
+                panel.x,
+                if edge == RailEdge::Right {
+                    work.x + work.width - gap - panel.width
+                } else {
+                    work.x + gap
+                }
+            );
+            assert_eq!(
+                panel.y,
+                if edge == RailEdge::Bottom {
+                    work.y + work.height - gap - panel.height
+                } else {
+                    work.y + gap
+                }
+            );
+            assert_eq!(panel.clamp_within(work), panel);
+        }
+    }
+
+    #[test]
+    fn new_workspaces_default_to_bottom_without_moving_existing_rails() {
+        let mut preferences = Preferences::default();
+        assert_eq!(preferences.workspace_rails, vec![(RailEdge::Bottom, 56)]);
+        preferences.workspace_rails[0] = (RailEdge::Left, 44);
+        preferences.ensure_workspace_count(2);
+        assert_eq!(
+            preferences.workspace_rails,
+            vec![(RailEdge::Left, 44), (RailEdge::Bottom, 56)]
+        );
+        let restored = Preferences::parse(&preferences.serialize());
+        assert_eq!(restored.workspace_rails, preferences.workspace_rails);
+    }
+
+    #[test]
+    fn workspace_rail_preferences_roundtrip_and_reject_invalid_values() {
+        let saved = Preferences::parse(
+            "workspace-count=4\nworkspace.1.rail-edge=left\nworkspace.2.rail-edge=right\nworkspace.3.rail-edge=top\nworkspace.4.rail-edge=bottom\nworkspace.2.rail-size=96\nworkspace.3.rail-size=48\n",
+        );
+        assert_eq!(
+            saved.workspace_rails,
+            vec![
+                (RailEdge::Left, 56),
+                (RailEdge::Right, 68),
+                (RailEdge::Top, 44),
+                (RailEdge::Bottom, 56)
+            ]
+        );
+        assert_eq!(
+            Preferences::parse(&saved.serialize()).workspace_rails,
+            saved.workspace_rails
+        );
+        let invalid =
+            Preferences::parse("workspace.1.rail-edge=diagonal\nworkspace.1.rail-size=999\n");
+        assert_eq!(invalid.workspace_rails, vec![(RailEdge::Bottom, 56)]);
     }
 
     #[test]
@@ -18786,8 +17898,8 @@ mod tests {
         assert_eq!(preferences.focus, vec![FocusPolicy::Pointer]);
         assert_eq!(preferences.placements, vec![NewWindowPlacement::Efficient]);
         assert!(preferences.natural_scroll);
-        assert!(!libinput_natural_scroll_enabled(preferences.natural_scroll));
-        assert!(libinput_natural_scroll_enabled(false));
+        assert!(libinput_natural_scroll_enabled(preferences.natural_scroll));
+        assert!(!libinput_natural_scroll_enabled(false));
     }
 
     #[test]
@@ -19557,6 +18669,33 @@ mod tests {
     }
 
     #[test]
+    fn branding_frame_keeps_its_pixels_and_aspect_ratio() {
+        let image = cairo::ImageSurface::create(cairo::Format::ARgb32, 8, 4).unwrap();
+        let context = cairo::Context::new(&image).unwrap();
+        context.set_source_rgb(1.0, 0.5, 0.0);
+        context.paint().unwrap();
+        drop(context);
+        let mut result = compose_handoff_image(&image, (8, 8).into()).unwrap();
+        let data = result.data().unwrap();
+        assert_eq!(&data[0..4], &[0, 0, 0, 255]);
+        assert_eq!(&data[4 * 8 * 3..4 * 8 * 3 + 4], &[0, 128, 255, 255]);
+    }
+
+    #[test]
+    fn desktop_handoff_cover_is_opaque_black() {
+        let mut buffer = create_session_transition_overlay((8, 8).into()).unwrap();
+        buffer
+            .render()
+            .draw(|pixels| {
+                for pixel in pixels.as_chunks::<4>().0 {
+                    assert_eq!(u32::from_ne_bytes(*pixel), 0xff000000);
+                }
+                Ok::<_, std::convert::Infallible>(Vec::new())
+            })
+            .unwrap();
+    }
+
+    #[test]
     fn authenticated_session_fades_from_the_handoff_color() {
         let started = Instant::now();
         assert_eq!(session_fade_alpha(Some(started), started, false), 1.0);
@@ -19952,10 +19091,10 @@ mod tests {
             1280 - outpost_tokens::RAIL_WIDTH,
             800,
         );
-        assert_eq!(outpost_tokens::RAIL_WIDTH, 72);
+        assert_eq!(outpost_tokens::RAIL_WIDTH, 56);
         assert_eq!(
             default_floating_rect(work_area),
-            CoreRect::new(220, 100, 912, 600)
+            CoreRect::new(212, 100, 912, 600)
         );
         assert_eq!(
             default_floating_rect(CoreRect::new(
@@ -19964,7 +19103,7 @@ mod tests {
                 2194 - outpost_tokens::RAIL_WIDTH,
                 1234,
             )),
-            CoreRect::new(677, 317, 912, 600)
+            CoreRect::new(669, 317, 912, 600)
         );
         assert_eq!(
             default_floating_rect(CoreRect::new(
@@ -19973,32 +19112,8 @@ mod tests {
                 800 - outpost_tokens::RAIL_WIDTH,
                 480,
             )),
-            CoreRect::new(104, 32, 664, 416)
+            CoreRect::new(88, 32, 680, 416)
         );
-    }
-
-    #[test]
-    fn panel_backdrop_is_dark_translucent_and_neutral() {
-        let color = PANEL_BACKDROP_COLOR.as_srgba_f32();
-        assert_eq!(color[0], color[1]);
-        assert_eq!(color[1], color[2]);
-        assert_eq!(color[2], 0.0);
-        assert!(color[3] > 0.58);
-    }
-
-    #[test]
-    fn panel_backdrop_blur_leaves_the_sidebar_rail_untouched() {
-        let mut pixels = vec![0_u8; 4 * 2 * 4];
-        for pixel in pixels.as_chunks_mut::<4>().0 {
-            *pixel = [16, 24, 32, 0xff];
-        }
-        pixels[(3 * 4)..(3 * 4 + 3)].fill(0xff);
-        let rail_before = pixels[..2 * 4].to_vec();
-
-        soft_blur_xrgb8888_region(&mut pixels, 4, 2, 2, 4);
-
-        assert_eq!(&pixels[..2 * 4], rail_before.as_slice());
-        assert_ne!(pixels[2 * 4], 16);
     }
 
     #[test]

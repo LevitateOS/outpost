@@ -6,12 +6,13 @@ use outpost_tokens::{
     CONTROL_TARGET, PANEL_HEIGHT, PANEL_OUTPUT_PERCENT, PANEL_WIDTH, STATUS_CLUSTER_SPACING,
     STATUS_CONTROL_TARGET, STATUS_ICON_SIZE,
 };
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 #[derive(Clone)]
 pub struct PanelButton {
     button: Button,
     popover: Popover,
+    refresh_size: Rc<dyn Fn()>,
 }
 
 impl std::ops::Deref for PanelButton {
@@ -33,6 +34,10 @@ impl PanelButton {
 
     pub fn popup(&self) {
         self.popover.popup();
+    }
+
+    pub fn refresh_size(&self) {
+        (self.refresh_size)();
     }
 }
 
@@ -60,7 +65,7 @@ pub const PANEL_CONTRACT: PanelContract = PanelContract {
     has_close_control: false,
     rail_adjacent: true,
     top_aligned: true,
-    has_backdrop: true,
+    has_backdrop: false,
     max_output_percent: PANEL_OUTPUT_PERCENT,
     scrolls_vertically: true,
 };
@@ -82,7 +87,12 @@ pub const STATUS_CONTRACT: StatusContract = StatusContract {
     autohide: false,
 };
 
-fn attach_panel_popover(popover: &Popover, content: &impl IsA<Widget>) {
+fn attach_panel_popover(
+    popover: &Popover,
+    content: &impl IsA<Widget>,
+    workspace: usize,
+    key: &str,
+) -> Rc<dyn Fn()> {
     let surface = GtkBox::new(Orientation::Horizontal, 0);
     surface.add_css_class("outpost-panel-surface");
     let transition = Revealer::new();
@@ -100,14 +110,18 @@ fn attach_panel_popover(popover: &Popover, content: &impl IsA<Widget>) {
             PolicyType::Automatic
         },
     );
-    viewport.set_min_content_width(PANEL_CONTRACT.width);
-    viewport.set_max_content_width(PANEL_CONTRACT.width);
-    viewport.set_min_content_height(PANEL_CONTRACT.height);
-    viewport.set_max_content_height(PANEL_CONTRACT.height);
     viewport.set_propagate_natural_width(false);
     viewport.set_propagate_natural_height(false);
     viewport.set_child(Some(&transition));
     surface.append(&viewport);
+    let refresh = resizable_surface(
+        &surface,
+        &viewport,
+        workspace,
+        key,
+        false,
+        (PANEL_WIDTH, PANEL_HEIGHT),
+    );
 
     popover.set_has_arrow(false);
     popover.set_child(Some(&surface));
@@ -125,6 +139,7 @@ fn attach_panel_popover(popover: &Popover, content: &impl IsA<Widget>) {
         }
     });
     popover.connect_unmap(move |_| transition.set_reveal_child(false));
+    refresh
 }
 
 fn find_revealer(widget: &Widget) -> Option<Revealer> {
@@ -165,7 +180,11 @@ pub fn icon_button(icon: &str, tooltip: &str) -> Button {
     button
 }
 
-pub fn date_panel_button(tooltip: &str, content: &impl IsA<Widget>) -> PanelButton {
+pub fn date_panel_button(
+    workspace: usize,
+    tooltip: &str,
+    content: &impl IsA<Widget>,
+) -> PanelButton {
     let button = Button::new();
     button.add_css_class("outpost-date-button");
     button.add_css_class("outpost-status-button");
@@ -175,20 +194,25 @@ pub fn date_panel_button(tooltip: &str, content: &impl IsA<Widget>) -> PanelButt
 
     let clock = GtkBox::new(Orientation::Vertical, 0);
     clock.set_halign(Align::Center);
+    let weekday = Label::new(None);
+    weekday.add_css_class("outpost-date-day");
+    weekday.add_css_class("outpost-date-weekday");
     let date = Label::new(None);
     date.add_css_class("outpost-date-day");
     let time = Label::new(None);
     time.add_css_class("outpost-date-time");
+    clock.append(&weekday);
     clock.append(&date);
     clock.append(&time);
-    let update_clock = move || {
-        let (date_text, time_text) = crate::date_labels();
-        date.set_text(&date_text);
-        time.set_text(&time_text);
+    refresh_rail_clock(&clock);
+    let weak_clock = clock.downgrade();
+    gtk::glib::timeout_add_seconds_local(5, move || {
+        let Some(clock) = weak_clock.upgrade() else {
+            return gtk::glib::ControlFlow::Break;
+        };
+        refresh_rail_clock(&clock);
         gtk::glib::ControlFlow::Continue
-    };
-    update_clock();
-    gtk::glib::timeout_add_seconds_local(5, update_clock);
+    });
     button.set_child(Some(&clock));
 
     let popover = Popover::new();
@@ -196,11 +220,35 @@ pub fn date_panel_button(tooltip: &str, content: &impl IsA<Widget>) -> PanelButt
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
     popover.set_autohide(STATUS_CONTRACT.autohide);
-    attach_status_popover(&popover, content);
-    panel_control(button, popover)
+    let refresh = attach_status_popover(&popover, content, workspace, tooltip);
+    panel_control(button, popover, refresh)
 }
 
-pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> PanelButton {
+pub(super) fn refresh_rail_clock(clock: &GtkBox) {
+    let (weekday, date, time) = crate::date_labels();
+    let horizontal = clock.orientation() == Orientation::Horizontal;
+    let texts = if horizontal {
+        [format!("{weekday} ·"), format!("{date} ·"), time]
+    } else {
+        [weekday, date, time]
+    };
+    let mut child = clock.first_child();
+    for text in texts {
+        if let Some(widget) = child {
+            child = widget.next_sibling();
+            if let Some(label) = widget.downcast_ref::<Label>() {
+                label.set_text(&text);
+            }
+        }
+    }
+}
+
+pub fn panel_button(
+    workspace: usize,
+    icon: &str,
+    tooltip: &str,
+    content: &impl IsA<Widget>,
+) -> PanelButton {
     let button = icon_button(icon, tooltip);
     button.set_size_request(CONTROL_TARGET, CONTROL_TARGET);
     button.set_halign(Align::Center);
@@ -210,11 +258,16 @@ pub fn panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> Pa
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(PANEL_RAIL_OFFSET, 0);
     popover.set_autohide(PANEL_AUTOHIDE);
-    attach_panel_popover(&popover, content);
-    panel_control(button, popover)
+    let refresh = attach_panel_popover(&popover, content, workspace, tooltip);
+    panel_control(button, popover, refresh)
 }
 
-pub fn status_panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>) -> PanelButton {
+pub fn status_panel_button(
+    workspace: usize,
+    icon: &str,
+    tooltip: &str,
+    content: &impl IsA<Widget>,
+) -> PanelButton {
     let button = icon_button(icon, tooltip);
     button.add_css_class("outpost-status-button");
     button.set_size_request(STATUS_CONTRACT.target, STATUS_CONTRACT.target);
@@ -225,11 +278,43 @@ pub fn status_panel_button(icon: &str, tooltip: &str, content: &impl IsA<Widget>
     popover.set_position(gtk::PositionType::Right);
     popover.set_offset(0, 0);
     popover.set_autohide(STATUS_CONTRACT.autohide);
-    attach_status_popover(&popover, content);
-    panel_control(button, popover)
+    let refresh = attach_status_popover(&popover, content, workspace, tooltip);
+    panel_control(button, popover, refresh)
 }
 
-fn attach_status_popover(popover: &Popover, content: &impl IsA<Widget>) {
+pub fn overview_status_button(
+    icon: &str,
+    tooltip: &str,
+    content: &impl IsA<Widget>,
+) -> PanelButton {
+    let button = icon_button(icon, tooltip);
+    button.add_css_class("outpost-overview-status-button");
+    button.set_size_request(44, 44);
+    let popover = Popover::new();
+    popover.add_css_class("outpost-status-popover");
+    popover.set_position(gtk::PositionType::Bottom);
+    popover.set_has_arrow(false);
+    popover.set_autohide(true);
+    let surface = GtkBox::new(Orientation::Vertical, 0);
+    surface.add_css_class("outpost-status-surface");
+    let scroll = ScrolledWindow::builder()
+        .hscrollbar_policy(PolicyType::Never)
+        .min_content_width(300)
+        .max_content_height(360)
+        .propagate_natural_height(true)
+        .child(content)
+        .build();
+    surface.append(&scroll);
+    popover.set_child(Some(&surface));
+    panel_control(button, popover, Rc::new(|| {}))
+}
+
+fn attach_status_popover(
+    popover: &Popover,
+    content: &impl IsA<Widget>,
+    workspace: usize,
+    key: &str,
+) -> Rc<dyn Fn()> {
     let surface = GtkBox::new(Orientation::Vertical, 0);
     surface.add_css_class("outpost-status-surface");
     let transition = Revealer::new();
@@ -237,7 +322,11 @@ fn attach_status_popover(popover: &Popover, content: &impl IsA<Widget>) {
     transition.set_transition_duration(PANEL_CONTRACT.transition_ms);
     transition.set_reveal_child(false);
     transition.set_child(Some(content));
-    surface.append(&transition);
+    let viewport = ScrolledWindow::new();
+    viewport.set_policy(PolicyType::Never, PolicyType::Automatic);
+    viewport.set_child(Some(&transition));
+    surface.append(&viewport);
+    let refresh = resizable_surface(&surface, &viewport, workspace, key, true, (380, 360));
     popover.set_has_arrow(false);
     popover.set_child(Some(&surface));
     popover.connect_map({
@@ -245,9 +334,14 @@ fn attach_status_popover(popover: &Popover, content: &impl IsA<Widget>) {
         move |_| transition.set_reveal_child(true)
     });
     popover.connect_unmap(move |_| transition.set_reveal_child(false));
+    refresh
 }
 
-fn panel_control(button: Button, popover: Popover) -> PanelButton {
+fn panel_control(button: Button, popover: Popover, refresh_size: Rc<dyn Fn()>) -> PanelButton {
+    popover.connect_show({
+        let refresh = refresh_size.clone();
+        move |_| refresh()
+    });
     button.add_css_class("outpost-panel-control");
     popover.set_parent(&button);
     popover.connect_map({
@@ -268,7 +362,11 @@ fn panel_control(button: Button, popover: Popover) -> PanelButton {
             }
         }
     });
-    PanelButton { button, popover }
+    PanelButton {
+        button,
+        popover,
+        refresh_size,
+    }
 }
 
 /// Keep rail panels non-modal so one rail click can crossfade to another panel.
@@ -316,7 +414,9 @@ pub fn dismiss_containing_panel_now(widget: &impl IsA<Widget>) {
 fn panel(title: &str, subtitle: &str) -> GtkBox {
     let content = GtkBox::new(Orientation::Vertical, 16);
     content.add_css_class("outpost-panel-content");
-    content.set_size_request(PANEL_WIDTH, PANEL_HEIGHT);
+    content.set_size_request(0, 0);
+    content.set_hexpand(true);
+    content.set_vexpand(true);
 
     let heading = Label::new(Some(title));
     heading.add_css_class("outpost-panel-title");
@@ -508,4 +608,256 @@ pub fn file_row(
     button.set_child(Some(&row));
     button.set_hexpand(true);
     button
+}
+
+/// Resize the native surface itself; the compositor retains placement and input ownership.
+pub fn resizable_surface(
+    surface: &GtkBox,
+    viewport: &impl IsA<Widget>,
+    workspace: usize,
+    key: &str,
+    compact: bool,
+    default: (i32, i32),
+) -> Rc<dyn Fn()> {
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
+    let key = key
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect::<String>();
+    let state = Rc::new(RefCell::new(crate::panel_state::PanelState::load(
+        workspace,
+        &format!("size-{key}"),
+    )));
+    let preferred = Rc::new(Cell::new((
+        if !compact && state.borrow().number("width") > 0.0 {
+            state.borrow().number("width") as i32
+        } else {
+            default.0
+        },
+        if !compact && state.borrow().number("height") > 0.0 {
+            state.borrow().number("height") as i32
+        } else {
+            default.1
+        },
+    )));
+    let global = key == "global-settings";
+    let size_for_area = move |output: (i32, i32), requested| {
+        if global {
+            outpost_tokens::panel_size(output, requested, compact)
+        } else {
+            let (edge, thickness) = crate::rail_settings::configuration(workspace);
+            let area = if matches!(edge.as_str(), "top" | "bottom") {
+                (output.0, output.1 - thickness)
+            } else {
+                (output.0 - thickness, output.1)
+            };
+            outpost_tokens::panel_size_in_work_area(area, requested, compact)
+        }
+    };
+    let viewport = viewport.as_ref().clone();
+    viewport.set_hexpand(true);
+    viewport.set_vexpand(true);
+    // Size the complete surface (including CSS chrome), before its popup maps.
+    // A hard minimum on the inner viewport can exceed the compositor configure
+    // by the border/padding width, causing GTK to dismiss the popup immediately.
+    let initial_bounds = surface
+        .display()
+        .monitors()
+        .item(0)
+        .and_downcast::<gtk::gdk::Monitor>()
+        .map(|monitor| {
+            let g = monitor.geometry();
+            (g.width(), g.height())
+        })
+        .unwrap_or((1920, 1080));
+    let bounds = Rc::new(Cell::new(initial_bounds));
+    let apply: Rc<dyn Fn((i32, i32))> = Rc::new({
+        let target = surface.downgrade();
+        let bounds = bounds.clone();
+        move |requested| {
+            let (w, h) = size_for_area(bounds.get(), requested);
+            if let Some(target) = target.upgrade() {
+                target.set_size_request(w, h);
+            }
+        }
+    });
+    // Do not overwrite a larger saved preference merely because this display is smaller.
+    surface.connect_map({
+        let apply = apply.clone();
+        let bounds = bounds.clone();
+        let preferred = preferred.clone();
+        move |surface| {
+            if let Some(monitor) = surface
+                .native()
+                .and_then(|n| n.surface())
+                .and_then(|s| surface.display().monitor_at_surface(&s))
+            {
+                let geometry = monitor.geometry();
+                bounds.set((geometry.width(), geometry.height()));
+            }
+            apply(preferred.get());
+        }
+    });
+    surface.connect_realize({
+        let preferred = preferred.clone();
+        let viewport = surface.downgrade();
+        let bounds = bounds.clone();
+        move |surface| {
+            if let Some(monitor) = surface
+                .native()
+                .and_then(|n| n.surface())
+                .and_then(|s| surface.display().monitor_at_surface(&s))
+            {
+                let preferred = preferred.clone();
+                let viewport = viewport.clone();
+                let bounds = bounds.clone();
+                monitor.connect_geometry_notify(move |monitor| {
+                    if let Some(viewport) = viewport.upgrade() {
+                        let geometry = monitor.geometry();
+                        bounds.set((geometry.width(), geometry.height()));
+                        let (w, h) = size_for_area(bounds.get(), preferred.get());
+                        viewport.set_size_request(w, h);
+                    }
+                });
+            }
+        }
+    });
+    if key == "global-settings" {
+        // The compositor configures the transparent root to the logical output.
+        // Monitor geometry alone need not change with fractional desktop zoom.
+        let apply = apply.clone();
+        let preferred = preferred.clone();
+        let bounds = bounds.clone();
+        surface.connect_realize(move |surface| {
+            if let Some(native) = surface.native().and_then(|native| native.surface()) {
+                let bounds = bounds.clone();
+                let apply = apply.clone();
+                let preferred = preferred.clone();
+                native.connect_layout(move |_, width, height| {
+                    let size = (width, height);
+                    if width > 0 && height > 0 && bounds.replace(size) != size {
+                        apply(preferred.get());
+                    }
+                });
+            }
+        });
+    }
+    let refresh: Rc<dyn Fn()> = Rc::new({
+        let apply = apply.clone();
+        let preferred = preferred.clone();
+        move || apply(preferred.get())
+    });
+    refresh();
+    if compact {
+        return refresh;
+    }
+    let motion = gtk::EventControllerMotion::new();
+    motion.connect_motion({
+        let surface = surface.downgrade();
+        move |_, x, y| {
+            if let Some(surface) = surface.upgrade() {
+                let (horizontal, vertical) = resize_edges(surface.width(), surface.height(), x, y);
+                surface.set_cursor_from_name(match (horizontal, vertical) {
+                    (0, 0) => None,
+                    (0, _) => Some("ns-resize"),
+                    (_, 0) => Some("ew-resize"),
+                    (a, b) if a == b => Some("nwse-resize"),
+                    _ => Some("nesw-resize"),
+                });
+            }
+        }
+    });
+    motion.connect_leave({
+        let surface = surface.downgrade();
+        move |_| {
+            if let Some(surface) = surface.upgrade() {
+                surface.set_cursor_from_name(None);
+            }
+        }
+    });
+    surface.add_controller(motion);
+    let drag = gtk::GestureDrag::new();
+    drag.set_button(1);
+    drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let start = Rc::new(Cell::new((0, 0, 0, 0)));
+    drag.connect_drag_begin({
+        let surface = surface.downgrade();
+        let start = start.clone();
+        move |gesture, x, y| {
+            if let Some(surface) = surface.upgrade() {
+                let (dx, dy) = resize_edges(surface.width(), surface.height(), x, y);
+                start.set((surface.width(), surface.height(), dx, dy));
+                gesture.set_state(if dx == 0 && dy == 0 {
+                    gtk::EventSequenceState::Denied
+                } else {
+                    gtk::EventSequenceState::Claimed
+                });
+            }
+        }
+    });
+    drag.connect_drag_update({
+        let start = start.clone();
+        let apply = apply.clone();
+        let preferred = preferred.clone();
+        let bounds = bounds.clone();
+        move |_, x, y| {
+            let (w, h, dx, dy) = start.get();
+            if dx != 0 || dy != 0 {
+                let size = size_for_area(
+                    bounds.get(),
+                    (
+                        w + (x * f64::from(dx)) as i32,
+                        h + (y * f64::from(dy)) as i32,
+                    ),
+                );
+                preferred.set(size);
+                apply(size);
+            }
+        }
+    });
+    drag.connect_drag_end(move |_, _, _| {
+        let (_, _, dx, dy) = start.get();
+        if dx != 0 || dy != 0 {
+            let mut state = state.borrow_mut();
+            let (w, h) = preferred.get();
+            state.set("width", w);
+            state.set("height", h);
+            state.save();
+        }
+    });
+    surface.add_controller(drag);
+    refresh
+}
+
+fn resize_edges(width: i32, height: i32, x: f64, y: f64) -> (i32, i32) {
+    (
+        if x < 7.0 {
+            -1
+        } else if x >= f64::from(width - 7) {
+            1
+        } else {
+            0
+        },
+        if y < 7.0 {
+            -1
+        } else if y >= f64::from(height - 7) {
+            1
+        } else {
+            0
+        },
+    )
+}
+
+#[cfg(test)]
+mod resize_tests {
+    use super::*;
+    #[test]
+    fn resize_hits_only_edges_and_corners() {
+        assert_eq!(resize_edges(1000, 700, 400.0, 300.0), (0, 0));
+        assert_eq!(resize_edges(1000, 700, 999.0, 699.0), (1, 1));
+        assert_eq!(resize_edges(1000, 700, 2.0, 300.0), (-1, 0));
+    }
 }
