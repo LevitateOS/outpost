@@ -1,3 +1,19 @@
+# Login selection seeds new Overview — tested, not deployed
+
+Gate 6.593. Removed the duplicate Default — Aurora Fold entry from native login
+background choices and corrected catalog indexing. A valid unlocked background
+selected on the login form now travels through the authenticated session
+environment as OUTPOST_INITIAL_OVERVIEW_BACKGROUND. New preferences use that
+selection before the machine's initial design; existing preferences remain
+unchanged. Locked and unknown selections cannot seed an override. Login changes
+still persist only after successful authentication; the initial machine record
+is unchanged. Docs updated.
+Rocky tests: login-manager 28 library + 5 binary, greeter 11 (4 native tests
+ignored), and focused compositor profile/persistence test passed. Strict manager
+Clippy passed. Log /tmp/outpost-login-selection.log. Not redeployed; running VM
+remains a22941f. Next: deployment and first-sign-in owner validation. Gate open.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # First-boot artwork deployed and persistence verified
 
 Combined build a22941f installed through make qemu-redeploy as

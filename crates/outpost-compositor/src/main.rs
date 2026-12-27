@@ -1330,7 +1330,11 @@ impl Preferences {
     }
 
     fn load(path: &Path) -> io::Result<Self> {
-        Self::load_with_initial_background(path, outpost_tokens::initial_background())
+        let initial = env::var("OUTPOST_INITIAL_OVERVIEW_BACKGROUND")
+            .ok()
+            .filter(|id| outpost_tokens::background(id).is_some())
+            .or_else(outpost_tokens::initial_background);
+        Self::load_with_initial_background(path, initial)
     }
 
     fn load_with_initial_background(path: &Path, initial: Option<String>) -> io::Result<Self> {

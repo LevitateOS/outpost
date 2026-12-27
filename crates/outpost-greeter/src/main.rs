@@ -456,7 +456,6 @@ fn build_ui(application: &Application) {
         settings_content.append(&login_setting_row("Session", &session));
 
         let background_names = std::iter::once("Current background")
-            .chain(std::iter::once("Default — Aurora Fold"))
             .chain(
                 outpost_tokens::BACKGROUNDS
                     .iter()
@@ -572,9 +571,8 @@ fn login_setting_row<W: glib::prelude::IsA<gtk::Widget>>(name: &str, control: &W
 fn login_background_selection(selected: u32) -> Option<String> {
     match selected {
         0 => None,
-        1 => Some("default".to_owned()),
         selected => outpost_tokens::BACKGROUNDS
-            .get(usize::try_from(selected - 2).ok()?)
+            .get(usize::try_from(selected - 1).ok()?)
             .map(|background| background.id.to_owned()),
     }
 }
@@ -973,17 +971,16 @@ mod tests {
     #[test]
     fn login_background_choices_are_only_the_installed_catalog() {
         assert_eq!(login_background_selection(0), None);
-        assert_eq!(login_background_selection(1).as_deref(), Some("default"));
         assert_eq!(
-            login_background_selection(2).as_deref(),
+            login_background_selection(1).as_deref(),
             Some(outpost_tokens::BACKGROUNDS[0].id)
         );
         assert_eq!(
-            login_background_selection((outpost_tokens::BACKGROUNDS.len() + 1) as u32).as_deref(),
+            login_background_selection(outpost_tokens::BACKGROUNDS.len() as u32).as_deref(),
             Some(outpost_tokens::BACKGROUNDS.last().unwrap().id)
         );
         assert_eq!(
-            login_background_selection((outpost_tokens::BACKGROUNDS.len() + 2) as u32),
+            login_background_selection((outpost_tokens::BACKGROUNDS.len() + 1) as u32),
             None
         );
     }

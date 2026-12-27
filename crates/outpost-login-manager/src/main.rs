@@ -257,6 +257,12 @@ mod linux {
             if configuration.background_locked {
                 backend = backend.with_session_environment("OUTPOST_LOGIN_BACKGROUND_LOCKED", "1");
             }
+            if let Some(background) =
+                requested_overview_background(configuration, request.presentation.as_ref())
+            {
+                backend = backend
+                    .with_session_environment("OUTPOST_INITIAL_OVERVIEW_BACKGROUND", background);
+            }
             let requested_presentation = request.presentation.clone();
             let login = backend.authenticate(&request.username, &request.password);
             drop(request.password);
@@ -879,6 +885,18 @@ mod linux {
         Ok(())
     }
 
+    fn requested_overview_background(
+        configuration: &LoginManagerConfiguration,
+        presentation: Option<&LoginPresentation>,
+    ) -> Option<&'static str> {
+        if configuration.background_locked {
+            return None;
+        }
+        let id = presentation?.background.as_deref()?;
+        let id = if id == "default" { "aurora-fold" } else { id };
+        outpost_tokens::background(id).map(|background| background.id)
+    }
+
     fn effective_login_background(configuration: &LoginManagerConfiguration) -> Option<PathBuf> {
         if !configuration.background_locked && trusted_user_background_available() {
             return Some(PathBuf::from(USER_LOGIN_BACKGROUND_PATH));
@@ -1176,6 +1194,31 @@ mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn selected_login_artwork_seeds_new_overview_unless_locked() {
+            let mut configuration = LoginManagerConfiguration::default();
+            let mut presentation = LoginPresentation {
+                background: Some("moss-circuit".into()),
+                ..LoginPresentation::default()
+            };
+            assert_eq!(
+                requested_overview_background(&configuration, Some(&presentation)),
+                Some("moss-circuit")
+            );
+            configuration.background_locked = true;
+            assert_eq!(
+                requested_overview_background(&configuration, Some(&presentation)),
+                None
+            );
+            configuration.background_locked = false;
+            presentation.background = Some("unknown".into());
+            assert_eq!(
+                requested_overview_background(&configuration, Some(&presentation)),
+                None
+            );
+            assert_eq!(requested_overview_background(&configuration, None), None);
+        }
 
         #[test]
         fn first_run_background_is_abstract_and_preserves_configuration() {

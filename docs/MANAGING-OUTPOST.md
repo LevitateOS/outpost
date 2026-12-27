@@ -101,7 +101,9 @@ publication, licensing, and release policy before production deployment.
 On first run, login randomly selects one of the eight generated abstract designs
 and saves it as the login background. It does not choose again on restart.
 Photographic/scenic artwork is excluded from this initial selection. New users'
-Overview starts with that same design. The machine's initial choice is recorded
+Overview starts with that same design, unless they select another background on
+the login form before their first successful sign-in; that selection then seeds
+their new Overview. The machine's initial choice is recorded
 in `/var/lib/outpost/initial-background`; later login and Overview changes remain
 independent and do not overwrite the original first-boot choice.
 Existing user-selected and administrator-configured backgrounds remain in effect.
