@@ -1,3 +1,11 @@
+# UX sprint published for review
+
+Published PR #27: https://github.com/gmkurtzer/outpost/pull/27
+Branch improve/user-experience is pushed to origin, targeting main. PR is open
+and ready for review; nothing merged. Owner-directed implementation sprint is
+complete. Remaining release validation and undeployed icon polish are explicit
+in the PR. Next action is PR review, not additional sprint implementation.
+
 # UX sprint implementation complete — PR handoff
 
 Owner ended the UX implementation sprint and requested branch publication as a

@@ -1600,3 +1600,11 @@ GitHub Actions workflow is configured. No merge, main push, issue closure or
 release is authorized. Next: publish improve/user-experience PR against main,
 record its URL, and hand off for review. Active skill
 .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+## PR publication
+
+Published PR #27: https://github.com/gmkurtzer/outpost/pull/27
+Branch improve/user-experience is pushed to origin, targeting main. PR is open
+and ready for review; nothing merged. Owner-directed implementation sprint is
+complete. Remaining release validation and undeployed icon polish are explicit
+in the PR. Next action is PR review, not additional sprint implementation.
