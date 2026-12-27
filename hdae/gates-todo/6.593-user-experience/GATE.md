@@ -1505,3 +1505,10 @@ are rejected by the normal background validator and use its existing fallback.
 Focused token catalog/import regression passed; diff check clean. No deployment
 or push. Gate 6.593 remains open; VM still runs a22941f. Active skill
 .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+
+## Requested RTX deployment of 7ebabaf — awaiting host
+Owner requested latest branch deployment. Exact source archive prepared locally;
+SSH timed out twice and owner asked to wake laptop. No transfer/build/install
+yet. STATUS records pinned commit/archive and next action. Existing laptop
+configuration must be retained; earlier clean-profile reset applied only to VM.

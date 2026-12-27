@@ -1,3 +1,17 @@
+# RTX redeployment requested — host unreachable
+
+Target clean improve/user-experience commit 7ebabaf99ce15323e9574be08a87c0822f032db1.
+Prepared /private/tmp/outpost-deploy-7ebabaf.tar with SHA256
+e88528addf3dc38ccd08b347a29e0a271852450cd5c082ffcc89960c9c576b95.
+SSH to gmk@192.168.0.151 timed out twice; owner asked to wake laptop. No transfer,
+build, installation or restart has occurred. Last verified installed RPM is dd9adb6.
+Next: transfer pinned archive when reachable, build source RPM and clean
+rocky+epel-10-aarch64 mock RPM with temporary sleep inhibitor, verify and install,
+notify before OLM restart, verify running digests and archive artifacts/logs.
+Do not reset laptop configuration; clean-VM resets in earlier notes were VM-only.
+Gate 6.593 stays open; no push/merge/closure.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Basin Grid removed — tested, not deployed
 
 Owner rejected the factory/industrial scene, visually confirmed as Basin Grid.
