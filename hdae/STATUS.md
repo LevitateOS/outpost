@@ -1,3 +1,19 @@
+# First-boot artwork deployed and persistence verified
+
+Combined build a22941f installed through make qemu-redeploy as
+outpost-0.1.0-0.1.gita22941f5f6b4.el10.aarch64. RPM verification passed.
+All identified Outpost system/user/greeter configuration and caches were backed
+up to /var/tmp/outpost-before-first-boot-dad34c2.tar.gz in the VM and reset;
+factory login-manager configuration restored. Final clean startup selected
+violet-strata. Initial record, installed login PNG and catalog PNG match, and
+fresh greeter Overview preferences contain overview-background=violet-strata.
+Authenticated user's preferences remain absent, ready for first-login review.
+A login-manager restart retained both the initial ID and exact PNG bytes without
+another initialization event. Service active/running, NRestarts=0. Native display
+capture /tmp/outpost-first-boot-a22941f.png shows Violet Strata and violet login
+accents. VM is left at login for owner validation. No push; gate remains open.
+Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Shared first-boot login and Overview artwork — final deployment next
 
 Owner additionally requests new Overview profiles to use the same first-boot
