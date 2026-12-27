@@ -47,7 +47,10 @@ pub fn present(app: &Application) {
             // Returning to a Workspace or opening a compositor-owned wizard
             // must not resurrect a stale modal on the next Overview visit.
             for w in app.windows() {
-                if w.title().as_deref() != Some("Outpost Overview") {
+                if !matches!(
+                    w.title().as_deref(),
+                    Some("Outpost Overview" | "Outpost Overview Status")
+                ) {
                     w.close();
                 }
             }
@@ -60,10 +63,139 @@ pub fn present(app: &Application) {
         }
     });
     window.present();
+    present_status(app);
     workspace_creation::present_requested(app);
     if env::var("OUTPOST_OPEN_SETTINGS").as_deref() == Ok("1") {
         present_settings(app);
     }
+}
+
+fn present_status(app: &Application) {
+    let window = ApplicationWindow::builder()
+        .application(app)
+        .title("Outpost Overview Status")
+        .decorated(false)
+        .default_width(196)
+        .default_height(44)
+        .build();
+    window.add_css_class("outpost-overview-window");
+    let row = GtkBox::new(Orientation::Horizontal, 6);
+    let (battery, refresh) = battery_panel();
+    let power =
+        ui::overview_status_button("outpost-battery-symbolic", "Battery and power", &battery);
+    power.popover().connect_map(move |_| refresh());
+    watch_battery_icon(power.widget());
+    let (wifi, refresh) = wifi_panel();
+    let network = ui::overview_status_button("outpost-wifi-symbolic", "Network", &wifi);
+    network.popover().connect_map(move |_| refresh());
+    let (bluetooth, refresh) = bluetooth_panel();
+    let bluetooth =
+        ui::overview_status_button("bluetooth-active-symbolic", "Bluetooth", &bluetooth);
+    bluetooth.popover().connect_map(move |_| refresh());
+    let (audio, refresh) = audio_panel();
+    let audio = ui::overview_status_button("outpost-audio-symbolic", "Audio", &audio);
+    audio.popover().connect_map(move |_| refresh());
+    watch_audio_icon(audio.widget());
+    let buttons = vec![power, network, bluetooth, audio];
+    for button in &buttons {
+        row.append(button.widget());
+    }
+    ui::coordinate_panel_buttons(&buttons);
+    monitor("outpost-overview-visible", move || {
+        if fs::read_to_string(outpost_tokens::runtime_path("outpost-overview-visible"))
+            .is_ok_and(|v| v.trim() == "0")
+        {
+            for button in &buttons {
+                button.popover().popdown();
+            }
+        }
+    });
+    window.set_child(Some(&row));
+    window.present();
+}
+
+fn bluetooth_panel() -> (GtkBox, Rc<dyn Fn()>) {
+    let panel = ui::small_panel("Bluetooth", "Wireless devices");
+    let status = Label::new(Some("Checking adapter…"));
+    status.set_wrap(true);
+    let toggle = Button::with_label("Turn Bluetooth on");
+    toggle.set_sensitive(false);
+    panel.append(&status);
+    panel.append(&toggle);
+    let powered = Rc::new(Cell::new(false));
+    let busy = Rc::new(Cell::new(false));
+    let refresh: Rc<dyn Fn()> = Rc::new({
+        let status = status.clone();
+        let toggle = toggle.clone();
+        let powered = powered.clone();
+        let busy = busy.clone();
+        move || {
+            if busy.replace(true) {
+                return;
+            }
+            toggle.set_sensitive(false);
+            let status = status.clone();
+            let toggle = toggle.clone();
+            let powered = powered.clone();
+            let busy = busy.clone();
+            run_system_command(&["bluetoothctl", "show"], move |result| {
+                busy.set(false);
+                match result {
+                    Ok(output)
+                        if output
+                            .lines()
+                            .any(|line| line.trim().starts_with("Powered:")) =>
+                    {
+                        let on = output.lines().any(|line| line.trim() == "Powered: yes");
+                        powered.set(on);
+                        status.set_text(if on {
+                            "Bluetooth is on"
+                        } else {
+                            "Bluetooth is off"
+                        });
+                        toggle.set_label(if on {
+                            "Turn Bluetooth off"
+                        } else {
+                            "Turn Bluetooth on"
+                        });
+                        toggle.set_sensitive(true);
+                    }
+                    _ => status.set_text("No Bluetooth adapter available"),
+                }
+            });
+        }
+    });
+    toggle.connect_clicked({
+        let refresh = refresh.clone();
+        move |button| {
+            if busy.replace(true) {
+                return;
+            }
+            button.set_sensitive(false);
+            let status = status.clone();
+            let busy = busy.clone();
+            let refresh = refresh.clone();
+            let button = button.clone();
+            run_system_command(
+                &[
+                    "bluetoothctl",
+                    "power",
+                    if powered.get() { "off" } else { "on" },
+                ],
+                move |result| {
+                    busy.set(false);
+                    match result {
+                        Ok(_) => refresh(),
+                        Err(error) => {
+                            status.set_text(&format!("Bluetooth could not be changed · {error}"));
+                            button.set_sensitive(true);
+                        }
+                    }
+                },
+            );
+        }
+    });
+    (panel, refresh)
 }
 
 fn monitor(name: &str, changed: impl Fn() + 'static) {
@@ -328,6 +460,46 @@ pub(crate) mod tests {
                 .save_to_png(PathBuf::from(dir).join(format!("{name}.png")))
                 .unwrap();
         }
+    }
+
+    #[test]
+    #[ignore = "requires isolated native GTK display"]
+    fn native_overview_status_popovers() {
+        gtk::init().unwrap();
+        let app = Application::builder()
+            .application_id("org.resf.outpost.StatusTest")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(None::<&gio::Cancellable>).unwrap();
+        build_ui(&app, 0);
+        for w in app.windows() {
+            w.close();
+        }
+        present_status(&app);
+        settle();
+        let window = window(&app, "Outpost Overview Status");
+        window.fullscreen();
+        settle();
+        let row = window.child().unwrap();
+        let mut child = row.first_child();
+        let mut count = 0;
+        while let Some(widget) = child {
+            let button = widget.clone().downcast::<Button>().unwrap();
+            assert!(button.has_css_class("outpost-overview-status-button"));
+            click(&window, &button);
+            settle();
+            let popup = descendants(button.upcast_ref())
+                .into_iter()
+                .find_map(|w| w.downcast::<gtk::Popover>().ok())
+                .unwrap();
+            assert!(popup.is_mapped());
+            assert_eq!(popup.position(), gtk::PositionType::Bottom);
+            popup.popdown();
+            count += 1;
+            child = widget.next_sibling();
+        }
+        assert_eq!(count, 4);
+        window.close();
     }
 
     #[test]

@@ -66,11 +66,9 @@ impl State {
     }
     pub fn native_modal_visible(&self) -> bool {
         self.native_shell_visible()
-            && self
-                .native_shell
-                .windows
-                .iter()
-                .any(|(window, _)| native_role(window) != NativeRole::Footer)
+            && self.native_shell.windows.iter().any(|(window, _)| {
+                !matches!(native_role(window), NativeRole::Footer | NativeRole::Status)
+            })
     }
     pub fn global_settings_visible(&self) -> bool {
         self.native_shell_visible()
@@ -242,7 +240,8 @@ impl State {
                 // through the surrounding transparent desktop.
                 if self.native_modal_visible()
                     && self.native_shell.windows.iter().any(|(w, _)| {
-                        w.wl_surface() == &surface && native_role(w) == NativeRole::Footer
+                        w.wl_surface() == &surface
+                            && matches!(native_role(w), NativeRole::Footer | NativeRole::Status)
                     })
                 {
                     return None;
@@ -317,6 +316,7 @@ impl State {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum NativeRole {
     Footer,
+    Status,
     Power,
     Settings,
     Dialog,
@@ -329,6 +329,7 @@ fn native_role(window: &ToplevelSurface) -> NativeRole {
             .and_then(|data| data.lock().ok().and_then(|data| data.title.clone()))
             .map(|title| match title.as_str() {
                 "Outpost Overview" => NativeRole::Footer,
+                "Outpost Overview Status" => NativeRole::Status,
                 "Power and session" => NativeRole::Power,
                 "Outpost Global Settings" => NativeRole::Settings,
                 _ => NativeRole::Dialog,
@@ -344,6 +345,16 @@ fn native_shell_geometry(size: Size<i32, Physical>, role: NativeRole) -> CoreRec
             CoreRect::new(
                 (size.w - width) / 2,
                 (size.h - height - 20).max(0),
+                width,
+                height,
+            )
+        }
+        NativeRole::Status => {
+            let width = (size.w - 32).clamp(1, 196);
+            let height = size.h.clamp(1, 44);
+            CoreRect::new(
+                (size.w - width - 16).max(0),
+                12.min((size.h - height).max(0)),
                 width,
                 height,
             )
@@ -392,6 +403,9 @@ mod tests {
                     assert_eq!(r.y, (h - r.height) / 2);
                 }
             }
+            let status = native_shell_geometry(size, NativeRole::Status);
+            assert!(status.x >= 0 && status.y >= 0 && status.right() <= w && status.bottom() <= h);
+            assert_eq!(status.right(), w - 16);
             let footer = native_shell_geometry(size, NativeRole::Footer);
             assert!(footer.height <= 64 && footer.width <= 540);
             assert!(

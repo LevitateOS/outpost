@@ -10,6 +10,10 @@ Overview is the spatial view of all Workspaces. Every card is the actual live
 Workspace framebuffer, not a screenshot or reconstructed preview. Applications
 continue running and the view remains current while Overview is open.
 
+The top-right battery, network, Bluetooth, and audio icons open compact status
+popovers. The buttons are transparent, with a highlight on hover or keyboard
+focus. Bluetooth offers adapter power control; pairing is not part of this panel.
+
 Enter a Workspace by selecting its live card. Return to Overview from the rail
 or with the configured Overview shortcut. Global Settings includes a shortcut
 recorder, and reserved system bindings remain protected from conflicts. On a
@@ -102,5 +106,5 @@ Other windows dim, and the previewed window's bright border matches the icon's
 glow. Keyboard focus stays where it was. Move away to restore the previous view,
 or click to focus and keep the window raised. Each window retains its own icon.
 
-New profiles start with Aurora Fold as the Overview background. It appears first
-in the background catalog; existing saved background choices are retained.
+New profiles inherit the first-boot login design, or the background selected on
+the login form at first sign-in. Existing saved background choices are retained.

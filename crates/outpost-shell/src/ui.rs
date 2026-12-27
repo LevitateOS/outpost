@@ -282,6 +282,33 @@ pub fn status_panel_button(
     panel_control(button, popover, refresh)
 }
 
+pub fn overview_status_button(
+    icon: &str,
+    tooltip: &str,
+    content: &impl IsA<Widget>,
+) -> PanelButton {
+    let button = icon_button(icon, tooltip);
+    button.add_css_class("outpost-overview-status-button");
+    button.set_size_request(44, 44);
+    let popover = Popover::new();
+    popover.add_css_class("outpost-status-popover");
+    popover.set_position(gtk::PositionType::Bottom);
+    popover.set_has_arrow(false);
+    popover.set_autohide(true);
+    let surface = GtkBox::new(Orientation::Vertical, 0);
+    surface.add_css_class("outpost-status-surface");
+    let scroll = ScrolledWindow::builder()
+        .hscrollbar_policy(PolicyType::Never)
+        .min_content_width(300)
+        .max_content_height(360)
+        .propagate_natural_height(true)
+        .child(content)
+        .build();
+    surface.append(&scroll);
+    popover.set_child(Some(&surface));
+    panel_control(button, popover, Rc::new(|| {}))
+}
+
 fn attach_status_popover(
     popover: &Popover,
     content: &impl IsA<Widget>,

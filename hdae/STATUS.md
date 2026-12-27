@@ -1,3 +1,22 @@
+# Overview status buttons — tested, deploying
+
+Owner approved transparent standalone battery/power, network, Bluetooth and
+audio icons at Overview top right, with compact popovers and no enclosing box.
+Added a non-modal native shell Status role with bounded top-right geometry;
+existing modal input exclusion applies to both footer and status row. GTK status
+buttons share existing battery/network/audio panel content and live battery/audio
+icons. Popovers anchor below, dismiss on Overview exit and coordinate visibility.
+Bluetooth adds adapter status and power toggle through bounded async bluetoothctl;
+missing hardware/service is explicit, and packaging requires bluetoothctl.
+No pairing or video UI. Transparent buttons have hover/active/focus feedback.
+Rocky: 61 shell tests pass (21 ignored), 3 native-shell geometry tests pass,
+strict Shell Clippy passes. Native pointer-driven four-popup test passed (4.68s).
+An initial programmatic click test lacked popup-grab serials; corrected to the
+existing native VNC pointer driver. Logs /tmp/outpost-overview-status.log and
+/tmp/outpost-overview-status-native.log. Next: requested VM deployment and visual
+review. Gate 6.593 remains open. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # RTX 7ebabaf deployed and verified
 
 Owner-requested improve/user-experience deployment completed at exact 7ebabaf.

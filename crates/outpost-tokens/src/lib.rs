@@ -1140,6 +1140,10 @@ pub fn shell_stylesheet_for_accessibility(appearance: Appearance, high_contrast:
     stylesheet.push_str(&format!(
         "\n.outpost-panel-surface, .outpost-status-surface {{ background-color: {surface}; background-image: linear-gradient(145deg, alpha({text}, 0.025), alpha({canvas}, 0.08)); border-color: alpha({muted}, 0.24); box-shadow: 0 8px 20px rgba(0,0,0,0.18); }}
         window.outpost-overview-window {{ background: transparent; }}
+        button.outpost-overview-status-button {{ background: transparent; background-image: none; border: none; box-shadow: none; padding: 0; min-width: 44px; min-height: 44px; color: {text}; border-radius: 8px; }}
+        button.outpost-overview-status-button:hover, button.outpost-overview-status-button.active {{ background: alpha({text}, 0.12); }}
+        button.outpost-overview-status-button:active {{ background: alpha({text}, 0.20); }}
+        button.outpost-overview-status-button:focus-visible {{ outline: 2px solid {accent}; outline-offset: -2px; }}
         .outpost-overview-footer {{ padding: 6px; border-radius: 13px; }}
         .outpost-overview-power {{ padding: 20px; }}
         .outpost-overview-footer button {{ font-size: 18px; }}
