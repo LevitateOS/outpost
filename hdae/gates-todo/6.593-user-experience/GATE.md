@@ -27,7 +27,8 @@ deployment, or changes to lock protection. Later UX requests join only when auth
 ## Delivery
 Working branch improve/user-experience, based on origin/main a15f242.
 Signed commits by coherent change: sidebar surroundings, hardware controls,
-Solar rendering. Future PR only when requested. No push/merge authorization.
+Solar rendering. Owner now authorizes pushing improve/user-experience and opening its PR.
+No merge or main-branch push authorization.
 
 ## Evidence and checkpoint
 Sidebar removal: Rocky compositor release tests 215 passed, 4 existing ignored.
@@ -1580,4 +1581,22 @@ state, plus Bluetooth. Updated shared rail/Overview state names and native test
 expectations; Wi-Fi unchanged. Six standalone system-status tests pass; all
 resource paths and SVG XML verified, diff check clean. Not deployed; installed
 VM remains 7b03075. Gate 6.593 remains open. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+## Owner-directed sprint handoff
+
+Owner ended the UX implementation sprint and requested branch publication as a
+pull request. Working tree was clean at 64ec908; fetched origin/main and reviewed
+the full branch scope (94 commits, 163 changed files before this handoff record).
+Implementation sprint is complete at the owner's direction. Release acceptance
+is separate: outstanding physical/device validation and the interface-release
+review remain explicit follow-up work; this does not declare the full gate's
+remaining acceptance checks passed. Gate stays open for that evidence.
+Latest deployed VM build: 7b03075. Latest icon polish: 64ec908, tested with six
+status tests and resource/SVG checks, not yet deployed. Earlier VM native popup,
+geometry, GTK workflows and RPM verification evidence is recorded below.
+No single full-suite rerun at the final branch head is claimed; no repository
+GitHub Actions workflow is configured. No merge, main push, issue closure or
+release is authorized. Next: publish improve/user-experience PR against main,
+record its URL, and hand off for review. Active skill
 .agents/skills/hdae-development/SKILL.md; reload after context shifts.

@@ -1,3 +1,21 @@
+# UX sprint implementation complete — PR handoff
+
+Owner ended the UX implementation sprint and requested branch publication as a
+pull request. Working tree was clean at 64ec908; fetched origin/main and reviewed
+the full branch scope (94 commits, 163 changed files before this handoff record).
+Implementation sprint is complete at the owner's direction. Release acceptance
+is separate: outstanding physical/device validation and the interface-release
+review remain explicit follow-up work; this does not declare the full gate's
+remaining acceptance checks passed. Gate stays open for that evidence.
+Latest deployed VM build: 7b03075. Latest icon polish: 64ec908, tested with six
+status tests and resource/SVG checks, not yet deployed. Earlier VM native popup,
+geometry, GTK workflows and RPM verification evidence is recorded below.
+No single full-suite rerun at the final branch head is claimed; no repository
+GitHub Actions workflow is configured. No merge, main push, issue closure or
+release is authorized. Next: publish improve/user-experience PR against main,
+record its URL, and hand off for review. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Lighter status icons — tested, not deployed
 
 Owner reports thick Overview battery/Bluetooth/audio icons compared with Wi-Fi.
