@@ -1554,3 +1554,18 @@ existing native VNC pointer driver. Logs /tmp/outpost-overview-status.log and
 /tmp/outpost-overview-status-native.log. Next: requested VM deployment and visual
 review. Gate 6.593 remains open. Active skill
 .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+## Overview status VM deployment
+
+Build 7b03075 deployed to retained local VM through make qemu-redeploy:
+outpost-0.1.0-0.1.git7b03075b18a6.el10.aarch64. RPM verification passed;
+login-manager active/running with NRestarts=0, bluetoothctl installed. VM left
+at login for owner visual review. User configuration preserved. Includes pending
+login catalog/inheritance fixes and Basin Grid removal. First packaging attempt
+failed from disk exhaustion during archive creation; removed only failed
+build.JFgE1r and completed test target cache, retaining rollback RPMs. Retry with
+9.8GB free succeeded. Log /tmp/outpost-vm-overview-status-deploy-retry.log.
+Native pointer-driven popup and geometry checks passed before deployment;
+physical Bluetooth operation and owner visual acceptance remain unverified.
+No push; gate 6.593 remains open. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
