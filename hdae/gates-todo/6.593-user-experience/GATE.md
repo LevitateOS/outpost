@@ -1512,3 +1512,26 @@ Owner requested latest branch deployment. Exact source archive prepared locally;
 SSH timed out twice and owner asked to wake laptop. No transfer/build/install
 yet. STATUS records pinned commit/archive and next action. Existing laptop
 configuration must be retained; earlier clean-profile reset applied only to VM.
+
+
+## RTX 7ebabaf deployment completed
+Owner woke the laptop and requested continuation. Built exact
+7ebabaf99ce15323e9574be08a87c0822f032db1 using clean rocky+epel-10-aarch64 mock,
+_smp_build_ncpus=8; all ten manifests, %check and artifact verification passed.
+Mock duration 4m45s. Temporary sleep inhibitor held only during build, then ended.
+Archive SHA256 local/remote:
+e88528addf3dc38ccd08b347a29e0a271852450cd5c082ffcc89960c9c576b95.
+Matching RPM/SRPM SHA256:
+- Binary: 084f8c2129c399e3fc84e0551217ccc17ccf6a6c82a409375d50ba415a2673e5
+- SRPM: 3dff40b20c292aec837b954d35ec64c98fa6b3c5a55f6920ad36f0909a1f6af6
+Remote results: /home/gmk/outpost-enablement/outpost-mock-epel-7ebabaf/.
+Local ignored RPMs in repository root, logs .cache/outpost-rpm/mock-7ebabaf/.
+DNF replaced only Outpost with 0.1.0-0.1.git7ebabaf99ce1.el10.aarch64; its
+nonchronological hash release makes DNF call this a downgrade. Git ancestry
+verified dd9adb6 precedes 7ebabaf. Prior dd9adb6 artifact retained for rollback.
+After owner notice, OLM restarted at 01:00:50 UTC Dec 27, active/running,
+MainPID 81663, NRestarts=0. Manager PIDs 81663/81693, compositor 81722 and greeter
+81788 executable SHA256 match RPM digests. rpm -V clean; removed Basin Grid PNG
+is absent. CIQ 7.3.9-1.2.spark1 and SELinux Enforcing retained. Laptop settings
+were not reset. Concurrent uncommitted developer edits were excluded and untouched.
+Physical gesture/artwork review pending. No push, merge or gate closure.
