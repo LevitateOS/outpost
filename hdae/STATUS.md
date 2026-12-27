@@ -1,3 +1,14 @@
+# Basin Grid removed — tested, not deployed
+
+Owner rejected the factory/industrial scene, visually confirmed as Basin Grid.
+Removed its PNG, shared catalog entry, automatic Workspace selection entry,
+compositor embedded asset and active design documentation. Packaging uses the
+remaining PNG glob, so the asset is no longer installed. Existing saved references
+are rejected by the normal background validator and use its existing fallback.
+Focused token catalog/import regression passed; diff check clean. No deployment
+or push. Gate 6.593 remains open; VM still runs a22941f. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
 # Login selection seeds new Overview — tested, not deployed
 
 Gate 6.593. Removed the duplicate Default — Aurora Fold entry from native login

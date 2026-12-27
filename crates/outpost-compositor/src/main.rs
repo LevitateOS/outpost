@@ -12359,7 +12359,6 @@ fn builtin_background_bytes(id: &str) -> Option<&'static [u8]> {
         "horizon-beacon" => Some(include_bytes!(
             "../../../design/backgrounds/horizon-beacon.png"
         )),
-        "basin-grid" => Some(include_bytes!("../../../design/backgrounds/basin-grid.png")),
         "last-light-porch" => Some(include_bytes!(
             "../../../design/backgrounds/last-light-porch.png"
         )),

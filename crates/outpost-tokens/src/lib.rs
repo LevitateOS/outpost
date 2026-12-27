@@ -112,7 +112,7 @@ impl WorkspaceTint {
     }
 }
 
-pub const BACKGROUNDS: [Background; 26] = [
+pub const BACKGROUNDS: [Background; 25] = [
     Background {
         id: "aurora-fold",
         name: "Aurora Fold",
@@ -243,12 +243,6 @@ pub const BACKGROUNDS: [Background; 26] = [
         id: "horizon-beacon",
         name: "Horizon Beacon",
         tint: WorkspaceTint(74, 101, 126),
-        default_eligible: true,
-    },
-    Background {
-        id: "basin-grid",
-        name: "Basin Grid",
-        tint: WorkspaceTint(70, 91, 88),
         default_eligible: true,
     },
     Background {
@@ -1872,7 +1866,8 @@ mod tests {
 
     #[test]
     fn background_catalog_and_import_names_are_bounded() {
-        assert_eq!(BACKGROUNDS.len(), 26);
+        assert_eq!(BACKGROUNDS.len(), 25);
+        assert_eq!(background("basin-grid"), None);
         for item in BACKGROUNDS {
             assert_eq!(background(item.id), Some(item));
         }
@@ -1900,7 +1895,6 @@ mod tests {
                 "violet-solar-ranch",
                 "copperline-convoy",
                 "horizon-beacon",
-                "basin-grid",
                 "last-light-porch",
                 "skybridge-crossing",
                 "nomad-trail",

@@ -61,7 +61,6 @@ documents and tests retain valid references without duplicate image data.
 - `backgrounds/violet-solar-ranch.png`: indigo desert solar ranch
 - `backgrounds/copperline-convoy.png`: frontier train and rover convoy
 - `backgrounds/horizon-beacon.png`: distant centered salt-flat beacon
-- `backgrounds/basin-grid.png`: aerial geothermal settlement
 - `backgrounds/last-light-porch.png`: framed station-to-valley view
 - `backgrounds/skybridge-crossing.png`: inhabited canyon bridge
 - `backgrounds/nomad-trail.png`: polar rover caravan

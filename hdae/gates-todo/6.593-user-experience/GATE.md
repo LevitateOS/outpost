@@ -1494,3 +1494,14 @@ ignored), and focused compositor profile/persistence test passed. Strict manager
 Clippy passed. Log /tmp/outpost-login-selection.log. Not redeployed; running VM
 remains a22941f. Next: deployment and first-sign-in owner validation. Gate open.
 Active skill .agents/skills/hdae-development/SKILL.md; reload after context shifts.
+
+## Remove Basin Grid artwork
+
+Owner rejected the factory/industrial scene, visually confirmed as Basin Grid.
+Removed its PNG, shared catalog entry, automatic Workspace selection entry,
+compositor embedded asset and active design documentation. Packaging uses the
+remaining PNG glob, so the asset is no longer installed. Existing saved references
+are rejected by the normal background validator and use its existing fallback.
+Focused token catalog/import regression passed; diff check clean. No deployment
+or push. Gate 6.593 remains open; VM still runs a22941f. Active skill
+.agents/skills/hdae-development/SKILL.md; reload after context shifts.
