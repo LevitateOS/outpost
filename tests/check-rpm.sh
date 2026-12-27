@@ -47,6 +47,11 @@ if [ "${1:-}" != --source ]; then
     done
     test -z "$(git ls-files '*.rpm')"
     make -n rpm | grep -q tools/rpm/build.sh
+    make -n srpm | grep -Fq 'tools/rpm/build.sh --srpm'
+    make help > "$work/help.txt"
+    for target in 'make rpm ' 'make srpm ' 'make qemu-rpm ' 'packaging/README.md'; do
+        grep -Fq "$target" "$work/help.txt"
+    done
     make -n qemu-rpm | grep -q 'qemu-test.sh rpm'
 fi
 sh tests/check-rpm-scriptlets.sh

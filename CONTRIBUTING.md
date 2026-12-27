@@ -14,6 +14,10 @@ Small fixes and previously agreed work may be submitted as focused pull
 requests. Keep unrelated changes separate and include deterministic tests plus
 the commands and runtime evidence used for verification.
 
+For setup and commands, see [Developing Outpost](docs/DEVELOPING-OUTPOST.md)
+and [Building Outpost RPMs](packaging/README.md). Run `make help` from the
+repository root for the packaging targets.
+
 All commits must include a Developer Certificate of Origin sign-off:
 
 ```sh

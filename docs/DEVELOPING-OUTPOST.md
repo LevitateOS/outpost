@@ -40,7 +40,17 @@ On an Apple Silicon Mac or another supported QEMU host:
 make qemu-rpm
 ```
 
-Both workflows create source and binary RPMs in the repository root. Read
+Both workflows create source and binary RPMs in the repository root without
+installing Outpost. To prepare only a vendored source package on Linux:
+
+```sh
+make srpm
+```
+
+Package from a clean, committed checkout: local edits must be committed first,
+and untracked files are not included. Source preparation needs network access
+for locked Cargo dependencies; subsequent SRPM compilation uses vendored sources.
+Run `make help` for a quick command reference. Read
 [Building Outpost RPMs](../packaging/README.md) for source vendoring,
 prerequisites, offline rebuilds, and package behavior.
 
