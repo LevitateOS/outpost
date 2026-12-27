@@ -15,16 +15,21 @@ device, privilege, persistence, and sharing boundaries.
 
 ## Outpost in action
 
-![Outpost live Overview showing a Workspace](docs/images/outpost-overview.png)
+![Outpost Overview showing two live Workspaces](docs/images/outpost-overview.png)
 
 The live Overview presents each running Workspace as a continuously updated
 spatial view, with direct access to search, settings, power, and Workspace
 creation.
 
-| Global Settings | Outpost Pinball |
+| Selected Workspace | Live applications |
 | --- | --- |
-| ![Outpost Global Settings showing screen saver choices](docs/images/outpost-global-settings.png) | ![Outpost Pinball running as a native first-party application](docs/images/outpost-pinball.png) |
-| A cohesive control surface for desktop, security, and policy settings. | First-party applications share the native Outpost design language. |
+| ![A selected Outpost Workspace in Overview](docs/images/outpost-workspace-overview.png) | ![Outpost Overview showing applications running inside a Workspace](docs/images/outpost-live-workspaces.png) |
+| Select a Workspace to enter it or manage its settings and lifecycle. | Running applications remain visible and active while Overview is open. |
+
+| Applications | Global Settings |
+| --- | --- |
+| ![Outpost application launcher](docs/images/outpost-applications.png) | ![Outpost Global Settings](docs/images/outpost-global-settings.png) |
+| Search, organize, favorite, and launch installed applications. | A cohesive control surface for desktop, security, and policy settings. |
 
 ## Why Outpost
 
