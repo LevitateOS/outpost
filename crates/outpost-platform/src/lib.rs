@@ -658,8 +658,8 @@ fn discover_selinux_from(
     };
     let process_context = std::fs::read_to_string(context_path)?;
     let process_context = process_context.trim().trim_end_matches('\0').trim_end();
-    // A kernel with SELinux that never got a policy gives every process this
-    // label and denies nothing. libselinux calls that disabled too.
+    // Until a policy is loaded, the kernel gives every process this label and
+    // allows everything.
     if !enforcing && process_context == "kernel" {
         return Ok(SelinuxState::disabled());
     }
@@ -2166,6 +2166,12 @@ mod tests {
         let unused = discover_selinux_from(&enforce, &config, &context).unwrap();
         assert_eq!(unused, SelinuxState::disabled());
         assert!(unused.satisfies(&required).is_err());
+        std::fs::write(&config, "SELINUX=permissive\nSELINUXTYPE=mls\n").unwrap();
+        assert_eq!(
+            discover_selinux_from(&enforce, &config, &context).unwrap(),
+            SelinuxState::disabled()
+        );
+        std::fs::remove_file(&config).unwrap();
         std::fs::write(&enforce, "1\n").unwrap();
         assert!(discover_selinux_from(&enforce, &config, &context).is_err());
         std::fs::remove_dir_all(root).unwrap();
