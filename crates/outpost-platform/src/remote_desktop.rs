@@ -46,7 +46,10 @@ pub enum Update {
     /// These parts of the shared frame are new. The compositor does not write
     /// to the frame again until the service answers `Request::FrameDone`.
     Frame(Vec<Rect>),
-    Cursor { x: i32, y: i32 },
+    Cursor {
+        x: i32,
+        y: i32,
+    },
     CursorHidden,
     CursorImage(CursorImage),
 }
@@ -58,13 +61,28 @@ pub enum Request {
     Stop,
     FrameDone,
     /// Position as a fraction of the output.
-    Motion { x: f64, y: f64 },
-    Button { code: u32, pressed: bool },
+    Motion {
+        x: f64,
+        y: f64,
+    },
+    Button {
+        code: u32,
+        pressed: bool,
+    },
     /// Linux evdev key code.
-    Key { code: u32, pressed: bool },
+    Key {
+        code: u32,
+        pressed: bool,
+    },
     /// 1/120ths of a wheel notch.
-    Wheel { x: i32, y: i32 },
-    Scroll { x: f64, y: f64 },
+    Wheel {
+        x: i32,
+        y: i32,
+    },
+    Scroll {
+        x: f64,
+        y: f64,
+    },
 }
 
 impl Update {
@@ -102,17 +120,18 @@ impl Update {
                     .by_ref()
                     .map(|word| word.parse().ok())
                     .collect::<Option<Vec<u32>>>()?;
-                if numbers.is_empty() || numbers.len() % 4 != 0 || numbers.len() > MAX_RECTS * 4 {
+                let (rects, rest) = numbers.as_chunks::<4>();
+                if rects.is_empty() || !rest.is_empty() || rects.len() > MAX_RECTS {
                     return None;
                 }
                 Self::Frame(
-                    numbers
-                        .chunks_exact(4)
-                        .map(|n| Rect {
-                            x: n[0],
-                            y: n[1],
-                            width: n[2],
-                            height: n[3],
+                    rects
+                        .iter()
+                        .map(|&[x, y, width, height]| Rect {
+                            x,
+                            y,
+                            width,
+                            height,
                         })
                         .collect(),
                 )
@@ -135,7 +154,9 @@ impl Update {
                     return None;
                 }
                 let pixels = hex
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|pair| {
                         let digit = |b: u8| char::from(b).to_digit(16);
                         Some((digit(pair[0])? * 16 + digit(pair[1])?) as u8)
@@ -183,7 +204,10 @@ impl Request {
                 y: number(word()?, 0.0, 1.0)?,
             },
             "button" => Self::Button {
-                code: word()?.parse().ok().filter(|c| (0x110..=0x117).contains(c))?,
+                code: word()?
+                    .parse()
+                    .ok()
+                    .filter(|c| (0x110..=0x117).contains(c))?,
                 pressed: flag(word()?)?,
             },
             "key" => Self::Key {
@@ -191,8 +215,14 @@ impl Request {
                 pressed: flag(word()?)?,
             },
             "wheel" => Self::Wheel {
-                x: word()?.parse().ok().filter(|v| (-12_000..=12_000).contains(v))?,
-                y: word()?.parse().ok().filter(|v| (-12_000..=12_000).contains(v))?,
+                x: word()?
+                    .parse()
+                    .ok()
+                    .filter(|v| (-12_000..=12_000).contains(v))?,
+                y: word()?
+                    .parse()
+                    .ok()
+                    .filter(|v| (-12_000..=12_000).contains(v))?,
             },
             "scroll" => Self::Scroll {
                 x: number(word()?, -10_000.0, 10_000.0)?,
@@ -351,7 +381,10 @@ mod tests {
             lines.push(b"rt\nstop\nfra"),
             Some(vec!["start".to_owned(), "stop".to_owned()])
         );
-        assert_eq!(lines.push(b"me-done\n"), Some(vec!["frame-done".to_owned()]));
+        assert_eq!(
+            lines.push(b"me-done\n"),
+            Some(vec!["frame-done".to_owned()])
+        );
         assert_eq!(lines.push(&vec![b'x'; MAX_LINE + 1]), None);
     }
 
@@ -360,7 +393,9 @@ mod tests {
         assert!(allowed_applications("").is_empty());
         assert!(allowed_applications("# org.example.App\n\n").is_empty());
         assert_eq!(
-            allowed_applications(" org.kde.krdpserver \n").into_iter().collect::<Vec<_>>(),
+            allowed_applications(" org.kde.krdpserver \n")
+                .into_iter()
+                .collect::<Vec<_>>(),
             ["org.kde.krdpserver"]
         );
     }

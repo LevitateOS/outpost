@@ -1,5 +1,5 @@
 //! One PipeWire video source per session, fed from the shared frame.
-use crate::link::SharedFrame;
+use crate::link::{Memory, SharedFrame};
 use outpost_platform::remote_desktop::{CursorImage, Rect};
 use pipewire::{
     self as pw,
@@ -97,13 +97,30 @@ impl VideoStream {
                     tracing::warn!(%error, "video buffers could not be negotiated");
                 }
             })
+            // Every buffer has its own memory. Memory from PipeWire shares one file
+            // for all buffers, and KRDP's library reads that from its start.
+            .add_buffer(move |_, (), buffer| {
+                // SAFETY: PipeWire passes a new buffer that nothing else uses yet.
+                if let Err(error) = unsafe { attach(buffer, width, height) } {
+                    tracing::warn!(%error, "no memory for a video buffer");
+                }
+            })
+            .remove_buffer(|_, (), buffer| {
+                // SAFETY: `attach` put this value there, or it is null.
+                unsafe {
+                    let memory = std::mem::replace(&mut (*buffer).user_data, std::ptr::null_mut());
+                    if !memory.is_null() {
+                        drop(Box::from_raw(memory.cast::<Memory>()));
+                    }
+                }
+            })
             .register()?;
         let format = serialize(format_param(width, height));
         let mut params = [Pod::from_bytes(&format).ok_or(pw::Error::CreationFailed)?];
         stream.connect(
             spa::utils::Direction::Output,
             None,
-            StreamFlags::DRIVER | StreamFlags::MAP_BUFFERS,
+            StreamFlags::DRIVER | StreamFlags::ALLOC_BUFFERS,
             &mut params,
         )?;
         Ok(Self {
@@ -121,6 +138,18 @@ impl VideoStream {
         self.damage.extend_from_slice(rects);
     }
 
+    /// The whole picture and the pointer are news to this viewer.
+    pub fn everything(&mut self, frame: &SharedFrame) {
+        self.damage.clear();
+        self.damage.push(Rect {
+            x: 0,
+            y: 0,
+            width: frame.width,
+            height: frame.height,
+        });
+        self.cursor_moved(true);
+    }
+
     pub fn cursor_moved(&mut self, image_changed: bool) {
         self.cursor_dirty = true;
         self.image_dirty |= image_changed;
@@ -131,8 +160,13 @@ impl VideoStream {
         self.streaming.get() && !self.damage.is_empty()
     }
 
+    /// Whether anything, also a pointer position, waits for a free buffer.
+    pub fn waits(&self) -> bool {
+        self.streaming.get() && (!self.damage.is_empty() || self.cursor_dirty)
+    }
+
     pub fn push(&mut self, frame: &SharedFrame, cursor: &Cursor) {
-        if !self.streaming.get() || (self.damage.is_empty() && !self.cursor_dirty) {
+        if !self.waits() {
             return;
         }
         // SAFETY: the buffer goes back to its stream below on every path, and
@@ -184,13 +218,10 @@ impl VideoStream {
             let chunk = &mut *data.chunk;
             chunk.offset = 0;
             chunk.stride = frame.stride() as i32;
-            if self.damage.is_empty() {
-                // Only the pointer moved.
-                chunk.size = 0;
-                chunk.flags = sys::SPA_CHUNK_FLAG_CORRUPTED as i32;
-            } else {
-                chunk.size = 0;
-                chunk.flags = sys::SPA_CHUNK_FLAG_CORRUPTED as i32;
+            // An empty chunk says that only the pointer moved.
+            chunk.size = 0;
+            chunk.flags = sys::SPA_CHUNK_FLAG_CORRUPTED as i32;
+            if !self.damage.is_empty() {
                 if data.data.is_null() || (data.maxsize as usize) < length {
                     return Err(io::Error::other("the data block is too small"));
                 }
@@ -223,6 +254,31 @@ impl VideoStream {
         }
         Ok(())
     }
+}
+
+/// # Safety
+/// `buffer` must be a buffer PipeWire is adding to a stream that allocates.
+unsafe fn attach(buffer: *mut pw::sys::pw_buffer, width: u32, height: u32) -> io::Result<()> {
+    let memory = Memory::new(width, height)?;
+    // SAFETY: the caller passes a valid buffer; its data blocks are counted.
+    unsafe {
+        let spa = &mut *(*buffer).buffer;
+        if spa.n_datas == 0 {
+            return Err(io::Error::other("no data block"));
+        }
+        let data = &mut *spa.datas;
+        if data.type_ & (1 << sys::SPA_DATA_MemFd) == 0 {
+            return Err(io::Error::other("the viewer does not take shared memory"));
+        }
+        data.type_ = sys::SPA_DATA_MemFd;
+        data.flags = sys::SPA_DATA_FLAG_READWRITE | sys::SPA_DATA_FLAG_MAPPABLE;
+        data.fd = memory.descriptor().into();
+        data.mapoffset = 0;
+        data.maxsize = memory.length() as u32;
+        data.data = memory.address();
+        (*buffer).user_data = Box::into_raw(Box::new(memory)).cast();
+    }
+    Ok(())
 }
 
 /// # Safety

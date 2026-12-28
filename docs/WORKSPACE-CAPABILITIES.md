@@ -30,6 +30,8 @@ folders. Disabling audio also blocks playback; it is not a microphone-only filte
 - Theming: desktop behavior, not an OS/container isolation control.
 - Screen sharing and remote desktop: permission-model checks exist, but this pass
   does not establish complete OS/service enforcement. Do not expose as verified.
+  The machine policy for both is enforced for [remote desktop](MANAGING-OUTPOST.md#remote-desktop)
+  of the whole session.
 - Network configuration, service control and power actions: filtered system-bus
   rules exist, but independent enforcement over all direct control paths has not
   been verified. Keep out of the creation capability picker pending dedicated probes.

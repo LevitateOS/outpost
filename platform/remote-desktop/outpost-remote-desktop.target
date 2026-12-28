@@ -2,3 +2,6 @@
 # run with it, such as an RDP server, has WantedBy= and PartOf= this target.
 [Unit]
 Description=Outpost remote desktop is available
+# The desktop portal only runs in a session that systemd knows to be graphical.
+BindsTo=graphical-session.target
+Before=graphical-session.target

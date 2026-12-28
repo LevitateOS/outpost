@@ -85,6 +85,52 @@ The [desktop capability checklist](DESKTOP-CHECKLIST.md) defines the broader
 release target. A blank status cell means the capability has not yet been
 assessed and must not be represented as verified.
 
+## Remote desktop
+
+An RDP server such as KRDP can show and control the running desktop. Outpost
+offers it the standard desktop portal (`ScreenCast` and `RemoteDesktop`), a
+PipeWire picture and libei input. This is off until the user lists the
+application in `~/.config/outpost/remote-desktop.allow`, one application ID per
+line, and signs in again:
+
+```
+org.kde.krdpserver
+```
+
+Without that file no service runs and no portal is offered. There is no question
+on the screen, because nobody may be there to answer it; the list is the consent.
+The portal takes the application ID from the name of the systemd unit, so the
+server needs a unit such as `app-org.kde.krdpserver@outpost.service`:
+
+```ini
+[Unit]
+PartOf=outpost-remote-desktop.target
+After=outpost-remote-desktop.target
+
+[Service]
+Environment=QT_QPA_PLATFORM=offscreen
+ExecStart=/usr/bin/krdpserver -u NAME -p PASSWORD --certificate %h/cert.pem --certificate-key %h/key.pem
+Restart=on-failure
+
+[Install]
+WantedBy=outpost-remote-desktop.target
+```
+
+`outpost-remote-desktop.target` is active while a desktop that allows this is
+running, and stops at sign-out. The server must not open windows (`offscreen`):
+Outpost accepts only windows that belong to a Workspace. The password above is
+visible to programs of the same user; KRDP can also read it from a wallet.
+
+- Policy: denying `remote-desktop` or `screen-sharing` in the machine policy
+  prevents the service and ends a running one.
+- The list is not a boundary between programs of one user. A Host Access program
+  can edit the list, or name its unit like a listed application.
+- Remote input is treated like the local keyboard and mouse. A locked screen
+  stays locked and asks for the password; idle rules apply.
+- The local display shows the same desktop, and shows what a remote user does.
+- Not included: clipboard, sound, file transfer, more than one display, typing
+  characters the desktop's keyboard layout lacks, and use before sign-in.
+
 ## Updates and recovery
 
 The RPM installs the native session, login manager, isolation helpers,
