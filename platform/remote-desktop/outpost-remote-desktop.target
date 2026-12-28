@@ -1,0 +1,4 @@
+# Active while an Outpost session offers remote desktop. A server that should
+# run with it, such as an RDP server, has WantedBy= and PartOf= this target.
+[Unit]
+Description=Outpost remote desktop is available

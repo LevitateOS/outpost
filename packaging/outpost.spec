@@ -14,6 +14,8 @@ BuildRequires:  libinput-devel libseat-devel libxkbcommon-devel pixman-devel
 BuildRequires:  systemd-devel wayland-devel mesa-libgbm-devel
 # Direct resource compiler and linker inputs; do not rely on transitive devel RPMs.
 BuildRequires:  glib2-devel cairo-devel libselinux-devel
+# The remote desktop service: PipeWire bindings are generated from its headers.
+BuildRequires:  pipewire-devel clang-devel
 BuildRequires:  coreutils findutils gawk grep tar gzip
 Requires:       systemd shadow-utils pam selinux-policy-devel policycoreutils-python-utils
 Requires:       NetworkManager nftables wireplumber xdg-desktop-portal xdg-desktop-portal-gtk
@@ -105,6 +107,8 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 /usr/share/icons/hicolor/scalable/apps/outpost-*.svg
 /usr/share/wayland-sessions/outpost.desktop
 /usr/share/xdg-desktop-portal/outpost-portals.conf
+/usr/share/xdg-desktop-portal/portals/outpost.portal
+/usr/lib/systemd/user/outpost-remote-desktop.target
 /usr/lib/systemd/system/outpost-login-manager.service
 %dir /etc/outpost
 %config(noreplace) /etc/outpost/login-manager.conf

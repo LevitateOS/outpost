@@ -21,7 +21,7 @@ grep -Fxq 'License:        Apache-2.0 AND MIT AND ISC AND Zlib AND Unicode-3.0 A
 work=$(mktemp -d)
 trap 'rm -rf "$work"' 0 HUP INT TERM
 mkdir -p "$work/target/release"
-for binary in outpost-compositor outpost-shell outpost-greeter outpost-extensionctl \
+for binary in outpost-compositor outpost-remote-desktop outpost-shell outpost-greeter outpost-extensionctl \
     outpost-workspace-supervisor outpost-workspace-launcher outpost-editor \
     outpost-minesweeper outpost-pinball outpost-solitaire outpost-login-manager \
     outpost-network-broker outpost-example-extension outpost-ptyxis-scope; do
@@ -35,6 +35,9 @@ esac
 test -x "$work/root/usr/local/sbin/outpost-login-manager"
 test -f "$work/root/usr/lib/systemd/system/outpost-login-manager.service"
 test -f "$work/root/etc/pam.d/outpost"
+test -x "$work/root/usr/local/bin/outpost-remote-desktop"
+test -f "$work/root/usr/share/xdg-desktop-portal/portals/outpost.portal"
+test -f "$work/root/usr/lib/systemd/user/outpost-remote-desktop.target"
 test -f "$work/root/usr/share/outpost/backgrounds/frontier-signal.png"
 test -f "$work/root/usr/share/applications/org.resf.Outpost.Editor.desktop"
 if DESTDIR=/ CARGO_TARGET_DIR="$work/target" sh tools/rpm/install.sh 2>/dev/null; then

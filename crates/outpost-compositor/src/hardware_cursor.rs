@@ -3,12 +3,15 @@
 use super::*;
 use smithay::reexports::drm::{Device, DriverCapability};
 
+/// Shape and scale of the pointer image.
+pub(super) type ImageKey = (CursorShape, u64);
+
 pub(super) struct HardwareCursor {
     device: DrmDeviceFd,
     crtc: crtc::Handle,
     buffer: control::dumbbuffer::DumbBuffer,
     size: (u32, u32),
-    image: Option<(CursorShape, u64)>,
+    image: Option<ImageKey>,
     pixels: Vec<u8>,
     position: (i32, i32),
     visible: bool,
@@ -123,6 +126,30 @@ impl HardwareCursor {
         }
         self.visible = true;
         Ok(true)
+    }
+    fn hot_spot((shape, scale): ImageKey) -> i32 {
+        if shape == CursorShape::Arrow {
+            0
+        } else {
+            (12.0 * f64::from_bits(scale)).round() as i32
+        }
+    }
+    /// The visible pointer's image key and hot spot position.
+    pub fn announced(&self) -> Option<(ImageKey, (i32, i32))> {
+        let key = self.image.filter(|_| self.visible)?;
+        let hot = Self::hot_spot(key);
+        Some((key, (self.position.0 + hot, self.position.1 + hot)))
+    }
+    pub fn remote_image(&self) -> Option<outpost_platform::remote_desktop::CursorImage> {
+        let key = self.image?;
+        let (width, height) = cursor_dimensions(f64::from_bits(key.1), self.size)?;
+        Some(remote::cursor_image(
+            width,
+            height,
+            Self::hot_spot(key),
+            self.size.0 as usize * 4,
+            &self.pixels,
+        ))
     }
     pub fn overlay_capture(&self, capture: &mut hardware_keys::Capture) {
         if !self.visible {

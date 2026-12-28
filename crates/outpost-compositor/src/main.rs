@@ -5,6 +5,7 @@ mod desktop_gpu;
 mod gestures;
 mod hardware_cursor;
 mod hardware_keys;
+mod remote;
 mod touch;
 use desktop_gpu::{DesktopBackend, DesktopGpu};
 use outpost_platform::shortcuts::{
@@ -60,8 +61,8 @@ use smithay::{
         drm::{self, DrmDeviceFd, DrmEvent},
         input::{
             AbsolutePositionEvent, Axis, AxisRelativeDirection, AxisSource, ButtonState, Event,
-            InputEvent, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
-            TouchEvent,
+            InputBackend, InputEvent, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+            PointerMotionEvent, TouchEvent,
         },
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
@@ -2636,6 +2637,8 @@ struct DirectOutput {
     connector: connector::Handle,
     mode: control::Mode,
     pending_damage: [Vec<Rectangle<i32, Physical>>; 2],
+    /// What changed since the remote viewer's last frame, while there is one.
+    remote_damage: Option<Vec<Rectangle<i32, Physical>>>,
     physical_size: Size<i32, Physical>,
     size: Size<i32, Physical>,
     scale: f64,
@@ -3384,6 +3387,7 @@ impl DirectOutput {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let back = 1 - self.front;
         let framebuffer;
+        let drawn_damage;
         if let Some(mut gpu) = self.gpu.take() {
             let mut dmabuf = gpu.scanouts[back].dmabuf.clone();
             let result = (|| {
@@ -3413,7 +3417,7 @@ impl DirectOutput {
             })();
             framebuffer = gpu.scanouts[back].framebuffer;
             self.gpu = Some(gpu);
-            result?;
+            drawn_damage = result?;
         } else {
             let mut pixels = std::mem::take(&mut self.scanouts[back].pixels);
             let pitch = self.scanouts[back].buffer.pitch() as usize;
@@ -3454,7 +3458,7 @@ impl DirectOutput {
                 )
             })();
             self.scanouts[back].pixels = pixels;
-            let drawn_damage = result?;
+            drawn_damage = result?;
             let scanout = &mut self.scanouts[back];
             let mut mapping = self.device.map_dumb_buffer(&mut scanout.buffer)?;
             copy_scanout_damage(
@@ -3471,6 +3475,36 @@ impl DirectOutput {
         self.front = back;
         self.flip_pending = true;
         self.flip_deadline = Some(Instant::now() + Duration::from_secs(1));
+        if let Some(remote) = self.remote_damage.as_mut() {
+            remote.extend(drawn_damage);
+        }
+        Ok(())
+    }
+
+    /// Copies parts of the newest finished frame, whichever renderer made it.
+    fn read_front(
+        &mut self,
+        rects: &[Rectangle<i32, Physical>],
+        size: Size<i32, Physical>,
+        target: &mut [u8],
+        stride: usize,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if size != self.physical_size {
+            return Err("the output size changed".into());
+        }
+        if let Some(gpu) = self.gpu.as_mut() {
+            return gpu.read_region(self.front, rects, target, stride);
+        }
+        let scanout = &self.scanouts[self.front];
+        let pitch = scanout.buffer.pitch() as usize;
+        for rect in rects {
+            let start = rect.loc.x as usize * 4;
+            let length = rect.size.w as usize * 4;
+            for y in rect.loc.y as usize..(rect.loc.y + rect.size.h) as usize {
+                target[y * stride + start..][..length]
+                    .copy_from_slice(&scanout.pixels[y * pitch + start..][..length]);
+            }
+        }
         Ok(())
     }
 
@@ -3947,6 +3981,7 @@ struct State {
     input_devices: Vec<LibinputDevice>,
     wheel_animation: Option<WheelAnimation>,
     zoom_notice_until: Option<Instant>,
+    remote: Option<remote::Remote>,
 }
 
 struct SessionLock {
@@ -8948,7 +8983,7 @@ impl State {
         }
     }
 
-    fn input_deliverable(&mut self, event: &InputEvent<LibinputInputBackend>) -> bool {
+    fn input_deliverable<B: InputBackend>(&mut self, event: &InputEvent<B>) -> bool {
         let waking_display = self.idle_runtime.display_asleep;
         if !matches!(
             event,
@@ -9059,6 +9094,13 @@ impl State {
                 self.input_devices
                     .retain(|current| current.sysname() != sysname);
             }
+            event => self.process_seat_input(event),
+        }
+    }
+
+    /// Keyboard and pointer events of any source, once they may be delivered.
+    fn process_seat_input<B: InputBackend>(&mut self, event: InputEvent<B>) {
+        match event {
             InputEvent::Keyboard { event } => {
                 let input_at = Instant::now();
                 let serial = SERIAL_COUNTER.next_serial();
@@ -11588,6 +11630,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         input_devices: Vec::new(),
         wheel_animation: None,
         zoom_notice_until: zoom_recalculated.then(|| Instant::now() + Duration::from_secs(6)),
+        remote: None,
     };
 
     tracing::info!(socket = ?socket_name, "Outpost owns the direct Wayland session");
@@ -11652,6 +11695,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state.launch_application(workspace, application)?;
         }
     }
+    if !greeter_mode {
+        match remote::Remote::start(
+            &state.preferences_path,
+            &state.machine_policy,
+            state.output.physical_size,
+        ) {
+            Ok(Some(remote)) => {
+                event_loop.handle().insert_source(
+                    Generic::new(remote.event_socket()?, Interest::READ, Mode::Level),
+                    |_, _, state| {
+                        state.receive_remote();
+                        Ok(if state.remote.is_some() {
+                            PostAction::Continue
+                        } else {
+                            PostAction::Remove
+                        })
+                    },
+                )?;
+                state.remote = Some(remote);
+            }
+            Ok(None) => {}
+            Err(error) => tracing::warn!(%error, "remote desktop is not available"),
+        }
+    }
     loop {
         state.recover_stalled_output();
         event_loop.dispatch(Some(state.render_timeout()), &mut state)?;
@@ -11667,6 +11734,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.finish_clipboard_captures();
         state.reap_exited_workspace_supervisors();
         state.render_if_dirty()?;
+        state.sync_remote();
         state.display_handle.flush_clients()?;
     }
 }
@@ -12579,6 +12647,7 @@ fn create_direct_output(
             connector: connector.handle(),
             mode,
             pending_damage: [Vec::new(), Vec::new()],
+            remote_damage: None,
             physical_size: output_size,
             size: output_size,
             scale: 1.0,

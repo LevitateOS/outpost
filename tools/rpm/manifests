@@ -1,4 +1,5 @@
 crates/outpost-compositor/Cargo.toml
+crates/outpost-remote-desktop/Cargo.toml
 crates/outpost-shell/Cargo.toml
 crates/outpost-platform/Cargo.toml
 crates/outpost-workspace/Cargo.toml

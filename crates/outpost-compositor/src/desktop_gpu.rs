@@ -200,6 +200,34 @@ impl DesktopGpu {
             stride: stride as i32,
         })
     }
+
+    /// Reads parts of a finished frame into a buffer laid out like the output.
+    pub fn read_region(
+        &mut self,
+        front: usize,
+        rects: &[Rectangle<i32, Physical>],
+        out: &mut [u8],
+        stride: usize,
+    ) -> DesktopResult<()> {
+        let mut dmabuf = self.scanouts[front].dmabuf.clone();
+        let target = self.renderer.bind(&mut dmabuf)?;
+        for rect in rects {
+            let region = Rectangle::new(
+                (rect.loc.x, rect.loc.y).into(),
+                (rect.size.w, rect.size.h).into(),
+            );
+            let mapping = self
+                .renderer
+                .copy_framebuffer(&target, region, Fourcc::Argb8888)?;
+            let pixels = self.renderer.map_texture(&mapping)?;
+            let row = rect.size.w as usize * 4;
+            let start = rect.loc.y as usize * stride + rect.loc.x as usize * 4;
+            for (y, line) in pixels.chunks_exact(row).enumerate() {
+                out[start + y * stride..][..row].copy_from_slice(line);
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ case "$DESTDIR" in /|'') echo 'refusing an empty or live-root DESTDIR' >&2; exit
 bin="$DESTDIR/usr/local/bin"
 sbin="$DESTDIR/usr/local/sbin"
 install -d "$bin" "$sbin" "$DESTDIR/usr/libexec/outpost/ptyxis-compat"
-for binary in outpost-compositor outpost-shell outpost-greeter outpost-extensionctl \
+for binary in outpost-compositor outpost-remote-desktop outpost-shell outpost-greeter outpost-extensionctl \
     outpost-workspace-supervisor outpost-editor outpost-minesweeper outpost-pinball outpost-solitaire; do
     install -m 0755 "$CARGO_TARGET_DIR/release/$binary" "$bin/"
 done
@@ -31,7 +31,10 @@ for app in editor minesweeper pinball solitaire; do
     install -m 0644 applications/"$app"/data/*.desktop "$DESTDIR/usr/share/applications/"
     install -m 0644 crates/outpost-shell/resources/icons/scalable/apps/outpost-"$app".svg "$DESTDIR/usr/share/icons/hicolor/scalable/apps/"
 done
-printf '[preferred]\ndefault=gtk\n' > "$DESTDIR/usr/share/xdg-desktop-portal/outpost-portals.conf"
+printf '[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.ScreenCast=outpost\norg.freedesktop.impl.portal.RemoteDesktop=outpost\n' > "$DESTDIR/usr/share/xdg-desktop-portal/outpost-portals.conf"
+install -d "$DESTDIR/usr/share/xdg-desktop-portal/portals" "$DESTDIR/usr/lib/systemd/user"
+install -m 0644 platform/remote-desktop/outpost.portal "$DESTDIR/usr/share/xdg-desktop-portal/portals/"
+install -m 0644 platform/remote-desktop/outpost-remote-desktop.target "$DESTDIR/usr/lib/systemd/user/"
 install -m 0644 platform/login-manager/outpost.desktop "$DESTDIR/usr/share/wayland-sessions/"
 install -m 0644 platform/login-manager/login-manager.conf "$DESTDIR/etc/outpost/"
 install -m 0644 platform/login-manager/outpost.service "$DESTDIR/etc/pam.d/outpost"

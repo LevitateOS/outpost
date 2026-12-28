@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod idle;
+pub mod remote_desktop;
 pub mod shortcuts;
 
 use std::{
